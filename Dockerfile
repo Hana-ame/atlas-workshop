@@ -8,6 +8,7 @@ FROM ${NODE_BASE_IMAGE} AS atlas-builder
 ARG ATLAS_REPO=https://github.com/Hana-ame/atlas-hybrid-canvas.git
 ARG ATLAS_REF=main
 ARG VITE_BACKEND_WS_URL=ws://localhost:8080/ws
+ARG VITE_FORCE_BACKEND_PROXY=false
 ARG VITE_PROXY_ALLOWED_HOSTS=httpbin.org,api.github.com
 ARG VITE_PROXY_RATE_LIMIT_PER_MIN=30
 ARG VITE_MOCK_SAVE_KEY=""
@@ -16,12 +17,14 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+ARG ATLAS_CACHEBUST=v99
 WORKDIR /src/atlas
 RUN git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")
 
 RUN npm ci
 RUN VITE_BACKEND_WS_URL="${VITE_BACKEND_WS_URL}" \
+    VITE_FORCE_BACKEND_PROXY="${VITE_FORCE_BACKEND_PROXY}" \
     VITE_PROXY_ALLOWED_HOSTS="${VITE_PROXY_ALLOWED_HOSTS}" \
     VITE_PROXY_RATE_LIMIT_PER_MIN="${VITE_PROXY_RATE_LIMIT_PER_MIN}" \
     VITE_MOCK_SAVE_KEY="${VITE_MOCK_SAVE_KEY}" \

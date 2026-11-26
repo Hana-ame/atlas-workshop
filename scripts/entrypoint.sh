@@ -36,6 +36,13 @@ export REPO_RULES_FILE="${REPO_RULES_FILE:-/data/git-gateway/repos.txt}"
 export TRUST_PROXY_HEADERS="${TRUST_PROXY_HEADERS:-true}"
 export GH_CONFIG_DIR="${GH_CONFIG_DIR:-/home/node/.config/gh}"
 
+# Support configuring gh / git-gateway via either GH_TOKEN or GITHUB_TOKEN
+if [ -n "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ]; then
+  export GITHUB_TOKEN="${GH_TOKEN}"
+elif [ -n "${GITHUB_TOKEN:-}" ] && [ -z "${GH_TOKEN:-}" ]; then
+  export GH_TOKEN="${GITHUB_TOKEN}"
+fi
+
 if [ -n "${GIT_GATEWAY_PUBLIC_URL:-}" ]; then
   export PUBLIC_BASE_URL="${GIT_GATEWAY_PUBLIC_URL}"
 fi
