@@ -130,10 +130,10 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 ## Configuration Notes
 
 * **Atlas Frontend Backend Mode (`VITE_BACKEND_WS_URL`)**:
-  `VITE_BACKEND_WS_URL` is injected at frontend build time. By default it is empty (local IndexedDB demo mode in the browser; users can still enter `ws://<host>:8080/ws` or `wss://<host>/ws` in the Room modal).
-  To make the browser auto-connect to the Node backend and use `BLUEPRINT_SAVE_KEY` by default, set `VITE_BACKEND_WS_URL` in `.env` and rebuild:
+  `VITE_BACKEND_WS_URL` is injected at frontend build time and defaults to `ws://localhost:8080/ws` because this Docker image always includes the Atlas WebSocket backend on port `8080`.
+  When exposing via HTTPS or a non-localhost domain (e.g. reverse proxy or Cloud Shell Web Preview), set `VITE_BACKEND_WS_URL` in `.env` and rebuild:
   ```bash
-  VITE_BACKEND_WS_URL=wss://your-domain.example/ws docker compose build
+  VITE_BACKEND_WS_URL=wss://your-domain.example/ws docker compose up -d --build
   ```
 * **`git-gateway` Base URL & Repo Rules**:
   Leave `GIT_GATEWAY_PUBLIC_URL` empty to auto-infer the scheme & host from request headers (`TRUST_PROXY_HEADERS=true`), or set it explicitly (without any `/git` suffix).
