@@ -1,0 +1,5 @@
+# Allowed repositories for git-gateway (gitignore-style rules).
+# Copied into /data/git-gateway/repos.txt on first container start.
+Hana-ame/atlas-hybrid-canvas
+Hana-ame/elyfn
+Hana-ame/git-gateway

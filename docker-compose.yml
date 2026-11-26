@@ -1,0 +1,27 @@
+services:
+  workshop:
+    build:
+      context: .
+      args:
+        ATLAS_REF: ${ATLAS_REF:-main}
+        ELYFN_REF: ${ELYFN_REF:-master}
+        GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-main}
+        VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-}
+        VITE_PROXY_ALLOWED_HOSTS: ${VITE_PROXY_ALLOWED_HOSTS:-httpbin.org,api.github.com}
+        VITE_PROXY_RATE_LIMIT_PER_MIN: ${VITE_PROXY_RATE_LIMIT_PER_MIN:-30}
+        VITE_MOCK_SAVE_KEY: ${VITE_MOCK_SAVE_KEY:-}
+    image: atlas-workshop:latest
+    container_name: atlas-workshop
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - workshop_data:/data
+      # Optional: reuse host `gh auth login` credentials inside git-gateway:
+      # - ${HOME}/.config/gh:/home/node/.config/gh:ro
+
+volumes:
+  workshop_data:

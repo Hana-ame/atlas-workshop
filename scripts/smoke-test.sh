@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BASE_URL="${1:-http://127.0.0.1:8080}"
+ATLAS_KEY="${AGENT_API_KEY:-${BLUEPRINT_SAVE_KEY:-change-me-save-key}}"
+ELYFN_KEY="${ELYFN_ADMIN_KEY:-change-me-admin-secret}"
+
+echo "[1/4] Checking Atlas Hybrid Canvas (UI, REST, Agent API, WebSocket)..."
+curl -fsS "${BASE_URL}/" | grep -qi "Atlas Hybrid Canvas"
+curl -fsS "${BASE_URL}/api/health" | grep -q '"ok":true'
+curl -fsS "${BASE_URL}/api/agent/schema" | grep -q '"inspectEndpoint"'
+
+STATE_JSON=$(curl -fsS -H "X-Agent-Api-Key: ${ATLAS_KEY}" "${BASE_URL}/api/rooms/smoke/agent/state")
+echo "  atlas state: ${STATE_JSON}"
+REV=$(printf '%s' "${STATE_JSON}" | python3 -c "import sys,json; print(json.load(sys.stdin)['revision'])")
+
+OPS_RES=$(curl -fsS -X POST "${BASE_URL}/api/rooms/smoke/ops" \
+  -H "Content-Type: application/json" \
+  -H "X-Agent-Api-Key: ${ATLAS_KEY}" \
+  -d "{\"actor\":\"smoke-test\",\"expectedRevision\":${REV},\"ops\":[{\"op\":\"create_widget\",\"id\":\"smoke-w1\",\"title\":\"Smoke Node\"}]}")
+echo "  atlas ops: ${OPS_RES}"
+printf '%s' "${OPS_RES}" | grep -q '"ok":true'
+
+WS_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 \
+  -H "Connection: Upgrade" \
+  -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" \
+  -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+  "${BASE_URL}/ws/smoke?cid=smoke-check" || true)
+echo "  atlas ws upgrade HTTP code: ${WS_CODE}"
+[ "${WS_CODE}" = "101" ]
+
+echo "[2/4] Checking elyfn (/fn/* JS + TS upload & execute)..."
+curl -fsS "${BASE_URL}/fn/" | grep -q "elyfn"
+
+TMP_JS=$(mktemp /tmp/smoke-square-XXXXXX.js)
+TMP_TS=$(mktemp /tmp/smoke-greet-XXXXXX.ts)
+trap 'rm -f "${TMP_JS}" "${TMP_TS}"' EXIT
+
+cat >"${TMP_JS}" <<'EOF'
+module.exports = {
+  main: async (input) => ({ square: Number(input.x) * Number(input.x) }),
+  testCases: [{ input: { x: 4 }, expected: { square: 16 } }],
+};
+EOF
+
+cat >"${TMP_TS}" <<'EOF'
+interface GreetInput { name: string; }
+export async function main(input: GreetInput): Promise<{ greeting: string }> {
+  return { greeting: `hello ${input.name}` };
+}
+export const testCases = [{ input: { name: 'world' }, expected: { greeting: 'hello world' } }];
+EOF
+
+curl -fsS -X PUT \
+  -H "Authorization: Bearer ${ELYFN_KEY}" \
+  -F "file=@${TMP_JS};filename=square.js" \
+  "${BASE_URL}/fn/smoke/square.js" | grep -q "success"
+
+EXEC_JS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"x":7}' "${BASE_URL}/fn/smoke/square")
+echo "  elyfn js execute: ${EXEC_JS}"
+printf '%s' "${EXEC_JS}" | grep -q '"square":49'
+
+curl -fsS -X PUT \
+  -H "Authorization: Bearer ${ELYFN_KEY}" \
+  -F "file=@${TMP_TS};filename=greet.ts" \
+  "${BASE_URL}/fn/smoke/greet.ts" | grep -q "success"
+
+EXEC_TS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"name":"atlas"}' "${BASE_URL}/fn/smoke/greet")
+echo "  elyfn ts execute: ${EXEC_TS}"
+printf '%s' "${EXEC_TS}" | grep -q '"greeting":"hello atlas"'
+
+curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/fn/manage/smoke/square" >/dev/null
+curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/fn/manage/smoke/greet" >/dev/null
+
+echo "[3/4] Checking git-gateway (/git/*)..."
+curl -fsS "${BASE_URL}/git/" | grep -q '"service":"git-gateway"'
+curl -fsS "${BASE_URL}/git/health" | grep -q '"ok":true'
+curl -fsS "${BASE_URL}/git/Hana-ame/elyfn" | grep -q "Hana-ame/elyfn"
+curl -fsS "${BASE_URL}/git/Hana-ame/elyfn/todo" | grep -qi "TODO"
+
+echo "[4/4] All 3 services passed smoke tests via ${BASE_URL}!"
