@@ -132,7 +132,7 @@ VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/api/health >/dev/null \
-     && curl -fsS http://127.0.0.1:8080/fn/ >/dev/null \
-     && curl -fsS http://127.0.0.1:8080/git/health >/dev/null
+     && curl -fsS -H "Host: fn.localhost" http://127.0.0.1:8080/ >/dev/null \
+     && curl -fsS http://127.0.0.1:8080/health >/dev/null
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

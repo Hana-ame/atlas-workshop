@@ -7,6 +7,8 @@ ELYFN_KEY="${ELYFN_ADMIN_KEY:-change-me-admin-secret}"
 
 echo "[1/4] Checking Atlas Hybrid Canvas (UI, REST, Agent API, WebSocket)..."
 curl -fsS "${BASE_URL}/" | grep -qi "Atlas Hybrid Canvas"
+curl -fsS -H "Accept: text/html" "${BASE_URL}/team/design" | grep -qi "Atlas Hybrid Canvas"
+curl -fsS "${BASE_URL}/room/team/design" | grep -qi "Atlas Hybrid Canvas"
 curl -fsS "${BASE_URL}/api/health" | grep -q '"ok":true'
 curl -fsS "${BASE_URL}/api/agent/schema" | grep -q '"inspectEndpoint"'
 
@@ -30,8 +32,8 @@ WS_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 \
 echo "  atlas ws upgrade HTTP code: ${WS_CODE}"
 [ "${WS_CODE}" = "101" ]
 
-echo "[2/4] Checking elyfn (/fn/* JS + TS upload & execute)..."
-curl -fsS "${BASE_URL}/fn/" | grep -q "elyfn"
+echo "[2/4] Checking elyfn (original unprefixed paths + Host routing)..."
+curl -fsS -H "Host: fn.localhost" "${BASE_URL}/" | grep -q "elyfn"
 
 TMP_JS=$(mktemp /tmp/smoke-square-XXXXXX.js)
 TMP_TS=$(mktemp /tmp/smoke-greet-XXXXXX.ts)
@@ -55,28 +57,29 @@ EOF
 curl -fsS -X PUT \
   -H "Authorization: Bearer ${ELYFN_KEY}" \
   -F "file=@${TMP_JS};filename=square.js" \
-  "${BASE_URL}/fn/smoke/square.js" | grep -q "success"
+  "${BASE_URL}/smoke/square.js" | grep -q "success"
 
-EXEC_JS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"x":7}' "${BASE_URL}/fn/smoke/square")
+EXEC_JS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"x":7}' "${BASE_URL}/smoke/square")
 echo "  elyfn js execute: ${EXEC_JS}"
 printf '%s' "${EXEC_JS}" | grep -q '"square":49'
 
 curl -fsS -X PUT \
   -H "Authorization: Bearer ${ELYFN_KEY}" \
   -F "file=@${TMP_TS};filename=greet.ts" \
-  "${BASE_URL}/fn/smoke/greet.ts" | grep -q "success"
+  "${BASE_URL}/smoke/greet.ts" | grep -q "success"
 
-EXEC_TS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"name":"atlas"}' "${BASE_URL}/fn/smoke/greet")
+EXEC_TS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"name":"atlas"}' "${BASE_URL}/smoke/greet")
 echo "  elyfn ts execute: ${EXEC_TS}"
 printf '%s' "${EXEC_TS}" | grep -q '"greeting":"hello atlas"'
 
-curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/fn/manage/smoke/square" >/dev/null
-curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/fn/manage/smoke/greet" >/dev/null
+curl -fsS -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/list" | grep -q "smoke"
+curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/smoke/square" >/dev/null
+curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/smoke/greet" >/dev/null
 
-echo "[3/4] Checking git-gateway (/git/*)..."
-curl -fsS "${BASE_URL}/git/" | grep -q '"service":"git-gateway"'
-curl -fsS "${BASE_URL}/git/health" | grep -q '"ok":true'
-curl -fsS "${BASE_URL}/git/Hana-ame/elyfn" | grep -q "Hana-ame/elyfn"
-curl -fsS "${BASE_URL}/git/Hana-ame/elyfn/todo" | grep -qi "TODO"
+echo "[3/4] Checking git-gateway (original unprefixed paths + Host routing)..."
+curl -fsS -H "Host: git.localhost" "${BASE_URL}/" | grep -q '"service":"git-gateway"'
+curl -fsS "${BASE_URL}/health" | grep -q '"ok":true'
+curl -fsS "${BASE_URL}/Hana-ame/elyfn" | grep -q "Hana-ame/elyfn"
+curl -fsS "${BASE_URL}/Hana-ame/elyfn/todo" | grep -qi "TODO"
 
-echo "[4/4] All 3 services passed smoke tests via ${BASE_URL}!"
+echo "[4/4] All 3 services passed smoke tests at original unprefixed paths via ${BASE_URL}!"
