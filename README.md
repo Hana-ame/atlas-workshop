@@ -31,14 +31,99 @@ Verify all three services through the single exposed port:
 
 All traffic enters container port `8080` (`nginx`, running rootless as UID `1000` / `node`):
 
-* **Single-host mode** (works directly on `localhost:8080` or single-hostname proxies like Cloud Shell Web Preview):
-  * `GET /`, `/assets/*`, `/api/*`, `/ws*`, `/room/*`, `/r/*` → **Atlas Hybrid Canvas**
-  * `/manage/*`, `PUT|GET /:folder/:file.(js|ts)`, `POST /:folder/:fn` → **elyfn**
-  * `/health`, `/admin/*`, `git clone .../<owner>/<repo>.git`, `/<owner>/<repo>/{todo,patches,prs/*}`, `GET /<owner>/<repo>` (non-HTML / `?format=...`) → **git-gateway**
-  * Browser HTML navigation (`Accept: text/html`) to `/<seg1>/<seg2>` without `?format=` routes to **Atlas Hybrid Canvas** rooms; use `/room/<owner>/<repo>` if accessing an Atlas room matching a repo name, or `?format=md` / `?format=json` to view `git-gateway` pages in a browser.
-* **Subdomain virtual-host mode** (same port `8080`, zero collisions including `GET /`):
-  * `Host: fn.*` / `elyfn.*` → **elyfn** (all paths including `/`)
-  * `Host: git.*` / `git-gateway.*` → **git-gateway** (all paths including `/`)
+* **Single-host mode** (`default_server` — works on `localhost:8080` or single-hostname proxies like Cloud Shell Web Preview):
+  Routes by exact path, prefix (`^~`), regex, HTTP method, `?format=`, and `Accept` header.
+* **Subdomain virtual-host mode** (same port `8080`, zero path collisions including `GET /`):
+  * `Host: fn.*` or `elyfn.*` → **all paths** go directly to `elyfn` (`127.0.0.1:3000`).
+  * `Host: git.*` or `git-gateway.*` → **all paths** go directly to `git-gateway` (`127.0.0.1:8000`).
+
+---
+
+## Complete Legal Path Reference
+
+### 1. `atlas-hybrid-canvas` (`127.0.0.1:8787`)
+
+#### Frontend, Rooms & Real-Time Sync
+
+| Method / Protocol | Legal Path Set | Routing Condition (Nginx) | What It Serves |
+| --- | --- | --- | --- |
+| `GET` | `/` | Default host (`= /`) | Atlas Hybrid Canvas web app (`dist/index.html`, default room `atlas-main`). |
+| `GET` | `/assets/*` | Default host (`^~ /assets/`) | Vite-built static JS/CSS chunks. |
+| `GET` | `/room/<roomPath>`, `/r/<roomPath>` | Default host (`^~ /room/`, `^~ /r/`) | Atlas SPA routed to `<roomPath>` (e.g. `/room/team/design`). |
+| `GET` | `/<seg1>` (not `/health`), `/<seg1>/<seg2>` (HTML), `/<seg1>/<seg2>/<seg3>...` (non-git suffix) | Default host fallback / 2-seg `Accept: text/html` without `?format=` | Atlas SPA room URLs (e.g. `/alpha`, `/team/design` opened in a browser). |
+| `WS` | `/ws`, `/ws/<roomPath>` | Default host (`^~ /ws`, HTTP `101` Upgrade) | Real-time CRDT room collaboration (`/ws/<room>?cid=<id>` or `?room=`) and WS RPC tunnel. |
+
+#### REST, Agent, Proxy & PDF APIs (`/api/*`, all under `^~ /api/`)
+
+| Method | Legal Path Set | Auth Header / Cookie | What It Serves |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | None | Liveness probe (`{ ok, status, uptimeSec, authMode }`). |
+| `POST` | `/api/auth/session` | Same-origin / CORS `Origin` | Issues signed 1h HMAC session token & `HttpOnly` cookie (`atlas_session`) when `AUTH_SESSION_SECRET` is set. |
+| `GET` | `/api/room/stats` | Session auth (if enabled) | Active WS room count, member count, and RPC forward count. |
+| `GET` | `/api/rooms` | Session auth (if enabled) | Lists active WS rooms and persisted room files under `/data/atlas`. |
+| `GET` | `/api/blueprint`, `/api/rooms/<roomPath>/blueprint` | Session auth (if enabled) | Reads authoritative saved room blueprint & `serverRevision`. |
+| `POST` | `/api/blueprint/publish`, `/api/rooms/<roomPath>/blueprint/publish` | `X-Blueprint-Save-Key` (+ session) | Publishes room blueprint baseline, writes history entry, and syncs live WS room peers. |
+| `GET` | `/api/history`, `/api/rooms/<roomPath>/history` | Session auth (if enabled) | Lists saved revision history entries for a room. |
+| `POST` | `/api/rollback`, `/api/rooms/<roomPath>/rollback` | `X-Blueprint-Save-Key` or `X-Agent-Api-Key` | Rolls back a room to a target `version` and broadcasts the restored blueprint to WS peers. |
+| `GET` | `/api/agent/schema` | None | Self-describing JSON tool schemas and built-in widget/annotation template catalog for AI agents. |
+| `GET` | `/api/agent/state`, `/api/rooms/<roomPath>/agent/state` | `X-Agent-Api-Key` (or `X-Blueprint-Save-Key`) | Flushes pending WS edits and returns compact room summary + `revision` (`?full=1` includes full blueprint). |
+| `POST` | `/api/ops`, `/api/rooms/<roomPath>/ops` | `X-Agent-Api-Key` (or `X-Blueprint-Save-Key`) | Atomic batch ops (`create_from_template`, `create_widget`, `update_widget`, `delete_widget`, `create_annotation`, `update_annotation`, `delete_annotation`, `connect_edge`, `delete_edge`) with `expectedRevision` & `dryRun`. |
+| `GET` | `/api/proxy/status` | Session auth (if enabled) | Reports outbound proxy allowlist, rate limit, and whether an upstream secret is configured. |
+| `POST` | `/api/proxy` | `X-Proxy-Access-Key` / `X-Blueprint-Save-Key` / session | SSRF-hardened outbound HTTP proxy (DNS pinning, blocks private/metadata IPs, optional secret injection). |
+| `GET` | `/api/proxy/binary` | Rate-limited (SSRF-hardened) | Proxies remote binary responses (up to 50 MB, `nosniff` content-type sanitization). |
+| `POST` | `/api/pdf/upload` | Session auth (if enabled) | Uploads raw `application/pdf` binary (up to 50 MB) and returns `/api/pdf/<id>`. |
+| `POST` | `/api/pdf/unpack` | Session auth (if enabled) | Fetches a remote PDF URL (SSRF-checked) and unpacks pages via `pdftoppm`. |
+| `POST` | `/api/pdf/unpack-upload` | Session auth (if enabled) | Uploads raw `application/pdf` binary and unpacks pages to PNG via `pdftoppm`. |
+| `GET` | `/api/pdf/:id/meta` | Session auth (if enabled) | Returns unpacked PDF metadata (`totalPages`, etc.). |
+| `GET` | `/api/pdf/:id/page/:page` | Session auth (if enabled) | Renders/serves PNG image for PDF page `:page` (supports `?dpi=150\|220\|300\|400`). |
+| `GET` | `/api/pdf/:id` | Session auth (if enabled) | Serves raw uploaded PDF file. |
+
+---
+
+### 2. `elyfn` (`127.0.0.1:3000`)
+
+Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads require `.js` or `.ts` extension).
+
+| Method | Legal Path Set | Routing Condition (Nginx) | Auth Header | What It Serves |
+| --- | --- | --- | --- | --- |
+| `GET` | `/` | `Host: fn.*` or `elyfn.*` only | None | Engine status JSON (`{ "message": "elyfn FaaS Engine is Running" }`). |
+| `GET` | `/manage/list` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Lists all deployed function folders and `.js` modules in `/data/elyfn`. |
+| `DELETE` | `/manage/<folder>/<filename>` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Atomically deletes compiled `.js` and `.ts` source for `<folder>/<filename>`. |
+| `PUT` | `/<folder>/<filename>.js`, `/<folder>/<filename>.ts` | Regex `^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(js\|ts)$` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Uploads multipart `file`, compiles `.ts` via `esbuild`, runs `testCases` in isolated test pool, and atomically activates function. |
+| `GET` | `/<folder>/<filename>.js`, `/<folder>/<filename>.ts` | Regex `^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(js\|ts)$` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Downloads stored `.js` or `.ts` source file as attachment. |
+| `POST` | `/<folder>/<filename>` (with or without `.js`/`.ts`) | Regex `.js\|.ts` or 2-segment `POST` `$two_seg_upstream` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_EXEC_KEY>` (open if unset) | Executes exported `main(payload)` in a memory/timeout-bounded Node `worker_threads` pool and returns JSON output. |
+
+---
+
+### 3. `git-gateway` (`127.0.0.1:8000`)
+
+`<repo_path>` resolves to either `<owner>/<repo>` (default allowed repos in [config/repos.txt](config/repos.txt)) or a configured `REPO_ALIASES` mapping.
+
+| Method | Legal Path Set | Routing Condition (Nginx) | Auth Header | What It Serves |
+| --- | --- | --- | --- | --- |
+| `GET` | `/` | `Host: git.*` or `git-gateway.*` only | None | Gateway discovery JSON (active rules count, aliases, and endpoint templates). |
+| `GET` | `/health` | Exact `= /health` (or `Host: git.*`) | None | Gateway health, GitHub token source, `content_store` persistence mode, and rule count. |
+| `GET`, `PUT` | `/admin/prompt` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Token`) | Reads or updates the persistent global agent onboarding prompt. |
+| `GET`, `PUT`, `DELETE` | `/admin/<repo_path>/prompt` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` | Reads, overrides, or deletes a repository-specific agent prompt. |
+| `GET`, `PUT` | `/admin/<repo_path>/todo` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` | Reads or updates a repository's persistent TODO Markdown list. |
+| `GET` | `/<owner>/<repo>` (any `<repo_path>` on `Host: git.*`) | 2-segment `GET` when `Accept` lacks `text/html` or `?format=` is set (or `Host: git.*`) | None | Rendered agent instructions + TODO snapshot (`text/markdown`, or JSON via `?format=json` / `Accept: application/json`). |
+| `GET` | `/<repo_path>/todo` | Suffix regex `^/.+/todo$` (or `Host: git.*`) | None | Live repository TODO list (`text/markdown`, or JSON via `?format=json`). |
+| `GET`, `POST` | `/<repo_path>(.git)/info/refs`, `/<repo_path>(.git)/git-upload-pack` | Suffix regex (or `Host: git.*`) | None (`git-receive-pack` always `403`) | Read-only Git Smart-HTTP `git clone` / `git fetch` proxy (`git push` strictly blocked). |
+| `POST` | `/<repo_path>/patches` | Suffix regex `^/.+/patches$` (or `Host: git.*`) | None (`nickname` + `base_branch` in query/JSON) | Validates patch (blocks `.github/workflows/*` & `.github/actions/*`), applies in isolated worktree, pushes `<nickname>/<base_branch>`, and opens/reuses a GitHub PR. |
+| `GET` | `/<repo_path>/prs` | Suffix regex `^/.+/prs$` (or `Host: git.*`) | None | Lists PRs for the repository (supports `?state=`, `?nickname=`, `?base_branch=`, `?limit=`). |
+| `GET` | `/<repo_path>/prs/<n>/ci` | Suffix regex `^/.+/prs/[0-9]+/ci$` (or `Host: git.*`) | None | Returns aggregated CI/CD status (`passed`/`failed`/`running`/`none`) and failed job list for PR `#<n>`. |
+| `GET` | `/<repo_path>/prs/<n>/logs` | Suffix regex `^/.+/prs/[0-9]+/logs$` (or `Host: git.*`) | None | Streams sanitized failed CI job logs for PR `#<n>` (`?tail=`, `?all=1`, `?format=json`). |
+| `GET` | `/<repo_path>/actions/jobs/<job_id>/logs` | Suffix regex `^/.+/actions/jobs/[0-9]+/logs$` (or `Host: git.*`) | None | Fetches sanitized log output for a specific GitHub Actions job ID. |
+
+### Single-Host Disambiguation Notes
+1. **`GET /`**: Always served by **Atlas Hybrid Canvas** on a single hostname; use `Host: fn.*` or `Host: git.*` to hit `elyfn` or `git-gateway` root `/`.
+2. **2-segment `GET /<seg1>/<seg2>` (without `.js`/`.ts`)**:
+   * Browser page load (`Accept: text/html` and no `?format=` query param) → **Atlas Hybrid Canvas** room `/<seg1>/<seg2>`.
+   * CLI / API / Agent (`Accept: */*`, `application/json`, `text/markdown`) or browser with `?format=md` / `?format=json` → **git-gateway** repo landing page.
+   * To open an Atlas room whose path matches a repository name in a browser, prefix with `/room/` (e.g. `/room/Hana-ame/elyfn`).
+3. **1-segment or 3+-segment `git-gateway` custom aliases (`REPO_ALIASES`)**:
+   * Sub-endpoints (`/<alias>/todo`, `/<alias>/patches`, `/<alias>.git/...`, `/<alias>/prs/...`) work on a single host; the bare `GET /<alias>` landing page requires `Host: git.*` if `<alias>` is not 2 segments (`<owner>/<repo>`).
+4. **Reserved single-host prefixes**: Atlas rooms cannot start with `/manage/` or `/admin/`, and Atlas does not reserve `/health`.
 
 ---
 
