@@ -9,7 +9,7 @@
 | **项目名称** | Atlas Workshop 协同工作台 |
 | **申报单位 / 团队** | **[待填：申报单位 / 团队名称]** |
 | **项目负责人** | **[待填：负责人姓名及联系方式]** |
-| **当前版本基线** | Canvas `v106` / `elyfn` `v2.3.3` / `git-gateway` `v3.0.1` / Workshop `v1.3` |
+| **当前版本基线** | Canvas `v107` / `elyfn` `v2.3.4` / `git-gateway` `v3.0.1` / Workshop `v1.3.1` |
 | **技术栈与形态** | 纯 Node.js（零外部数据库，零 Python 依赖；支持单容器单端口 `8080` 及可选 4 容器强隔离模式） |
 | **计划实施周期** | **[待填：如 6 个月]** |
 | **申请经费 / 资源** | **[待填：预算总额或算力资源需求]** |
@@ -71,7 +71,7 @@ elyfn/git-gateway 内置看板           环境变量白名单隔离            
                                                             (PR 审核 & Actions 最小权限 CI)
 ```
 
-### 1. 混合渲染无限画布工作台（`atlas-hybrid-canvas v106`）
+### 1. 混合渲染无限画布工作台（`atlas-hybrid-canvas v107`）
 
 - **DOM + 离屏瓦片迟滞 LOD 渲染**：将无限画布按 `512×512` 哈希分区；近景与中景仅挂载视口三环裁剪区（`domPreloadBounds`）内控件，缩远至 `< 32%` 时自动清空 DOM（**0 挂载**）并由离屏 Canvas 瓦片接管（放大 `> 38%` 切回），单帧瓦片烘焙预算 6 块 / 6ms。
 - **权威底座 + 个人本地叠加层与 CRDT 协同**：公共蓝图由管理员凭 `X-Blueprint-Save-Key` 发布，个人调整以字段级稀疏补丁存于浏览器 IndexedDB；多人协同采用 WebSocket + 字段级确定性 `(rev, cid)` LWW-CRDT（WebRTC P2P 网格保留为可选开关且 Docker 默认关闭）。
@@ -86,7 +86,7 @@ elyfn/git-gateway 内置看板           环境变量白名单隔离            
   - **上游 GitHub 最小权限策略**：配合上游仓库默认只读 `GITHUB_TOKEN`、不在 `pull_request` 工作流注入生产部署 Secret 以及外部协作者审批合并机制，构成完整纵深防御，将普通代码/测试脚本改动的风险严格隔离在无敏感凭据的 PR 沙箱中。
 - **去噪 CI 日志闭环**：拉取失败 Job 日志时在 302 跳转处剥离 `Authorization` 头并清除 ANSI 转义符，支持 `?tail=200` 供 Agent 定向修复重提。
 
-### 3. 轻量函数引擎（`elyfn v2.3.3`）与装配集成（`atlas-workshop v1.3`）
+### 3. 轻量函数引擎（`elyfn v2.3.4`）与装配集成（`atlas-workshop v1.3.1`）
 
 - **严格读写分离、白名单环境隔离与长耗时异步轮询**：仅管理员凭 `ELYFN_ADMIN_KEY` 可上传/删除/下载函数源码（支持 `.ts` 编译与 `testCases` 跑通后原子热更新）；普通用户与画布访客仅可访问 `GET /catalog`、`POST /:folder/:fn` 与 `GET /jobs/:id`。新增 `?async=1`（及 `X-Elyfn-Async: 1` / `Prefer: respond-async`）后台异步执行（`202` + `jobId`）与 `/jobs/:id` 状态轮询，突破短连接超时限制（默认 `ELYFN_ASYNC_TIMEOUT_MS=300000` ms）。
 - **单容器与多容器双模交付**：默认单容器由零依赖 `scripts/launcher.js` 守护进程，支持 `VITE_FORCE_BACKEND_PROXY=false` 同源直连、`/ws` 相对路径自适应、Nginx `gzip` / 安全响应头 / 仅限 POST 限流与 `backup.sh` 热备份；需要服务间物理文件隔离时无缝切换 `docker-compose.isolated.yml`。
@@ -110,10 +110,10 @@ elyfn/git-gateway 内置看板           环境变量白名单隔离            
 
 | 仓库 | 测试套件与范围 | 验证方式与真实结果 |
 | --- | --- | --- |
-| `atlas-hybrid-canvas` (`v106`) | 类型检查、服务端/MCP 打包、前端生产构建、206 条单测与 E2E（含 CRDT、Worker 沙箱、Agent Ops、PDF 解包、`serverIntegration`、控件历史与连线多样式） | GitHub Actions `CI` 全绿通过：**`206/206`**（[Run #46048524098](https://github.com/Hana-ame/atlas-hybrid-canvas/actions/runs/46048524098)） |
-| `elyfn` (`v2.3.3`) | `node:test` 8 条测试（含 env 白名单隔离、chunked 413、HTTP 路由+鉴权分离、`?async=1` + `/jobs/:id` 成/败路径）+ 容器构建冒烟 | GitHub Actions `CI` Node 18 / Node 22 / Docker Smoke 全绿：**`8/8`**（[Run #46048235416](https://github.com/Hana-ame/elyfn/actions/runs/46048235416)） |
+| `atlas-hybrid-canvas` (`v107`) | 类型检查、服务端/MCP 打包、前端生产构建、206 条单测与 E2E（含 CRDT、Worker 沙箱、Agent Ops、PDF 解包、`serverIntegration`、控件历史与连线多样式） | GitHub Actions `CI` 全绿通过：**`206/206`**（已涵盖 v107 连线与浮窗修复） |
+| `elyfn` (`v2.3.4`) | `node:test` 9 条测试（含 env 白名单隔离、chunked 413、HTTP 路由+鉴权分离、`?async=1` + `/jobs/:id` 成/败路径与并发满载 `429` 淘汰保护）+ 容器构建冒烟 | GitHub Actions `CI` Node 18 / Node 22 / Docker Smoke 全绿：**`9/9`** |
 | `git-gateway` (`v3.0.1`) | 零依赖检查 + 本地裸库 & Mock GitHub E2E + `--read-only` 容器持久化降级测试 | GitHub Actions `CI` 全绿通过（`Node 20/22` + Docker） |
-| `atlas-workshop` (`v1.3`) | 单容器与 4 容器强隔离模式全量 `scripts/smoke-test.sh`（Atlas UI/Ops/WS、`elyfn` JS/TS 同步+异步轮询、`git-gateway /repos`） | 本地实机全量通过；且 `elyfn` 容器内验证无 `~/.config/gh` 与宿主敏感密钥 |
+| `atlas-workshop` (`v1.3.1`) | 单容器与 4 容器强隔离模式全量 `scripts/smoke-test.sh`（Atlas UI/Ops/WS、`elyfn` JS/TS 同步+异步轮询、`git-gateway /repos`） | 本地实机全量通过；且 `elyfn` 容器内验证无 `~/.config/gh` 与宿主敏感密钥 |
 
 ### 2. 资源占用与画布核心引擎实测数据（同机可复现）
 
