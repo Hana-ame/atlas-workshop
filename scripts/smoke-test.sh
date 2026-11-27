@@ -76,6 +76,23 @@ EXEC_TS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"name":"atl
 echo "  elyfn ts execute: ${EXEC_TS}"
 printf '%s' "${EXEC_TS}" | grep -q '"greeting":"hello atlas"'
 
+ASYNC_RES=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"x":8}' "${BASE_URL}/smoke/square?async=1")
+echo "  elyfn async submit: ${ASYNC_RES}"
+printf '%s' "${ASYNC_RES}" | grep -q '"async":true'
+JOB_ID=$(printf '%s' "${ASYNC_RES}" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.jobId)")
+JOB_RES=""
+for _ in $(seq 1 20); do
+  JOB_BODY=$(curl -fsS "${BASE_URL}/jobs/${JOB_ID}")
+  if printf '%s' "${JOB_BODY}" | grep -q '"status":"completed"'; then
+    JOB_RES="${JOB_BODY}"
+    break
+  fi
+  sleep 0.2
+done
+echo "  elyfn async poll: ${JOB_RES}"
+printf '%s' "${JOB_RES}" | grep -q '"square":64'
+curl -fsS "${BASE_URL}/jobs" | grep -q "${JOB_ID}"
+
 curl -fsS -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/list" | grep -q "smoke"
 curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/smoke/square" >/dev/null
 curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/smoke/greet" >/dev/null
