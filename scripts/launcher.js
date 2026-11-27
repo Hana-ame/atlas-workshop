@@ -3,7 +3,18 @@
 // Replaces Python-based supervisord so the runtime container has ZERO Python dependencies.
 'use strict';
 
+const fs = require('fs');
 const { spawn } = require('child_process');
+
+const disableBundledElyfn =
+  process.env.DISABLE_BUNDLED_ELYFN === 'true' || process.env.DISABLE_BUNDLED_ELYFN === '1';
+const nginxConfPath = fs.existsSync('/tmp/nginx.conf') ? '/tmp/nginx.conf' : '/etc/nginx/nginx.conf';
+
+if (disableBundledElyfn) {
+  console.log(
+    `[launcher] DISABLE_BUNDLED_ELYFN active: skipping bundled elyfn, using external ELYFN_UPSTREAM=${process.env.ELYFN_UPSTREAM || 'host.docker.internal:3000'}`
+  );
+}
 
 const SERVICES = [
   {
@@ -12,12 +23,16 @@ const SERVICES = [
     args: ['/app/atlas/dist-server/server.mjs'],
     cwd: '/app/atlas',
   },
-  {
-    name: 'elyfn',
-    cmd: 'node',
-    args: ['/app/elyfn/index.js'],
-    cwd: '/app/elyfn',
-  },
+  ...(disableBundledElyfn
+    ? []
+    : [
+        {
+          name: 'elyfn',
+          cmd: 'node',
+          args: ['/app/elyfn/index.js'],
+          cwd: '/app/elyfn',
+        },
+      ]),
   {
     name: 'git-gateway',
     cmd: 'node',
@@ -27,7 +42,7 @@ const SERVICES = [
   {
     name: 'nginx',
     cmd: '/usr/sbin/nginx',
-    args: ['-g', 'daemon off;'],
+    args: ['-c', nginxConfPath, '-g', 'daemon off;'],
     cwd: '/',
     delayMs: 600,
   },

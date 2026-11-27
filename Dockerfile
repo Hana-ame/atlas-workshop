@@ -19,7 +19,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG ATLAS_CACHEBUST=v108
+ARG ATLAS_CACHEBUST=v109
 WORKDIR /src/atlas
 RUN git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")
@@ -46,7 +46,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG ELYFN_CACHEBUST=v2.3.4
+ARG ELYFN_CACHEBUST=v2.4.1
 WORKDIR /src/elyfn
 RUN git clone --depth 1 --branch "${ELYFN_REF}" "${ELYFN_REPO}" . \
     || (git clone "${ELYFN_REPO}" . && git checkout "${ELYFN_REF}")
@@ -63,6 +63,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+ARG GIT_GATEWAY_CACHEBUST=v3.1.0
 WORKDIR /src/git-gateway
 RUN git clone --depth 1 --branch "${GIT_GATEWAY_REF}" "${GIT_GATEWAY_REPO}" . \
     || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GIT_GATEWAY_REF}")
@@ -79,16 +80,6 @@ RUN apt-get update \
        poppler-utils \
        ca-certificates \
        curl \
-       gpg \
-    && mkdir -p -m 755 /etc/apt/keyrings \
-    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-       -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
-    && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
-    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
-       > /etc/apt/sources.list.d/github-cli.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends gh \
-    && apt-get purge -y --auto-remove gpg \
     && rm -rf /var/lib/apt/lists/*
 
 # Built applications (all 3 services run on Node.js)

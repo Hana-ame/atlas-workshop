@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Host-deployed elyfn launcher for Docker `host-elyfn` mode.
+# Runs `elyfn` directly on the host so uploaded developer functions can invoke
+# host Node.js and host CLIs (agy / pi / gh) cleanly without baking heavy CLIs
+# or hitting glibc/musl incompatibilities inside the Docker image.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSHOP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+ENV_FILE="${WORKSHOP_DIR}/.env"
+
+if [ -f "${ENV_FILE}" ] && command -v node >/dev/null 2>&1; then
+  eval "$(
+    node -e '
+      const fs = require("fs");
+      const raw = fs.readFileSync(process.argv[1], "utf8");
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const eq = trimmed.indexOf("=");
+        if (eq <= 0) continue;
+        const key = trimmed.slice(0, eq).trim();
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+        if (process.env[key] !== undefined) continue;
+        let val = trimmed.slice(eq + 1).trim();
+        if ((val.startsWith("\"") && val.endsWith("\"")) || (val.startsWith("\x27") && val.endsWith("\x27"))) {
+          val = val.slice(1, -1);
+        }
+        process.stdout.write(`export ${key}=${JSON.stringify(val)}\n`);
+      }
+    ' "${ENV_FILE}"
+  )"
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "[ERROR] Node.js (>= 18) is required on host to run host elyfn." >&2
+  exit 1
+fi
+
+ELYFN_DIR="${ELYFN_DIR:-${WORKSHOP_DIR}/../elyfn}"
+if [ ! -f "${ELYFN_DIR}/index.js" ]; then
+  echo "[ERROR] Could not locate elyfn at '${ELYFN_DIR}'." >&2
+  echo "        Clone https://github.com/Hana-ame/elyfn next to atlas-workshop or set ELYFN_DIR=/path/to/elyfn." >&2
+  exit 1
+fi
+if [ ! -d "${ELYFN_DIR}/node_modules" ]; then
+  echo "[ERROR] Missing dependencies in '${ELYFN_DIR}/node_modules'. Run: (cd \"${ELYFN_DIR}\" && npm install)" >&2
+  exit 1
+fi
+
+# Auto-detect host CLIs (agy / pi / gh) unless explicitly configured
+if [ -z "${AGY_PATH:-}" ]; then
+  AGY_PATH="$(command -v agy || true)"
+fi
+if [ -z "${PI_PATH:-}" ]; then
+  PI_PATH="$(command -v pi || true)"
+fi
+if [ -z "${GH_CLI_PATH:-}" ]; then
+  GH_CLI_PATH="$(command -v gh || true)"
+fi
+export AGY_PATH PI_PATH GH_CLI_PATH
+
+# Bind host-elyfn safely: Unix socket if ELYFN_SOCKET is set, else Docker bridge IP (docker0) -> fallback 0.0.0.0
+if [ -n "${ELYFN_SOCKET:-}" ]; then
+  mkdir -p "$(dirname "${ELYFN_SOCKET}")"
+  export ELYFN_SOCKET
+  export SOCKET_MODE="${SOCKET_MODE:-0666}"
+  LISTEN_DESC="unix:${ELYFN_SOCKET} (mode=${SOCKET_MODE})"
+else
+  if [ -z "${ELYFN_HOST:-}" ]; then
+    BRIDGE_IP="$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || true)"
+    ELYFN_HOST="${BRIDGE_IP:-0.0.0.0}"
+  fi
+  export ELYFN_HOST
+  export ELYFN_PORT="${ELYFN_PORT:-3000}"
+  LISTEN_DESC="http://${ELYFN_HOST}:${ELYFN_PORT}"
+fi
+
+export ELYFN_BASE_DIR="${HOST_ELYFN_BASE_DIR:-${WORKSHOP_DIR}/data/host-elyfn}"
+mkdir -p "${ELYFN_BASE_DIR}"
+
+echo "[host-elyfn] dir:       ${ELYFN_DIR}"
+echo "[host-elyfn] data:      ${ELYFN_BASE_DIR}"
+echo "[host-elyfn] listen:    ${LISTEN_DESC}"
+echo "[host-elyfn] node:      $(node -v) ($(command -v node))"
+echo "[host-elyfn] AGY_PATH:  ${AGY_PATH:-<not found - set AGY_PATH if installed elsewhere>}"
+echo "[host-elyfn] PI_PATH:   ${PI_PATH:-<not found - install pi or set PI_PATH in .env>}"
+echo "[host-elyfn] GH_CLI_PATH: ${GH_CLI_PATH:-<not found - install gh or set GH_CLI_PATH/GH_TOKEN>}"
+if [ -z "${ELYFN_WORKER_ENV_ALLOW:-}" ]; then
+  echo "[host-elyfn] Worker secret isolation active: host env stripped except PATH/AGY_PATH/PI_PATH/GH_CLI_PATH + ELYFN_FN_*."
+  echo "             To run authenticated host gh/agy/pi CLIs from elyfn functions, set e.g.:"
+  echo "             ELYFN_WORKER_ENV_ALLOW=HOME,GH_CONFIG_DIR (or set ELYFN_FN_* API keys in .env)."
+else
+  echo "[host-elyfn] ELYFN_WORKER_ENV_ALLOW=${ELYFN_WORKER_ENV_ALLOW}"
+fi
+
+if [ "${ELYFN_ADMIN_KEY:-}" = "" ] || [[ "${ELYFN_ADMIN_KEY:-}" == change-me-* ]]; then
+  echo "[WARN] ELYFN_ADMIN_KEY is empty or default placeholder; update .env before untrusted access!" >&2
+fi
+
+cd "${ELYFN_DIR}"
+exec node "${ELYFN_DIR}/index.js"

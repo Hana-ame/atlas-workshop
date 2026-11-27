@@ -30,7 +30,7 @@
   <!-- ================= HEADER ================= -->
   <rect x="28" y="20" width="1544" height="74" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2" filter="url(#card-shadow)"/>
   <text x="48" y="50" class="title">Atlas Workshop · 单端口 (:8080) Path 归属与权限着色全景图</text>
-  <text x="48" y="73" class="subtitle">Zero-Prefix Nginx Dispatch (0.0.0.0:8080) → Atlas Canvas (:8787) / elyfn (:3000) / git-gateway (:8000) + /data 持久化卷 &amp; 宿主机挂载</text>
+  <text x="48" y="73" class="subtitle">Zero-Prefix Nginx Dispatch (:8080) → Atlas Canvas (:8787) / elyfn (:3000 或宿主机 ELYFN_UPSTREAM) / git-gateway (:8000) + /data 卷与宿主机借用</text>
 
   <!-- Color Legend -->
   <g transform="translate(970, 29)">
@@ -81,12 +81,12 @@
     <!-- Row 2: elyfn -->
     <rect x="0" y="32" width="118" height="24" rx="5" fill="#EDE9FE" stroke="#8B5CF6"/>
     <text x="10" y="48" class="badge-txt" fill="#4C1D95">2. elyfn 显式匹配</text>
-    <text x="130" y="48" class="path-txt" fill="#6D28D9">= /catalog  = /jobs  ^~ /jobs/  ^~ /manage/  ~ ^/[\w-]+/[\w-]+\.(js|ts)$</text>
+    <text x="130" y="48" class="path-txt" fill="#6D28D9">= /catalog  = /jobs  ^~ /jobs/  = /manage  ^~ /manage/  ~ ^/[\w-]+/[\w-]+\.(js|ts)$</text>
 
     <!-- Row 3: git-gateway -->
     <rect x="0" y="64" width="118" height="24" rx="5" fill="#D1FAE5" stroke="#10B981"/>
     <text x="10" y="80" class="badge-txt" fill="#064E3B">3. git 显式匹配</text>
-    <text x="130" y="80" class="path-txt" fill="#047857">= /health  = /repos  ^~ /admin/  ^/.+/patches$  ^/.+/(info/refs|git-*|todo|prs...)</text>
+    <text x="130" y="80" class="path-txt" fill="#047857">= /health  = /repos  = /admin  ^~ /admin/  ^/.+/patches$  ^/.+/(info/refs|git-*|todo|prs...)</text>
 
     <!-- Row 4: 2-seg & fallback -->
     <rect x="0" y="96" width="118" height="24" rx="5" fill="#FEF3C7" stroke="#F59E0B"/>
@@ -245,13 +245,13 @@
 
   <!-- elyfn Sub-group C -->
   <rect x="564" y="748" width="472" height="182" rx="8" fill="#FFFFFF" stroke="#C4B5FD"/>
-  <text x="576" y="768" class="grp-title" fill="#5B21B6">C. 运行时隔离与边界防线</text>
-  <text x="576" y="790" class="desc-txt">• <tspan class="mono" font-weight="700" fill="#5B21B6">buildWorkerEnv()</tspan>：仅透传 NODE_ENV/PATH/ELYFN_FN_*/白名单，</text>
+  <text x="576" y="768" class="grp-title" fill="#5B21B6">C. 运行时隔离、开发者界面与边界防线</text>
+  <text x="576" y="790" class="desc-txt">• <tspan class="mono" font-weight="700" fill="#5B21B6">buildWorkerEnv()</tspan>：仅透传 PATH/AGY_PATH/PI_PATH/GH_CLI_PATH/ELYFN_FN_*/白名单，</text>
   <text x="586" y="806" class="desc-txt">彻底剥离 ELYFN_ADMIN_KEY / BLUEPRINT_SAVE_KEY / GH_TOKEN</text>
   <text x="576" y="828" class="desc-txt">• 双并发池 (<tspan class="mono">execute=8 / test=2</tspan>) + <tspan class="mono">64MB</tspan> V8 堆 + <tspan class="mono">504 / 429 / 413</tspan> 流式保护</text>
   <text x="576" y="850" class="desc-txt">• 标识符严格校验 <tspan class="mono">^[a-zA-Z0-9_-]+$</tspan>（<tspan class="mono">.py</tspan> / <tspan class="mono">.</tspan> 等非法命名直接 <tspan class="mono">400</tspan>）</text>
-  <text x="576" y="872" class="desc-txt">• 单域名管理前缀专属 <tspan class="mono">/manage/*</tspan>（不侵占 git-gateway 的 <tspan class="mono">/admin/*</tspan>）</text>
-  <text x="576" y="896" class="note-txt" fill="#6D28D9">状态注记：当前 /manage/* 全部为 JSON API（可视化开发者页面待补）</text>
+  <text x="576" y="872" class="desc-txt">• 单域名管理前缀专属 <tspan class="mono">/manage</tspan> 与 <tspan class="mono">/manage/*</tspan>（不侵占 <tspan class="mono">/admin/*</tspan>）</text>
+  <text x="576" y="896" class="note-txt" fill="#6D28D9">可视化管理页：<tspan class="mono">GET /manage</tspan> (HTML 控制台，含 JS/TS/agy/pi/gh 5套模板)</text>
 
   <!-- COLUMN 3: GIT-GATEWAY (:8000) -->
   <rect x="1072" y="334" width="500" height="610" rx="12" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" filter="url(#card-shadow)"/>
@@ -303,7 +303,7 @@
   <text x="1546" y="835" class="desc-txt" text-anchor="end">维护 TODO (DELETE 拒 405)</text>
   <text x="1098" y="861" class="note-txt" fill="#7F1D1D">• 同样受 repos.txt 约束：管理白名单外仓库返回 403；非法后缀返回 404</text>
   <text x="1098" y="881" class="note-txt" fill="#7F1D1D">• 单域名路由保留前缀：/admin/* 与 /manage/* 不得用作 Atlas 房间名</text>
-  <text x="1098" y="901" class="note-txt" fill="#065F46">状态注记：当前 /admin/* 全部为 JSON API（可视化管理页待按需扩展）</text>
+  <text x="1098" y="901" class="note-txt" fill="#065F46">可视化管理页：<tspan class="mono">GET /admin</tspan> (Accept:text/html 直出 UI；API/JSON 不受影响)</text>
 
   <!-- ================= BAND 3: /data PERSISTENCE & HOST MOUNTS ================= -->
   <rect x="28" y="962" width="1544" height="178" rx="12" fill="#FFFFFF" stroke="#0891B2" stroke-width="1.6" filter="url(#card-shadow)"/>
@@ -329,19 +329,19 @@
   <text x="1024" y="1047" class="desc-txt" text-anchor="end">编译后 .js、原 .ts 源码、原子热更 .tmp-*</text>
   <text x="578" y="1067" class="path-txt" fill="#6D28D9">进程内存 JobStore</text>
   <text x="1024" y="1067" class="desc-txt" text-anchor="end">?async=1 异步任务 (TTL/MAX_JOBS 淘汰)</text>
-  <text x="578" y="1087" class="path-txt" fill="#6D28D9">宿主 CLI (待接入)</text>
-  <text x="1024" y="1087" class="desc-txt" text-anchor="end">容器内暂未含 pi / agy (agy 在宿主机 /usr/bin/agy)</text>
-  <text x="578" y="1109" class="note-txt" fill="#5B21B6">ENV：ELYFN_BASE_DIR=/data/elyfn · ELYFN_PORT=3000</text>
+  <text x="578" y="1087" class="path-txt" fill="#6D28D9">宿主机部署可选模式</text>
+  <text x="1024" y="1087" class="desc-txt" text-anchor="end">start-host-elyfn.sh → ELYFN_UPSTREAM 直调宿主机 agy/pi/gh</text>
+  <text x="578" y="1109" class="note-txt" fill="#5B21B6">ENV：ELYFN_BASE_DIR=/data/elyfn · ELYFN_UPSTREAM · AGY/PI/GH_CLI_PATH</text>
 
   <!-- Data Box 3: git-gateway -->
   <rect x="1086" y="1006" width="472" height="120" rx="8" fill="#ECFDF5" stroke="#6EE7B7"/>
-  <text x="1100" y="1026" class="grp-title" fill="#064E3B">3. git-gateway 配置、挂载与临时工作树</text>
+  <text x="1100" y="1026" class="grp-title" fill="#064E3B">3. git-gateway 配置、借用凭据与临时工作树</text>
   <text x="1100" y="1047" class="path-txt" fill="#047857">/data/git-gateway/repos.txt</text>
   <text x="1546" y="1047" class="desc-txt" text-anchor="end">gitignore 白名单 &amp; !屏蔽规则</text>
   <text x="1100" y="1067" class="path-txt" fill="#047857">/data/git-gateway/content/</text>
   <text x="1546" y="1067" class="desc-txt" text-anchor="end">content.json (全局/分仓 Prompt &amp; TODO)</text>
-  <text x="1100" y="1087" class="path-txt" fill="#047857">/home/node/.config/gh (:ro)</text>
-  <text x="1546" y="1087" class="desc-txt" text-anchor="end">挂宿主 ~/.config/gh（含 gh OAuth）</text>
+  <text x="1100" y="1087" class="path-txt" fill="#047857">免装 gh CLI 借用宿主凭据</text>
+  <text x="1546" y="1087" class="desc-txt" text-anchor="end">直读 ~/.config/gh/hosts.yml (:ro) 或 GH_CLI_PATH / GH_TOKEN</text>
   <text x="1100" y="1109" class="path-txt" fill="#047857">/tmp/ggw-req-*</text>
   <text x="1546" y="1109" class="desc-txt" text-anchor="end">单次请求隔离裸库 Worktree，用毕即删</text>
 </svg>

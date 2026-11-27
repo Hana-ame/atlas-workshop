@@ -89,21 +89,34 @@ for _ in $(seq 1 20); do
   fi
   sleep 0.2
 done
-echo "  elyfn async poll: ${JOB_RES}"
-printf '%s' "${JOB_RES}" | grep -q '"square":64'
-curl -fsS "${BASE_URL}/jobs" | grep -q "${JOB_ID}"
+assert_has() {
+  local haystack="$1" needle="$2" label="${3:-match}"
+  case "${haystack}" in
+    *"${needle}"*) ;;
+    *) echo "Assertion failed (${label}): missing '${needle}'" >&2; exit 1 ;;
+  esac
+}
 
-curl -fsS -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/list" | grep -q "smoke"
+echo "  elyfn async poll: ${JOB_RES}"
+assert_has "${JOB_RES}" '"square":64' "async poll"
+JOBS_JSON=$(curl -fsS "${BASE_URL}/jobs")
+assert_has "${JOBS_JSON}" "${JOB_ID}" "/jobs"
+
+assert_has "$(curl -fsS -H "Accept: text/html" "${BASE_URL}/manage")" "elyfn" "/manage"
+assert_has "$(curl -fsS -H "Accept: text/html" "${BASE_URL}/manage/")" "elyfn" "/manage/"
+assert_has "$(curl -fsS -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/list")" "smoke" "/manage/list"
 curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/smoke/square" >/dev/null
 curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/smoke/greet" >/dev/null
 
 echo "[3/4] Checking git-gateway (original unprefixed paths + /repos + Host routing)..."
-curl -fsS -H "Host: git.localhost" "${BASE_URL}/" | grep -q '"service":"git-gateway"'
-curl -fsS "${BASE_URL}/health" | grep -q '"ok":true'
+assert_has "$(curl -fsS -H "Host: git.localhost" "${BASE_URL}/")" '"service":"git-gateway"' "git vhost"
+assert_has "$(curl -fsS "${BASE_URL}/health")" '"ok":true' "/health"
+assert_has "$(curl -fsS -H "Accept: text/html" "${BASE_URL}/admin")" "git-gateway" "/admin"
+assert_has "$(curl -fsS -H "Accept: text/html" "${BASE_URL}/admin/")" "git-gateway" "/admin/"
 REPOS_JSON=$(curl -fsS "${BASE_URL}/repos")
 echo "  git-gateway repos: ${REPOS_JSON}"
-printf '%s' "${REPOS_JSON}" | grep -q '"Hana-ame/elyfn"'
-curl -fsS "${BASE_URL}/Hana-ame/elyfn" | grep -q "Hana-ame/elyfn"
-curl -fsS "${BASE_URL}/Hana-ame/elyfn/todo" | grep -qi "TODO"
+assert_has "${REPOS_JSON}" '"Hana-ame/elyfn"' "/repos"
+assert_has "$(curl -fsS "${BASE_URL}/Hana-ame/elyfn")" "Hana-ame/elyfn" "repo landing"
+assert_has "$(curl -fsS "${BASE_URL}/Hana-ame/elyfn/todo")" "TODO" "repo todo"
 
 echo "[4/4] All 3 services passed smoke tests at original unprefixed paths via ${BASE_URL}!"

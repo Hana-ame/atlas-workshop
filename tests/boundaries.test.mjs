@@ -297,6 +297,40 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(spaFallback.status, 200);
       assert.match(spaFallback.headers['content-type'] || '', /text\/html/i);
     });
+
+    it('UC-GW-03 开发者管理页 (/manage & /admin) 直出 HTML 外壳且零密钥泄露、API 仍受保护', async () => {
+      for (const p of ['/manage', '/manage/']) {
+        const res = await httpReq(p, { headers: { Accept: 'text/html' } });
+        assert.equal(res.status, 200, `${p} expected 200`);
+        assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
+        assert.match(res.text, /elyfn/);
+        if (ELYFN_ADMIN_KEY) {
+          assert.equal(res.text.includes(ELYFN_ADMIN_KEY), false, `${p} must never bake admin secret`);
+        }
+      }
+
+      for (const p of ['/admin', '/admin/']) {
+        const res = await httpReq(p, { headers: { Accept: 'text/html' } });
+        assert.equal(res.status, 200, `${p} expected 200`);
+        assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
+        assert.match(res.text, /git-gateway/);
+        if (GIT_GATEWAY_ADMIN_TOKEN) {
+          assert.equal(res.text.includes(GIT_GATEWAY_ADMIN_TOKEN), false, `${p} must never bake admin token`);
+        }
+      }
+
+      // JSON/API callers on /admin & /manage/list still enforce auth without HTML interference
+      const adminJsonDenied = await httpReq('/admin/', { headers: { Accept: 'application/json' } });
+      assert.equal(adminJsonDenied.status, 401);
+      const manageListDenied = await httpReq('/manage/list', { headers: { Accept: 'application/json' } });
+      assert.equal(manageListDenied.status, 403);
+
+      // /health exposes borrowed GitHub token metadata cleanly
+      const health = await httpReq('/health');
+      assert.equal(health.status, 200);
+      assert.equal(health.json?.ok, true);
+      assert.ok(['gh_hosts_yml', 'gh_cli', 'env', 'arg', 'none'].includes(health.json?.github_token_source));
+    });
   });
 
   // =========================================================================

@@ -5,8 +5,8 @@ Single Docker image & container bundling all three services behind an internal N
 | Service | Original Paths on Port `8080` | Optional Virtual Host (`Host:`) | Internal Bind | Persistent Data (`/data`) |
 | --- | --- | --- | --- | --- |
 | [**atlas-hybrid-canvas**](https://github.com/Hana-ame/atlas-hybrid-canvas) | `/`, `/assets/*`, `/api/*`, `/ws*`, `/room/*`, `/r/*` | default host | `127.0.0.1:8787` | `/data/atlas` |
-| [**elyfn**](https://github.com/Hana-ame/elyfn) | `/catalog`, `/jobs`, `/jobs/*`, `/manage/*`, `PUT/GET /:folder/:file.{js,ts}`, `POST /:folder/:fn` | `fn.*` / `elyfn.*` (incl. `/`) | `127.0.0.1:3000` | `/data/elyfn` |
-| [**git-gateway**](https://github.com/Hana-ame/git-gateway) | `/health`, `/repos`, `/admin/*`, `/<owner>/<repo>`, `/<repo>/todo`, `/<repo>.git/*`, `/<repo>/patches`, `/<repo>/prs/*` | `git.*` / `git-gateway.*` (incl. `/`) | `127.0.0.1:8000` | `/data/git-gateway` |
+| [**elyfn**](https://github.com/Hana-ame/elyfn) | `/catalog`, `/jobs`, `/jobs/*`, `/manage`, `/manage/*`, `PUT/GET /:folder/:file.{js,ts}`, `POST /:folder/:fn` | `fn.*` / `elyfn.*` (incl. `/`) | `127.0.0.1:3000` (or `ELYFN_UPSTREAM`) | `/data/elyfn` |
+| [**git-gateway**](https://github.com/Hana-ame/git-gateway) | `/health`, `/repos`, `/admin`, `/admin/*`, `/<owner>/<repo>`, `/<repo>/todo`, `/<repo>.git/*`, `/<repo>/patches`, `/<repo>/prs/*` | `git.*` / `git-gateway.*` (incl. `/`) | `127.0.0.1:8000` | `/data/git-gateway` |
 
 ---
 
@@ -91,6 +91,7 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 | `GET` | `/` | `Host: fn.*` or `elyfn.*` only | None | Engine status JSON (`{ "message": "elyfn FaaS Engine is Running" }`). |
 | `GET` | `/catalog` | Exact `= /catalog` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_EXEC_KEY>` (open if unset) | Read-only catalog of deployed callable functions (no source code), used by Atlas `elyfn` card. |
 | `GET` | `/jobs`, `/jobs/:id` | Exact `= /jobs` / `^~ /jobs/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_EXEC_KEY>` (open if unset) | Lists recent async jobs or polls a background job's status (`running`/`completed`/`failed`) and result. |
+| `GET` | `/manage`, `/manage/` | `= /manage`, `^~ /manage/` (or `Host: fn.*`) | None (UI shell only) | Visual Developer Console for uploading/editing/testing JS/TS/agy/pi/gh functions (browser enters `ELYFN_ADMIN_KEY`). |
 | `GET` | `/manage/list` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Lists all deployed function folders and `.js` modules in `/data/elyfn`. |
 | `DELETE` | `/manage/<folder>/<filename>` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Atomically deletes compiled `.js` and `.ts` source for `<folder>/<filename>`. |
 | `PUT` | `/<folder>/<filename>.js`, `/<folder>/<filename>.ts` | Regex `^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(js\|ts)$` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Uploads multipart `file`, compiles `.ts` via `esbuild`, runs `testCases` in isolated test pool, and atomically activates function. |
@@ -107,7 +108,8 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 | --- | --- | --- | --- | --- |
 | `GET` | `/` | `Host: git.*` or `git-gateway.*` only | None | Gateway discovery JSON (active rules count, aliases, and endpoint templates). |
 | `GET` | `/repos` | Exact `= /repos` (or `Host: git.*`) | None | Read-only catalog of allowed repositories & aliases, used by Atlas `git-gateway` board card. |
-| `GET` | `/health` | Exact `= /health` (or `Host: git.*`) | None | Gateway health, GitHub token source, `content_store` persistence mode, and rule count. |
+| `GET` | `/health` | Exact `= /health` (or `Host: git.*`) | None | Gateway health, GitHub token source (`gh_hosts_yml` / `gh_cli` / `env`), `github_token_hint`, `content_store` persistence mode, and rule count. |
+| `GET` | `/admin`, `/admin/` | `= /admin`, `^~ /admin/` (`Accept: text/html`, no `?format=json`) | None (UI shell only) | Visual Admin Console for prompts, repo TODOs, repo discovery, and GitHub auth diagnostics (zero secrets embedded). |
 | `GET`, `PUT` | `/admin/prompt` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Token`) | Reads or updates the persistent global agent onboarding prompt. |
 | `GET`, `PUT`, `DELETE` | `/admin/<repo_path>/prompt` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` | Reads, overrides, or deletes a repository-specific agent prompt. |
 | `GET`, `PUT` | `/admin/<repo_path>/todo` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` | Reads or updates a repository's persistent TODO Markdown list. |
@@ -144,9 +146,18 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 * **`git-gateway` Base URL & Repo Rules**:
   Leave `GIT_GATEWAY_PUBLIC_URL` empty to auto-infer the scheme & host from request headers (`TRUST_PROXY_HEADERS=true`), or set it explicitly (without any `/git` suffix).
   Default repo rules are seeded from [config/repos.txt](config/repos.txt) to `/data/git-gateway/repos.txt` on first boot.
-* **`gh` CLI Auth for `git-gateway` (from environment)**:
-  * **Option 1 (Host `gh auth login` directory)**: [docker-compose.yml](docker-compose.yml) mounts `${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro` by default (`GH_CONFIG_DIR=/home/node/.config/gh`, `USE_GH_CLI=true`). Override `GH_HOST_CONFIG_DIR` in `.env` if your `gh` config lives elsewhere.
-  * **Option 2 (Token env var)**: Set `GH_TOKEN` or `GITHUB_TOKEN` in `.env` (both are synced automatically by [scripts/entrypoint.sh](scripts/entrypoint.sh) for `gh` CLI and `git-gateway`).
+* **GitHub Auth Borrowing for `git-gateway` (Zero `gh` Package Installed in Docker)**:
+  The Docker image intentionally omits `gh` (`apt` GitHub CLI) and resolves GitHub credentials cleanly in priority order:
+  * **Option 1 (Host `~/.config/gh/hosts.yml`)**: [docker-compose.yml](docker-compose.yml) mounts `${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro` (`git-gateway` parses `hosts.yml` in pure Node, reporting `github_token_source: "gh_hosts_yml"`).
+  * **Option 2 (Host `gh` binary via `GH_CLI_PATH`)**: Bind/point `GH_CLI_PATH` to host `gh` if needed.
+  * **Option 3 (Token env var)**: Set `GH_TOKEN` or `GITHUB_TOKEN` in `.env`. If none are configured, `/health` reports a clear `github_token_hint` and [scripts/entrypoint.sh](scripts/entrypoint.sh) prints a startup warning.
+* **Optional Host-Deployed `elyfn` Mode (`docker-compose.host-elyfn.yml` + `scripts/start-host-elyfn.sh`)**:
+  Run `elyfn` directly on the host machine while keeping `:8080` single-port Nginx ingress inside Docker — letting uploaded `elyfn` functions invoke host Node.js and host CLIs (`agy`, `pi`, `gh`) cleanly without baking them into the container:
+  ```bash
+  ./scripts/start-host-elyfn.sh
+  docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml up -d
+  ```
+  `start-host-elyfn.sh` binds to the Docker bridge IP (`docker0`, or `ELYFN_SOCKET` Unix domain socket) and auto-detects `AGY_PATH` / `PI_PATH` / `GH_CLI_PATH`. To allow `elyfn` functions to run authenticated host CLIs (e.g. `gh`), opt in explicitly via `ELYFN_WORKER_ENV_ALLOW=HOME,GH_CONFIG_DIR` (or `ELYFN_FN_*` API keys).
 * **Optional 4-Container Isolated Deployment (`docker-compose.isolated.yml`)**:
   While default single-container deployment assumes an Admin trust domain (`elyfn` never stores untrusted code and isolates worker env vars via allowlist), multi-admin or defense-in-depth deployments can isolate processes, volumes, secrets, and `~/.config/gh` into 4 read-only containers (`atlas`, `elyfn`, `git-gateway`, `nginx`) reusing the exact same image and zero-prefix routing:
   ```bash
