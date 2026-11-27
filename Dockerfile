@@ -19,7 +19,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG ATLAS_CACHEBUST=v102
+ARG ATLAS_CACHEBUST=v104
 WORKDIR /src/atlas
 RUN git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")
@@ -46,6 +46,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+ARG ELYFN_CACHEBUST=v2.3
 WORKDIR /src/elyfn
 RUN git clone --depth 1 --branch "${ELYFN_REF}" "${ELYFN_REPO}" . \
     || (git clone "${ELYFN_REPO}" . && git checkout "${ELYFN_REF}")
