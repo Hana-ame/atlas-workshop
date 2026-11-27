@@ -145,6 +145,12 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 * **`gh` CLI Auth for `git-gateway` (from environment)**:
   * **Option 1 (Host `gh auth login` directory)**: [docker-compose.yml](docker-compose.yml) mounts `${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro` by default (`GH_CONFIG_DIR=/home/node/.config/gh`, `USE_GH_CLI=true`). Override `GH_HOST_CONFIG_DIR` in `.env` if your `gh` config lives elsewhere.
   * **Option 2 (Token env var)**: Set `GH_TOKEN` or `GITHUB_TOKEN` in `.env` (both are synced automatically by [scripts/entrypoint.sh](scripts/entrypoint.sh) for `gh` CLI and `git-gateway`).
+* **Optional 4-Container Isolated Deployment (`docker-compose.isolated.yml`)**:
+  While default single-container deployment assumes an Admin trust domain (`elyfn` never stores untrusted code and isolates worker env vars via allowlist), multi-admin or defense-in-depth deployments can isolate processes, volumes, secrets, and `~/.config/gh` into 4 read-only containers (`atlas`, `elyfn`, `git-gateway`, `nginx`) reusing the exact same image and zero-prefix routing:
+  ```bash
+  docker compose build
+  docker compose -f docker-compose.isolated.yml up -d
+  ```
 * **Atlas MCP Server (stdio)**:
   Run the bundled MCP server inside the running container:
   ```bash

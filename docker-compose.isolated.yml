@@ -1,0 +1,151 @@
+# Optional 4-container isolated deployment reusing the same atlas-workshop image.
+# Isolates filesystem, volumes, ~/.config/gh, and environment secrets per service
+# while preserving the exact single-port (8080), zero-prefix Nginx routing.
+#
+# Usage:
+#   docker compose build   # or: docker compose -f docker-compose.yml -f docker-compose.isolated.yml ...
+#   docker compose -f docker-compose.isolated.yml up -d
+
+services:
+  atlas:
+    build:
+      context: .
+      args:
+        ATLAS_REF: ${ATLAS_REF:-main}
+        ELYFN_REF: ${ELYFN_REF:-master}
+        GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-main}
+        VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-/ws}
+        VITE_FORCE_BACKEND_PROXY: ${VITE_FORCE_BACKEND_PROXY:-false}
+        VITE_ENABLE_WEBRTC_P2P: ${VITE_ENABLE_WEBRTC_P2P:-false}
+        VITE_PROXY_ALLOWED_HOSTS: ${VITE_PROXY_ALLOWED_HOSTS:-httpbin.org,api.github.com}
+        VITE_PROXY_RATE_LIMIT_PER_MIN: ${VITE_PROXY_RATE_LIMIT_PER_MIN:-30}
+        VITE_MOCK_SAVE_KEY: ${VITE_MOCK_SAVE_KEY:-}
+    image: atlas-workshop:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["node", "/app/atlas/dist-server/server.mjs"]
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      ATLAS_DATA_DIR: /data/atlas
+      TRUST_PROXY: "${TRUST_PROXY:-true}"
+      BLUEPRINT_SAVE_KEY: "${BLUEPRINT_SAVE_KEY:-change-me-save-key}"
+      AGENT_API_KEY: "${AGENT_API_KEY:-change-me-agent-key}"
+      AUTH_SESSION_SECRET: "${AUTH_SESSION_SECRET:-}"
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
+      PROXY_UPSTREAM_BASE_URL: "${PROXY_UPSTREAM_BASE_URL:-}"
+      PROXY_ALLOWED_HOSTS: "${PROXY_ALLOWED_HOSTS:-httpbin.org,api.github.com}"
+      PROXY_API_KEY: "${PROXY_API_KEY:-}"
+      PROXY_API_KEY_HEADER: "${PROXY_API_KEY_HEADER:-Authorization}"
+      PROXY_ACCESS_KEY: "${PROXY_ACCESS_KEY:-}"
+      PROXY_RATE_LIMIT_PER_MIN: "${PROXY_RATE_LIMIT_PER_MIN:-30}"
+    volumes:
+      - atlas_data:/data/atlas
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+
+  elyfn:
+    image: atlas-workshop:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["node", "/app/elyfn/index.js"]
+    environment:
+      NODE_ENV: production
+      ELYFN_HOST: "0.0.0.0"
+      ELYFN_PORT: "3000"
+      ELYFN_BASE_DIR: /data/elyfn
+      ELYFN_ADMIN_KEY: "${ELYFN_ADMIN_KEY:-change-me-elyfn-admin-key}"
+      ELYFN_EXEC_KEY: "${ELYFN_EXEC_KEY:-}"
+      ELYFN_CORS_ORIGIN: "${ELYFN_CORS_ORIGIN:-*}"
+      ELYFN_WORKER_ENV_ALLOW: "${ELYFN_WORKER_ENV_ALLOW:-}"
+      ELYFN_MAX_CONCURRENCY: "${ELYFN_MAX_CONCURRENCY:-8}"
+      ELYFN_MAX_TEST_CONCURRENCY: "${ELYFN_MAX_TEST_CONCURRENCY:-2}"
+      ELYFN_MAX_WORKER_MEM_MB: "${ELYFN_MAX_WORKER_MEM_MB:-64}"
+      ELYFN_TIMEOUT_MS: "${ELYFN_TIMEOUT_MS:-5000}"
+      ELYFN_ASYNC_TIMEOUT_MS: "${ELYFN_ASYNC_TIMEOUT_MS:-300000}"
+      ELYFN_JOB_TTL_MS: "${ELYFN_JOB_TTL_MS:-1800000}"
+      ELYFN_MAX_JOBS: "${ELYFN_MAX_JOBS:-200}"
+    volumes:
+      - elyfn_data:/data/elyfn
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+
+  git-gateway:
+    image: atlas-workshop:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /data/git-gateway/content
+        if [ ! -f /data/git-gateway/repos.txt ] && [ -f /app/defaults/repos.txt ]; then
+          cp /app/defaults/repos.txt /data/git-gateway/repos.txt
+        fi
+        if [ -n "$${GH_TOKEN:-}" ] && [ -z "$${GITHUB_TOKEN:-}" ]; then export GITHUB_TOKEN="$${GH_TOKEN}"; fi
+        if [ -n "$${GITHUB_TOKEN:-}" ] && [ -z "$${GH_TOKEN:-}" ]; then export GH_TOKEN="$${GITHUB_TOKEN}"; fi
+        exec node /app/git-gateway/index.js
+    environment:
+      NODE_ENV: production
+      GATEWAY_HOST: "0.0.0.0"
+      GATEWAY_PORT: "8000"
+      CONTENT_DIR: /data/git-gateway/content
+      REPO_RULES_FILE: /data/git-gateway/repos.txt
+      TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
+      GH_CONFIG_DIR: /home/node/.config/gh
+      PUBLIC_BASE_URL: "${GIT_GATEWAY_PUBLIC_URL:-}"
+      ADMIN_TOKEN: "${GIT_GATEWAY_ADMIN_TOKEN:-change-me-git-admin-token}"
+      GH_TOKEN: "${GH_TOKEN:-}"
+      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+      USE_GH_CLI: "${USE_GH_CLI:-true}"
+      DEFAULT_BASE_BRANCH: "${DEFAULT_BASE_BRANCH:-main}"
+      REPO_ALIASES: "${REPO_ALIASES:-}"
+    volumes:
+      - gitgw_data:/data/git-gateway
+      - ${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+
+  nginx:
+    image: atlas-workshop:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      - atlas
+      - elyfn
+      - git-gateway
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /tmp/nginx_client_temp /tmp/nginx_proxy_temp /tmp/nginx_fastcgi_temp /tmp/nginx_uwsgi_temp /tmp/nginx_scgi_temp
+        exec /usr/sbin/nginx -c /etc/nginx/nginx.conf -g "daemon off;"
+    volumes:
+      - ./config/nginx.isolated.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS -H 'Host: fn.localhost' http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  atlas_data:
+  elyfn_data:
+  gitgw_data:
