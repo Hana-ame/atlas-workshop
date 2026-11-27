@@ -6,7 +6,7 @@ services:
         ATLAS_REF: ${ATLAS_REF:-main}
         ELYFN_REF: ${ELYFN_REF:-master}
         GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-main}
-        VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-ws://localhost:8080/ws}
+        VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-/ws}
         VITE_FORCE_BACKEND_PROXY: ${VITE_FORCE_BACKEND_PROXY:-false}
         VITE_PROXY_ALLOWED_HOSTS: ${VITE_PROXY_ALLOWED_HOSTS:-httpbin.org,api.github.com}
         VITE_PROXY_RATE_LIMIT_PER_MIN: ${VITE_PROXY_RATE_LIMIT_PER_MIN:-30}

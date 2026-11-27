@@ -7,7 +7,8 @@ FROM ${NODE_BASE_IMAGE} AS atlas-builder
 
 ARG ATLAS_REPO=https://github.com/Hana-ame/atlas-hybrid-canvas.git
 ARG ATLAS_REF=main
-ARG VITE_BACKEND_WS_URL=ws://localhost:8080/ws
+# Relative "/ws" auto-resolves ws(s)://<current-host>/ws at runtime (no rebuild needed for HTTPS/custom domains)
+ARG VITE_BACKEND_WS_URL=/ws
 ARG VITE_FORCE_BACKEND_PROXY=false
 ARG VITE_PROXY_ALLOWED_HOSTS=httpbin.org,api.github.com
 ARG VITE_PROXY_RATE_LIMIT_PER_MIN=30

@@ -32,7 +32,7 @@ WS_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 \
 echo "  atlas ws upgrade HTTP code: ${WS_CODE}"
 [ "${WS_CODE}" = "101" ]
 
-echo "[2/4] Checking elyfn (original unprefixed paths + Host routing)..."
+echo "[2/4] Checking elyfn (original unprefixed paths + /catalog + Host routing)..."
 curl -fsS -H "Host: fn.localhost" "${BASE_URL}/" | grep -q "elyfn"
 
 TMP_JS=$(mktemp /tmp/smoke-square-XXXXXX.js)
@@ -59,6 +59,10 @@ curl -fsS -X PUT \
   -F "file=@${TMP_JS};filename=square.js" \
   "${BASE_URL}/smoke/square.js" | grep -q "success"
 
+CATALOG_JSON=$(curl -fsS "${BASE_URL}/catalog")
+echo "  elyfn catalog: ${CATALOG_JSON}"
+printf '%s' "${CATALOG_JSON}" | grep -q '"square"'
+
 EXEC_JS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"x":7}' "${BASE_URL}/smoke/square")
 echo "  elyfn js execute: ${EXEC_JS}"
 printf '%s' "${EXEC_JS}" | grep -q '"square":49'
@@ -76,9 +80,12 @@ curl -fsS -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/list" | gr
 curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/smoke/square" >/dev/null
 curl -fsS -X DELETE -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/manage/smoke/greet" >/dev/null
 
-echo "[3/4] Checking git-gateway (original unprefixed paths + Host routing)..."
+echo "[3/4] Checking git-gateway (original unprefixed paths + /repos + Host routing)..."
 curl -fsS -H "Host: git.localhost" "${BASE_URL}/" | grep -q '"service":"git-gateway"'
 curl -fsS "${BASE_URL}/health" | grep -q '"ok":true'
+REPOS_JSON=$(curl -fsS "${BASE_URL}/repos")
+echo "  git-gateway repos: ${REPOS_JSON}"
+printf '%s' "${REPOS_JSON}" | grep -q '"Hana-ame/elyfn"'
 curl -fsS "${BASE_URL}/Hana-ame/elyfn" | grep -q "Hana-ame/elyfn"
 curl -fsS "${BASE_URL}/Hana-ame/elyfn/todo" | grep -qi "TODO"
 

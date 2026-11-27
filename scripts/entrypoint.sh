@@ -17,18 +17,34 @@ if [ ! -f /data/git-gateway/repos.txt ] && [ -f /app/defaults/repos.txt ]; then
   cp /app/defaults/repos.txt /data/git-gateway/repos.txt
 fi
 
+# ── Security check: warn loudly if placeholder secrets are still in use ──
+warn_default_secret() {
+  var_name="$1"
+  var_val="$2"
+  case "${var_val}" in
+    ""|change-me-*)
+      echo "[WARN] ${var_name} is unset or still using a default placeholder value! Set a strong secret in .env before exposing publicly." >&2
+      ;;
+  esac
+}
+
+warn_default_secret "BLUEPRINT_SAVE_KEY" "${BLUEPRINT_SAVE_KEY:-}"
+warn_default_secret "AGENT_API_KEY" "${AGENT_API_KEY:-}"
+warn_default_secret "ELYFN_ADMIN_KEY" "${ELYFN_ADMIN_KEY:-}"
+warn_default_secret "GIT_GATEWAY_ADMIN_TOKEN" "${GIT_GATEWAY_ADMIN_TOKEN:-}"
+
 # ── Atlas Hybrid Canvas internal settings (behind Nginx :8080) ────────────
 export NODE_ENV="${NODE_ENV:-production}"
 export PORT=8787
 export ATLAS_DATA_DIR="${ATLAS_DATA_DIR:-/data/atlas}"
 export TRUST_PROXY="${TRUST_PROXY:-true}"
 
-# ── elyfn internal settings (mounted at /fn/ via Nginx) ───────────────────
+# ── elyfn internal settings (original paths via Nginx) ────────────────────
 export ELYFN_HOST=127.0.0.1
 export ELYFN_PORT=3000
 export ELYFN_BASE_DIR="${ELYFN_BASE_DIR:-/data/elyfn}"
 
-# ── git-gateway internal settings (mounted at /git/ via Nginx) ────────────
+# ── git-gateway internal settings (original paths via Nginx) ──────────────
 export GATEWAY_HOST=127.0.0.1
 export GATEWAY_PORT=8000
 export CONTENT_DIR="${CONTENT_DIR:-/data/git-gateway/content}"
