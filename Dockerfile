@@ -19,7 +19,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG ATLAS_CACHEBUST=v107
+ARG ATLAS_CACHEBUST=v108
 WORKDIR /src/atlas
 RUN git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")
