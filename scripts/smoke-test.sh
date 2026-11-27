@@ -14,7 +14,7 @@ curl -fsS "${BASE_URL}/api/agent/schema" | grep -q '"inspectEndpoint"'
 
 STATE_JSON=$(curl -fsS -H "X-Agent-Api-Key: ${ATLAS_KEY}" "${BASE_URL}/api/rooms/smoke/agent/state")
 echo "  atlas state: ${STATE_JSON}"
-REV=$(printf '%s' "${STATE_JSON}" | python3 -c "import sys,json; print(json.load(sys.stdin)['revision'])")
+REV=$(printf '%s' "${STATE_JSON}" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.revision)")
 
 OPS_RES=$(curl -fsS -X POST "${BASE_URL}/api/rooms/smoke/ops" \
   -H "Content-Type: application/json" \

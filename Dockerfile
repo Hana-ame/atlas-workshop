@@ -2,7 +2,7 @@
 
 ARG NODE_BASE_IMAGE=node:22-bookworm-slim
 
-# ── Stage 1: Build Atlas Hybrid Canvas ───────────────────────────────────────
+# ── Build Stage 1: Atlas Hybrid Canvas ───────────────────────────────────────
 FROM ${NODE_BASE_IMAGE} AS atlas-builder
 
 ARG ATLAS_REPO=https://github.com/Hana-ame/atlas-hybrid-canvas.git
@@ -18,7 +18,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG ATLAS_CACHEBUST=v101
+ARG ATLAS_CACHEBUST=v102
 WORKDIR /src/atlas
 RUN git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")
@@ -34,7 +34,7 @@ RUN VITE_BACKEND_WS_URL="${VITE_BACKEND_WS_URL}" \
     && npm run build:mcp \
     && npm prune --omit=dev
 
-# ── Stage 2: Build elyfn ─────────────────────────────────────────────────────
+# ── Build Stage 2: elyfn ─────────────────────────────────────────────────────
 FROM ${NODE_BASE_IMAGE} AS elyfn-builder
 
 ARG ELYFN_REPO=https://github.com/Hana-ame/elyfn.git
@@ -50,36 +50,29 @@ RUN git clone --depth 1 --branch "${ELYFN_REF}" "${ELYFN_REPO}" . \
 
 RUN npm install --omit=dev && npm cache clean --force
 
-# ── Stage 3: Build git-gateway Python virtualenv ─────────────────────────────
+# ── Build Stage 3: git-gateway (Zero-Dependency Node.js, ZERO Python!) ───────
 FROM ${NODE_BASE_IMAGE} AS git-gateway-builder
 
 ARG GIT_GATEWAY_REPO=https://github.com/Hana-ame/git-gateway.git
 ARG GIT_GATEWAY_REF=main
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates python3 python3-venv python3-pip \
+    && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src/git-gateway
 RUN git clone --depth 1 --branch "${GIT_GATEWAY_REF}" "${GIT_GATEWAY_REPO}" . \
     || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GIT_GATEWAY_REF}")
 
-RUN python3 -m venv /opt/git-gateway-venv \
-    && /opt/git-gateway-venv/bin/pip install --no-cache-dir -r /src/git-gateway/requirements.txt
-
-# ── Stage 4: Single-container, single-port runtime ───────────────────────────
+# ── Runtime Stage: Slim Pure-Node Single-Container Image (0 Python!) ─────────
 FROM ${NODE_BASE_IMAGE} AS runtime
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    NODE_ENV=production
+ENV NODE_ENV=production
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        nginx \
        supervisor \
-       python3 \
-       python3-venv \
        git \
        poppler-utils \
        ca-certificates \
@@ -96,7 +89,7 @@ RUN apt-get update \
     && apt-get purge -y --auto-remove gpg \
     && rm -rf /var/lib/apt/lists/*
 
-# Built applications
+# Built applications (all 3 services run on Node.js)
 COPY --from=atlas-builder --chown=node:node /src/atlas/package.json /app/atlas/package.json
 COPY --from=atlas-builder --chown=node:node /src/atlas/node_modules /app/atlas/node_modules
 COPY --from=atlas-builder --chown=node:node /src/atlas/dist /app/atlas/dist
@@ -113,18 +106,19 @@ COPY --from=elyfn-builder --chown=node:node /src/elyfn/handlers /app/elyfn/handl
 COPY --from=elyfn-builder --chown=node:node /src/elyfn/utils /app/elyfn/utils
 COPY --from=elyfn-builder --chown=node:node /src/elyfn/examples /app/elyfn/examples
 
-COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/main.py /app/git-gateway/main.py
-COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/gateway /app/git-gateway/gateway
+COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/package.json /app/git-gateway/package.json
+COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/index.js /app/git-gateway/index.js
+COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/src /app/git-gateway/src
 COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/repos.txt /app/git-gateway/repos.txt
-COPY --from=git-gateway-builder --chown=node:node /opt/git-gateway-venv /opt/git-gateway-venv
 
-# Reverse proxy, process supervisor, defaults, and entrypoint
+# Reverse proxy, process supervisor, defaults, backup, and entrypoint
 COPY config/nginx.conf /etc/nginx/nginx.conf
 COPY config/supervisord.conf /etc/supervisor/supervisord.conf
 COPY config/repos.txt /app/defaults/repos.txt
 COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY scripts/backup.sh /usr/local/bin/backup.sh
 
-RUN chmod 755 /usr/local/bin/entrypoint.sh \
+RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/backup.sh \
     && mkdir -p /data/atlas /data/elyfn /data/git-gateway/content /home/node/.config/gh \
     && chown -R node:node /app /data /home/node
 
