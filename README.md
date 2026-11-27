@@ -5,8 +5,8 @@ Single Docker image & container bundling all three services behind an internal N
 | Service | Original Paths on Port `8080` | Optional Virtual Host (`Host:`) | Internal Bind | Persistent Data (`/data`) |
 | --- | --- | --- | --- | --- |
 | [**atlas-hybrid-canvas**](https://github.com/Hana-ame/atlas-hybrid-canvas) | `/`, `/assets/*`, `/api/*`, `/ws*`, `/room/*`, `/r/*` | default host | `127.0.0.1:8787` | `/data/atlas` |
-| [**elyfn**](https://github.com/Hana-ame/elyfn) | `/manage/*`, `PUT/GET /:folder/:file.{js,ts}`, `POST /:folder/:fn` | `fn.*` / `elyfn.*` (incl. `/`) | `127.0.0.1:3000` | `/data/elyfn` |
-| [**git-gateway**](https://github.com/Hana-ame/git-gateway) | `/health`, `/admin/*`, `/<owner>/<repo>`, `/<repo>/todo`, `/<repo>.git/*`, `/<repo>/patches`, `/<repo>/prs/*` | `git.*` / `git-gateway.*` (incl. `/`) | `127.0.0.1:8000` | `/data/git-gateway` |
+| [**elyfn**](https://github.com/Hana-ame/elyfn) | `/catalog`, `/manage/*`, `PUT/GET /:folder/:file.{js,ts}`, `POST /:folder/:fn` | `fn.*` / `elyfn.*` (incl. `/`) | `127.0.0.1:3000` | `/data/elyfn` |
+| [**git-gateway**](https://github.com/Hana-ame/git-gateway) | `/health`, `/repos`, `/admin/*`, `/<owner>/<repo>`, `/<repo>/todo`, `/<repo>.git/*`, `/<repo>/patches`, `/<repo>/prs/*` | `git.*` / `git-gateway.*` (incl. `/`) | `127.0.0.1:8000` | `/data/git-gateway` |
 
 ---
 
@@ -87,6 +87,7 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 | Method | Legal Path Set | Routing Condition (Nginx) | Auth Header | What It Serves |
 | --- | --- | --- | --- | --- |
 | `GET` | `/` | `Host: fn.*` or `elyfn.*` only | None | Engine status JSON (`{ "message": "elyfn FaaS Engine is Running" }`). |
+| `GET` | `/catalog` | Exact `= /catalog` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_EXEC_KEY>` (open if unset) | Read-only catalog of deployed callable functions (no source code), used by Atlas `elyfn` card. |
 | `GET` | `/manage/list` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Lists all deployed function folders and `.js` modules in `/data/elyfn`. |
 | `DELETE` | `/manage/<folder>/<filename>` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Atomically deletes compiled `.js` and `.ts` source for `<folder>/<filename>`. |
 | `PUT` | `/<folder>/<filename>.js`, `/<folder>/<filename>.ts` | Regex `^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(js\|ts)$` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Uploads multipart `file`, compiles `.ts` via `esbuild`, runs `testCases` in isolated test pool, and atomically activates function. |
@@ -102,6 +103,7 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 | Method | Legal Path Set | Routing Condition (Nginx) | Auth Header | What It Serves |
 | --- | --- | --- | --- | --- |
 | `GET` | `/` | `Host: git.*` or `git-gateway.*` only | None | Gateway discovery JSON (active rules count, aliases, and endpoint templates). |
+| `GET` | `/repos` | Exact `= /repos` (or `Host: git.*`) | None | Read-only catalog of allowed repositories & aliases, used by Atlas `git-gateway` board card. |
 | `GET` | `/health` | Exact `= /health` (or `Host: git.*`) | None | Gateway health, GitHub token source, `content_store` persistence mode, and rule count. |
 | `GET`, `PUT` | `/admin/prompt` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Token`) | Reads or updates the persistent global agent onboarding prompt. |
 | `GET`, `PUT`, `DELETE` | `/admin/<repo_path>/prompt` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` | Reads, overrides, or deletes a repository-specific agent prompt. |
@@ -130,8 +132,8 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 ## Configuration Notes
 
 * **Atlas Frontend Backend Mode (`VITE_BACKEND_WS_URL`) & Direct CORS (`VITE_FORCE_BACKEND_PROXY`)**:
-  * `VITE_BACKEND_WS_URL` is injected at frontend build time and defaults to `ws://localhost:8080/ws` because this Docker image always includes the Atlas WebSocket backend on port `8080`.
-  * `VITE_FORCE_BACKEND_PROXY` defaults to `false` in Docker so Atlas HTTP buttons and `ApiPollerBlock` fetch same-origin paths (such as `elyfn` and `git-gateway`) and CORS-enabled URLs directly from the browser instead of forcing `/api/proxy` (`PROXY_ALLOWED_HOSTS=*` is also enabled in `.env.example` when `/api/proxy` is opted into per block).
+  * `VITE_BACKEND_WS_URL` defaults to `/ws` (auto-resolving `ws(s)://<current-host>/ws` at runtime), so the same Docker image works across `localhost`, LAN IPs, HTTPS reverse proxies, and Cloud Shell without rebuilding.
+  * `VITE_FORCE_BACKEND_PROXY` defaults to `false` in Docker so Atlas HTTP buttons and `ApiPollerBlock` fetch same-origin paths (such as `elyfn` and `git-gateway`) and CORS-enabled URLs directly from the browser instead of forcing `/api/proxy` (`PROXY_ALLOWED_HOSTS` defaults to `httpbin.org,api.github.com` in `.env.example`; Nginx preserves upstream `X-Forwarded-Proto` for external TLS proxies, and `entrypoint.sh` warns if default `change-me-*` keys are still in use).
   * When exposing via HTTPS or a non-localhost domain (e.g. reverse proxy or Cloud Shell Web Preview), set `VITE_BACKEND_WS_URL` in `.env` and rebuild:
     ```bash
     VITE_BACKEND_WS_URL=wss://your-domain.example/ws docker compose up -d --build
