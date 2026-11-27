@@ -5,7 +5,7 @@ Single Docker image & container bundling all three services behind an internal N
 | Service | Original Paths on Port `8080` | Optional Virtual Host (`Host:`) | Internal Bind | Persistent Data (`/data`) |
 | --- | --- | --- | --- | --- |
 | [**atlas-hybrid-canvas**](https://github.com/Hana-ame/atlas-hybrid-canvas) | `/`, `/assets/*`, `/api/*`, `/ws*`, `/room/*`, `/r/*` | default host | `127.0.0.1:8787` | `/data/atlas` |
-| [**elyfn**](https://github.com/Hana-ame/elyfn) | `/catalog`, `/manage/*`, `PUT/GET /:folder/:file.{js,ts}`, `POST /:folder/:fn` | `fn.*` / `elyfn.*` (incl. `/`) | `127.0.0.1:3000` | `/data/elyfn` |
+| [**elyfn**](https://github.com/Hana-ame/elyfn) | `/catalog`, `/jobs`, `/jobs/*`, `/manage/*`, `PUT/GET /:folder/:file.{js,ts}`, `POST /:folder/:fn` | `fn.*` / `elyfn.*` (incl. `/`) | `127.0.0.1:3000` | `/data/elyfn` |
 | [**git-gateway**](https://github.com/Hana-ame/git-gateway) | `/health`, `/repos`, `/admin/*`, `/<owner>/<repo>`, `/<repo>/todo`, `/<repo>.git/*`, `/<repo>/patches`, `/<repo>/prs/*` | `git.*` / `git-gateway.*` (incl. `/`) | `127.0.0.1:8000` | `/data/git-gateway` |
 
 ---
@@ -88,6 +88,7 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 | --- | --- | --- | --- | --- |
 | `GET` | `/` | `Host: fn.*` or `elyfn.*` only | None | Engine status JSON (`{ "message": "elyfn FaaS Engine is Running" }`). |
 | `GET` | `/catalog` | Exact `= /catalog` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_EXEC_KEY>` (open if unset) | Read-only catalog of deployed callable functions (no source code), used by Atlas `elyfn` card. |
+| `GET` | `/jobs`, `/jobs/:id` | Exact `= /jobs` / `^~ /jobs/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_EXEC_KEY>` (open if unset) | Lists recent async jobs or polls a background job's status (`running`/`completed`/`failed`) and result. |
 | `GET` | `/manage/list` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Lists all deployed function folders and `.js` modules in `/data/elyfn`. |
 | `DELETE` | `/manage/<folder>/<filename>` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Atomically deletes compiled `.js` and `.ts` source for `<folder>/<filename>`. |
 | `PUT` | `/<folder>/<filename>.js`, `/<folder>/<filename>.ts` | Regex `^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(js\|ts)$` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Uploads multipart `file`, compiles `.ts` via `esbuild`, runs `testCases` in isolated test pool, and atomically activates function. |
