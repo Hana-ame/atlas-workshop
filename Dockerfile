@@ -74,7 +74,6 @@ ENV NODE_ENV=production
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        nginx \
-       supervisor \
        git \
        poppler-utils \
        ca-certificates \
@@ -115,12 +114,12 @@ COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/repos.txt /ap
 
 # Reverse proxy, process supervisor, defaults, backup, and entrypoint
 COPY config/nginx.conf /etc/nginx/nginx.conf
-COPY config/supervisord.conf /etc/supervisor/supervisord.conf
 COPY config/repos.txt /app/defaults/repos.txt
 COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY scripts/launcher.js /usr/local/bin/launcher.js
 COPY scripts/backup.sh /usr/local/bin/backup.sh
 
-RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/backup.sh \
+RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/launcher.js /usr/local/bin/backup.sh \
     && mkdir -p /data/atlas /data/elyfn /data/git-gateway/content /home/node/.config/gh \
     && chown -R node:node /app /data /home/node
 

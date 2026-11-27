@@ -66,4 +66,4 @@ if [ -n "${GIT_GATEWAY_ADMIN_TOKEN:-}" ]; then
   export ADMIN_TOKEN="${GIT_GATEWAY_ADMIN_TOKEN}"
 fi
 
-exec /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
+exec node /usr/local/bin/launcher.js
