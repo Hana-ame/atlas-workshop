@@ -1,0 +1,347 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1160" width="1600" height="1160" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif">
+  <defs>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <filter id="card-shadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .title { font-size: 22px; font-weight: 800; fill: #0F172A; }
+      .subtitle { font-size: 13px; font-weight: 500; fill: #475569; }
+      .grp-title { font-size: 12px; font-weight: 700; letter-spacing: 0.2px; }
+      .path-txt { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 600; }
+      .desc-txt { font-size: 11px; font-weight: 400; fill: #334155; }
+      .badge-txt { font-size: 10.5px; font-weight: 700; }
+      .note-txt { font-size: 10.5px; fill: #475569; }
+    </style>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect width="1600" height="1160" fill="#F8FAFC"/>
+
+  <!-- ================= HEADER ================= -->
+  <rect x="28" y="20" width="1544" height="74" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2" filter="url(#card-shadow)"/>
+  <text x="48" y="50" class="title">Atlas Workshop · 单端口 (:8080) Path 归属与权限着色全景图</text>
+  <text x="48" y="73" class="subtitle">Zero-Prefix Nginx Dispatch (0.0.0.0:8080) → Atlas Canvas (:8787) / elyfn (:3000) / git-gateway (:8000) + /data 持久化卷 &amp; 宿主机挂载</text>
+
+  <!-- Color Legend -->
+  <g transform="translate(970, 29)">
+    <rect x="0" y="0" width="136" height="24" rx="6" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.2"/>
+    <circle cx="14" cy="12" r="5" fill="#2563EB"/>
+    <text x="25" y="16" font-size="11" font-weight="700" fill="#1E3A8A">Atlas Canvas :8787</text>
+
+    <rect x="146" y="0" width="112" height="24" rx="6" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.2"/>
+    <circle cx="160" cy="12" r="5" fill="#7C3AED"/>
+    <text x="171" y="16" font-size="11" font-weight="700" fill="#4C1D95">elyfn :3000</text>
+
+    <rect x="268" y="0" width="140" height="24" rx="6" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
+    <circle cx="282" cy="12" r="5" fill="#059669"/>
+    <text x="293" y="16" font-size="11" font-weight="700" fill="#064E3B">git-gateway :8000</text>
+
+    <rect x="418" y="0" width="164" height="24" rx="6" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.2"/>
+    <circle cx="432" cy="12" r="5" fill="#D97706"/>
+    <text x="443" y="16" font-size="11" font-weight="700" fill="#78350F">2-Seg 消歧 / 限流</text>
+  </g>
+  <g transform="translate(970, 60)">
+    <rect x="0" y="0" width="108" height="22" rx="5" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1"/>
+    <text x="11" y="15" class="badge-txt" fill="#334155">OPEN 访客可读</text>
+
+    <rect x="118" y="0" width="144" height="22" rx="5" fill="#FEF2F2" stroke="#EF4444" stroke-width="1"/>
+    <text x="128" y="15" class="badge-txt" fill="#991B1B">KEY / ADMIN 鉴权写</text>
+
+    <rect x="272" y="0" width="118" height="22" rx="5" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.2"/>
+    <text x="282" y="15" class="badge-txt" fill="#7F1D1D">403 协议强封禁</text>
+
+    <rect x="400" y="0" width="182" height="22" rx="5" fill="#ECFEFF" stroke="#0891B2" stroke-width="1"/>
+    <text x="410" y="15" class="badge-txt" fill="#164E63">/data 卷与宿主机挂载</text>
+  </g>
+
+  <!-- ================= BAND 1: INGRESS GATEWAY (:8080) ================= -->
+  <!-- Box 1A: Nginx Default Host -->
+  <rect x="28" y="110" width="740" height="186" rx="12" fill="#FFFFFF" stroke="#334155" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <rect x="28" y="110" width="740" height="32" rx="12" fill="#0F172A"/>
+  <rect x="28" y="128" width="740" height="14" fill="#0F172A"/>
+  <text x="44" y="131" font-size="13" font-weight="700" fill="#FFFFFF">Nginx Ingress · Default Host (0.0.0.0:8080, server_name _)</text>
+  <text x="752" y="130" font-size="11" text-anchor="end" fill="#94A3B8">无路径前缀改写 · gzip · 安全响应头</text>
+
+  <g transform="translate(42, 152)">
+    <!-- Row 1: Atlas -->
+    <rect x="0" y="0" width="118" height="24" rx="5" fill="#DBEAFE" stroke="#3B82F6"/>
+    <text x="10" y="16" class="badge-txt" fill="#1E3A8A">1. Atlas 显式前缀</text>
+    <text x="130" y="16" class="path-txt" fill="#1D4ED8">= /   ^~ /assets/   ^~ /api/   ^~ /ws   ^~ /room/   ^~ /r/</text>
+
+    <!-- Row 2: elyfn -->
+    <rect x="0" y="32" width="118" height="24" rx="5" fill="#EDE9FE" stroke="#8B5CF6"/>
+    <text x="10" y="48" class="badge-txt" fill="#4C1D95">2. elyfn 显式匹配</text>
+    <text x="130" y="48" class="path-txt" fill="#6D28D9">= /catalog  = /jobs  ^~ /jobs/  ^~ /manage/  ~ ^/[\w-]+/[\w-]+\.(js|ts)$</text>
+
+    <!-- Row 3: git-gateway -->
+    <rect x="0" y="64" width="118" height="24" rx="5" fill="#D1FAE5" stroke="#10B981"/>
+    <text x="10" y="80" class="badge-txt" fill="#064E3B">3. git 显式匹配</text>
+    <text x="130" y="80" class="path-txt" fill="#047857">= /health  = /repos  ^~ /admin/  ^/.+/patches$  ^/.+/(info/refs|git-*|todo|prs...)</text>
+
+    <!-- Row 4: 2-seg & fallback -->
+    <rect x="0" y="96" width="118" height="24" rx="5" fill="#FEF3C7" stroke="#F59E0B"/>
+    <text x="10" y="112" class="badge-txt" fill="#78350F">4. 两段路径 &amp; 兜底</text>
+    <text x="130" y="112" class="path-txt" fill="#B45309">~ ^/[^/]+/[^/]+$  →  $two_seg_upstream</text>
+    <text x="712" y="112" class="note-txt" text-anchor="end">兜底 location / → Atlas SPA (:8787)</text>
+  </g>
+
+  <!-- Box 1B: 2-Segment Conflict Disambiguation -->
+  <rect x="786" y="110" width="424" height="186" rx="12" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <rect x="786" y="110" width="424" height="32" rx="12" fill="#D97706"/>
+  <rect x="786" y="128" width="424" height="14" fill="#D97706"/>
+  <text x="802" y="131" font-size="13" font-weight="700" fill="#FFFFFF">$two_seg_upstream · 两段路径 /seg1/seg2 消歧</text>
+
+  <g transform="translate(800, 152)">
+    <rect x="0" y="0" width="396" height="25" rx="5" fill="#FFFFFF" stroke="#DDD6FE"/>
+    <text x="10" y="17" class="path-txt" fill="#6D28D9">POST | OPTIONS /:folder/:fn</text>
+    <text x="386" y="17" font-size="11" font-weight="700" text-anchor="end" fill="#6D28D9">→ elyfn (:3000)</text>
+
+    <rect x="0" y="32" width="396" height="25" rx="5" fill="#FFFFFF" stroke="#A7F3D0"/>
+    <text x="10" y="49" class="path-txt" fill="#047857">GET + ?format=* (或非HTML Accept)</text>
+    <text x="386" y="49" font-size="11" font-weight="700" text-anchor="end" fill="#047857">→ git-gateway (:8000)</text>
+
+    <rect x="0" y="64" width="396" height="25" rx="5" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <text x="10" y="81" class="path-txt" fill="#1D4ED8">GET (无?format) + Accept:text/html</text>
+    <text x="386" y="81" font-size="11" font-weight="700" text-anchor="end" fill="#1D4ED8">→ Atlas SPA (:8787)</text>
+
+    <rect x="0" y="96" width="396" height="24" rx="5" fill="#FEF3C7" stroke="#F59E0B"/>
+    <text x="198" y="112" font-size="10.5" font-weight="700" text-anchor="middle" fill="#92400E">逃逸前缀: /room/&lt;owner&gt;/&lt;repo&gt; 或 /r/... 恒进 Atlas 画布</text>
+  </g>
+
+  <!-- Box 1C: Subdomain Virtual Hosts -->
+  <rect x="1228" y="110" width="344" height="186" rx="12" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="1228" y="110" width="344" height="32" rx="12" fill="#334155"/>
+  <rect x="1228" y="128" width="344" height="14" fill="#334155"/>
+  <text x="1244" y="131" font-size="13" font-weight="700" fill="#FFFFFF">Subdomain 虚拟主机 (:8080 同端口)</text>
+
+  <g transform="translate(1242, 152)">
+    <rect x="0" y="0" width="316" height="54" rx="7" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.2"/>
+    <text x="12" y="20" class="path-txt" fill="#5B21B6">Host: fn.*   |   elyfn.*</text>
+    <text x="12" y="39" class="desc-txt" fill="#4C1D95">全路径(含 GET /) 直通 elyfn :3000 · 限流 30r/m</text>
+
+    <rect x="0" y="64" width="316" height="60" rx="7" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
+    <text x="12" y="83" class="path-txt" fill="#065F46">Host: git.*   |   git-gateway.*</text>
+    <text x="12" y="100" class="desc-txt" fill="#064E3B">全路径(含 GET / 与 1/3+段别名) 直通 :8000</text>
+    <text x="12" y="115" class="note-txt" fill="#047857">POST /*/patches 限流 10r/m burst=5</text>
+  </g>
+
+  <!-- Connecting Arrows Band 1 -> Band 2 -->
+  <path d="M 278 296 L 278 328" stroke="#2563EB" stroke-width="2.2" fill="none" marker-end="url(#arrow-blue)"/>
+  <path d="M 460 296 L 460 310 L 720 310 L 720 328" stroke="#7C3AED" stroke-width="2.2" fill="none" marker-end="url(#arrow-violet)"/>
+  <path d="M 650 296 L 650 303 L 1220 303 L 1220 328" stroke="#059669" stroke-width="2.2" fill="none" marker-end="url(#arrow-emerald)"/>
+
+  <path d="M 960 296 L 960 315 L 420 315 L 420 328" stroke="#D97706" stroke-width="1.6" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow-blue)"/>
+  <path d="M 998 296 L 998 318 L 810 318 L 810 328" stroke="#D97706" stroke-width="1.6" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow-violet)"/>
+  <path d="M 1036 296 L 1036 315 L 1270 315 L 1270 328" stroke="#D97706" stroke-width="1.6" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow-emerald)"/>
+
+  <path d="M 1340 296 L 1340 309 L 910 309 L 910 328" stroke="#7C3AED" stroke-width="1.8" stroke-dasharray="5 3" fill="none" marker-end="url(#arrow-violet)"/>
+  <path d="M 1456 296 L 1456 328" stroke="#059669" stroke-width="1.8" stroke-dasharray="5 3" fill="none" marker-end="url(#arrow-emerald)"/>
+
+  <!-- ================= BAND 2: THREE SERVICE OWNERSHIP COLUMNS ================= -->
+
+  <!-- COLUMN 1: ATLAS HYBRID CANVAS (:8787) -->
+  <rect x="28" y="334" width="500" height="610" rx="12" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8" filter="url(#card-shadow)"/>
+  <rect x="28" y="334" width="500" height="38" rx="12" fill="#2563EB"/>
+  <rect x="28" y="358" width="500" height="14" fill="#2563EB"/>
+  <text x="44" y="358" font-size="14.5" font-weight="800" fill="#FFFFFF">Atlas Hybrid Canvas · 127.0.0.1:8787</text>
+  <text x="514" y="358" font-size="11.5" font-weight="600" text-anchor="end" fill="#DBEAFE">面向画布使用者</text>
+
+  <!-- Atlas Sub-group A -->
+  <rect x="42" y="384" width="472" height="138" rx="8" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="54" y="403" class="grp-title" fill="#1E40AF">A. 前端画布页面、静态资源与实时房间 (Web / WS)</text>
+  <text x="54" y="423" class="path-txt" fill="#1D4ED8">GET /</text>
+  <text x="502" y="423" class="desc-txt" text-anchor="end">默认入口 SPA (atlas-main 房间)</text>
+  <text x="54" y="442" class="path-txt" fill="#1D4ED8">GET /assets/*</text>
+  <text x="502" y="442" class="desc-txt" text-anchor="end">1年 immutable 缓存 + 安全响应头</text>
+  <text x="54" y="461" class="path-txt" fill="#1D4ED8">GET /room/*  |  /r/*</text>
+  <text x="502" y="461" class="desc-txt" text-anchor="end">房间逃逸前缀 (防 /owner/repo 冲突)</text>
+  <text x="54" y="480" class="path-txt" fill="#1D4ED8">GET /&lt;seg&gt;  |  /&lt;a&gt;/&lt;b&gt;(HTML)</text>
+  <text x="502" y="480" class="desc-txt" text-anchor="end">SPA 回退 (禁 /manage/ /admin/ /health)</text>
+  <text x="54" y="499" class="path-txt" fill="#1D4ED8">WS  /ws  |  /ws/&lt;room&gt;?cid=</text>
+  <text x="502" y="499" class="desc-txt" text-anchor="end">CRDT (rev,cid) 协同 &amp; __rpc__ 二进制帧</text>
+
+  <!-- Atlas Sub-group B -->
+  <rect x="42" y="532" width="472" height="206" rx="8" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="54" y="551" class="grp-title" fill="#1E40AF">B. 只读状态、会话与 SSRF 代理 / PDF 引擎 (共享 30r/m 限流)</text>
+  <text x="54" y="571" class="path-txt" fill="#1D4ED8">GET /api/health</text>
+  <text x="502" y="571" class="desc-txt" text-anchor="end">探活 (uptime / authMode)</text>
+  <text x="54" y="590" class="path-txt" fill="#1D4ED8">GET /api/agent/schema</text>
+  <text x="502" y="590" class="desc-txt" text-anchor="end">免密工具 Schema 与内置模板目录</text>
+  <text x="54" y="609" class="path-txt" fill="#1D4ED8">POST /api/auth/session</text>
+  <text x="502" y="609" class="desc-txt" text-anchor="end">签发 1h HMAC 会话 Cookie</text>
+  <text x="54" y="628" class="path-txt" fill="#1D4ED8">GET /api/rooms | /api/room/stats</text>
+  <text x="502" y="628" class="desc-txt" text-anchor="end">活跃房间列表与连接/RPC 统计</text>
+  <text x="54" y="647" class="path-txt" fill="#1D4ED8">GET /api/rooms/*/blueprint</text>
+  <text x="502" y="647" class="desc-txt" text-anchor="end">读取房间权威蓝图与 serverRevision</text>
+  <text x="54" y="666" class="path-txt" fill="#1D4ED8">GET /api/rooms/*/history?nodeId=</text>
+  <text x="502" y="666" class="desc-txt" text-anchor="end">整房或单组件差异版本时间线</text>
+  <text x="54" y="685" class="path-txt" fill="#1D4ED8">GET /api/proxy/status | /binary</text>
+  <text x="502" y="685" class="desc-txt" text-anchor="end">白名单 + 拦内网/169.254/3xx</text>
+  <text x="54" y="704" class="path-txt" fill="#1D4ED8">POST /api/proxy</text>
+  <text x="502" y="704" class="desc-txt" text-anchor="end">DNS Pinning 代理 [Optional Key]</text>
+  <text x="54" y="723" class="path-txt" fill="#1D4ED8">POST /api/pdf/upload|unpack*</text>
+  <text x="502" y="723" class="desc-txt" text-anchor="end">%PDF 魔数校验 + pdftoppm PNG 渲染</text>
+
+  <!-- Atlas Sub-group C -->
+  <rect x="42" y="748" width="472" height="182" rx="8" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="54" y="768" class="grp-title" fill="#991B1B">C. 管理员发布 / 回档 &amp; AI Agent 协同写操作 [严格鉴权 401]</text>
+  <text x="54" y="790" class="path-txt" fill="#991B1B">POST /api/rooms/*/blueprint/publish</text>
+  <text x="54" y="806" class="note-txt" fill="#7F1D1D">   [X-Blueprint-Save-Key] 发布权威底座并广播 WS replace:true</text>
+  <text x="54" y="828" class="path-txt" fill="#991B1B">POST /api/rooms/*/rollback  (及 /api/rollback)</text>
+  <text x="54" y="844" class="note-txt" fill="#7F1D1D">   [Save-Key | Agent-Key] 按版本回档 (非法版本 400 / 缺失 404)</text>
+  <text x="54" y="866" class="path-txt" fill="#991B1B">GET /api/rooms/*/agent/state   &amp;   POST /api/rooms/*/ops</text>
+  <text x="54" y="882" class="note-txt" fill="#7F1D1D">   [X-Agent-Api-Key] 乐观锁(409) · dryRun · 50条上限 · 沙箱原子回滚</text>
+  <text x="54" y="906" class="path-txt" fill="#1E40AF">stdio MCP Server (atlas-hybrid-canvas/dist-server/mcp-server.mjs)</text>
+  <text x="54" y="921" class="note-txt" fill="#1E3A8A">   暴露 atlas_list_templates / inspect_room / apply_ops / rollback_room</text>
+
+  <!-- COLUMN 2: ELYFN (:3000) -->
+  <rect x="550" y="334" width="500" height="610" rx="12" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.8" filter="url(#card-shadow)"/>
+  <rect x="550" y="334" width="500" height="38" rx="12" fill="#7C3AED"/>
+  <rect x="550" y="358" width="500" height="14" fill="#7C3AED"/>
+  <text x="566" y="358" font-size="14.5" font-weight="800" fill="#FFFFFF">elyfn 函数引擎 · 127.0.0.1:3000</text>
+  <text x="1036" y="358" font-size="11.5" font-weight="600" text-anchor="end" fill="#EDE9FE">面向开发者 &amp; FaaS 调用</text>
+
+  <!-- elyfn Sub-group A -->
+  <rect x="564" y="384" width="472" height="158" rx="8" fill="#FFFFFF" stroke="#C4B5FD"/>
+  <text x="576" y="403" class="grp-title" fill="#5B21B6">A. 只读目录、执行与异步任务轮询 [Open 或 Bearer EXEC_KEY]</text>
+  <text x="576" y="424" class="path-txt" fill="#6D28D9">GET /</text>
+  <text x="1024" y="424" class="desc-txt" text-anchor="end">仅 Host: fn.* 可达 (运行态 JSON)</text>
+  <text x="576" y="444" class="path-txt" fill="#6D28D9">GET /catalog</text>
+  <text x="1024" y="444" class="desc-txt" text-anchor="end">只读函数清单 (绝对不含源码)</text>
+  <text x="576" y="464" class="path-txt" fill="#6D28D9">POST /:folder/:fn (.js|.ts)</text>
+  <text x="1024" y="464" class="desc-txt" text-anchor="end">Worker 隔离执行 · 限流 30r/m</text>
+  <text x="576" y="484" class="path-txt" fill="#6D28D9">POST /:folder/:fn?async=1</text>
+  <text x="1024" y="484" class="desc-txt" text-anchor="end">或 X-Elyfn-Async:1 → 秒回 202</text>
+  <text x="576" y="504" class="path-txt" fill="#6D28D9">GET /jobs   |   GET /jobs/:id</text>
+  <text x="1024" y="504" class="desc-txt" text-anchor="end">轮询 running → completed / failed</text>
+  <text x="576" y="524" class="path-txt" fill="#6D28D9">OPTIONS /:folder/:fn</text>
+  <text x="1024" y="524" class="desc-txt" text-anchor="end">两段分流至 :3000 (跨域预检)</text>
+
+  <!-- elyfn Sub-group B -->
+  <rect x="564" y="552" width="472" height="186" rx="8" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="576" y="571" class="grp-title" fill="#991B1B">B. 开发者管理与源码接口 [强制 Bearer ELYFN_ADMIN_KEY → 403]</text>
+  <text x="576" y="593" class="path-txt" fill="#991B1B">GET /manage/list</text>
+  <text x="1024" y="593" class="desc-txt" text-anchor="end">列出全部目录与已上线 .js 模块</text>
+  <text x="576" y="614" class="path-txt" fill="#991B1B">DELETE /manage/:folder/:fn</text>
+  <text x="1024" y="614" class="desc-txt" text-anchor="end">加锁同步清理 .js 与 .ts 源码</text>
+  <text x="576" y="635" class="path-txt" fill="#991B1B">PUT /:folder/:fn.js | .ts</text>
+  <text x="1024" y="635" class="desc-txt" text-anchor="end">multipart 上传 + 4级 TS 编译链</text>
+  <text x="576" y="651" class="note-txt" fill="#7F1D1D">   → 隔离测试池跑完 testCases 再原子 rename (失败保留旧版 v1)</text>
+  <text x="576" y="673" class="path-txt" fill="#991B1B">GET /:folder/:fn.js | .ts</text>
+  <text x="1024" y="673" class="desc-txt" text-anchor="end">管理员查看 / 下载函数源码</text>
+  <rect x="576" y="688" width="448" height="38" rx="6" fill="#FFFFFF" stroke="#F87171" stroke-dasharray="4 3"/>
+  <text x="588" y="704" class="badge-txt" fill="#991B1B">⚠ 严格权限约束：仅认 Authorization: Bearer &lt;ELYFN_ADMIN_KEY&gt;</text>
+  <text x="588" y="719" class="note-txt" fill="#7F1D1D">携带非 Bearer 自定义头(如 X-Admin-Key)或错 Token 一律 403</text>
+
+  <!-- elyfn Sub-group C -->
+  <rect x="564" y="748" width="472" height="182" rx="8" fill="#FFFFFF" stroke="#C4B5FD"/>
+  <text x="576" y="768" class="grp-title" fill="#5B21B6">C. 运行时隔离与边界防线</text>
+  <text x="576" y="790" class="desc-txt">• <tspan class="mono" font-weight="700" fill="#5B21B6">buildWorkerEnv()</tspan>：仅透传 NODE_ENV/PATH/ELYFN_FN_*/白名单，</text>
+  <text x="586" y="806" class="desc-txt">彻底剥离 ELYFN_ADMIN_KEY / BLUEPRINT_SAVE_KEY / GH_TOKEN</text>
+  <text x="576" y="828" class="desc-txt">• 双并发池 (<tspan class="mono">execute=8 / test=2</tspan>) + <tspan class="mono">64MB</tspan> V8 堆 + <tspan class="mono">504 / 429 / 413</tspan> 流式保护</text>
+  <text x="576" y="850" class="desc-txt">• 标识符严格校验 <tspan class="mono">^[a-zA-Z0-9_-]+$</tspan>（<tspan class="mono">.py</tspan> / <tspan class="mono">.</tspan> 等非法命名直接 <tspan class="mono">400</tspan>）</text>
+  <text x="576" y="872" class="desc-txt">• 单域名管理前缀专属 <tspan class="mono">/manage/*</tspan>（不侵占 git-gateway 的 <tspan class="mono">/admin/*</tspan>）</text>
+  <text x="576" y="896" class="note-txt" fill="#6D28D9">状态注记：当前 /manage/* 全部为 JSON API（可视化开发者页面待补）</text>
+
+  <!-- COLUMN 3: GIT-GATEWAY (:8000) -->
+  <rect x="1072" y="334" width="500" height="610" rx="12" fill="#ECFDF5" stroke="#059669" stroke-width="1.8" filter="url(#card-shadow)"/>
+  <rect x="1072" y="334" width="500" height="38" rx="12" fill="#059669"/>
+  <rect x="1072" y="358" width="500" height="14" fill="#059669"/>
+  <text x="1088" y="358" font-size="14.5" font-weight="800" fill="#FFFFFF">git-gateway 零凭据网关 · 127.0.0.1:8000</text>
+  <text x="1558" y="358" font-size="11.5" font-weight="600" text-anchor="end" fill="#D1FAE5">外部 AI Agent 网关</text>
+
+  <!-- git-gateway Sub-group A -->
+  <rect x="1086" y="384" width="472" height="158" rx="8" fill="#FFFFFF" stroke="#6EE7B7"/>
+  <text x="1098" y="403" class="grp-title" fill="#065F46">A. 公开只读目录、引导页、TODO 与 CI 状态/日志 (白名单仓库)</text>
+  <text x="1098" y="424" class="path-txt" fill="#047857">GET / | /health | /repos</text>
+  <text x="1546" y="424" class="desc-txt" text-anchor="end">/ 仅 git.* 有效；列白名单仓库</text>
+  <text x="1098" y="444" class="path-txt" fill="#047857">GET /&lt;repo&gt; (?format=json|md)</text>
+  <text x="1546" y="444" class="desc-txt" text-anchor="end">动态渲染 Agent 协作引导页</text>
+  <text x="1098" y="464" class="path-txt" fill="#047857">GET /&lt;repo&gt;/todo</text>
+  <text x="1546" y="464" class="desc-txt" text-anchor="end">读取仓库实时 TODO Markdown</text>
+  <text x="1098" y="484" class="path-txt" fill="#047857">GET /&lt;repo&gt;/prs (?limit=1..100)</text>
+  <text x="1546" y="484" class="desc-txt" text-anchor="end">PR 列表 (NaN→400, 整数钳位)</text>
+  <text x="1098" y="504" class="path-txt" fill="#047857">GET /&lt;repo&gt;/prs/:n/ci | /logs</text>
+  <text x="1546" y="504" class="desc-txt" text-anchor="end">聚合 CI 状态 &amp; 去 ANSI 日志</text>
+  <text x="1098" y="524" class="path-txt" fill="#047857">GET /&lt;repo&gt;/actions/jobs/:id/logs</text>
+  <text x="1546" y="524" class="desc-txt" text-anchor="end">302 剥离 Authorization 安全下载</text>
+
+  <!-- git-gateway Sub-group B -->
+  <rect x="1086" y="552" width="472" height="186" rx="8" fill="#FFFFFF" stroke="#6EE7B7"/>
+  <text x="1098" y="571" class="grp-title" fill="#065F46">B. Git Smart-HTTP 只读代理 &amp; 防 CI 投毒 Patch 闭环</text>
+  <text x="1098" y="592" class="path-txt" fill="#047857">GET/POST /&lt;repo&gt;.git/info/refs | git-upload-pack</text>
+  <text x="1098" y="607" class="note-txt" fill="#065F46">   → 仅允许 git-upload-pack（服务端注入 GitHub 凭据，Agent 零凭据）</text>
+
+  <rect x="1098" y="616" width="448" height="38" rx="5" fill="#FEE2E2" stroke="#DC2626"/>
+  <text x="1108" y="632" class="path-txt" fill="#991B1B">git-receive-pack  &amp;  HPP 双 ?service= 参数  →  403 FORBIDDEN</text>
+  <text x="1108" y="646" class="note-txt" fill="#7F1D1D">彻底封禁直接 git push；未命中 repos.txt 白名单(或命中 !)一律 403</text>
+
+  <text x="1098" y="672" class="path-txt" fill="#047857">POST /&lt;repo&gt;/patches</text>
+  <text x="1546" y="672" class="desc-txt" text-anchor="end">Nginx 限流 10r/m burst=5</text>
+  <text x="1098" y="690" class="note-txt">   • 第1层：解码 C-quote/八进制路径，拦截 <tspan class="mono">.github/workflows|actions/*</tspan> (<tspan class="mono" fill="#B91C1C">403</tspan>)</text>
+  <text x="1098" y="707" class="note-txt">   • 第2层：临时 Worktree 应用后 <tspan class="mono">diff-tree</tspan> 拦 <tspan class="mono">mode 120000</tspan> 符号链接 (<tspan class="mono" fill="#B91C1C">403</tspan>)</text>
+  <text x="1098" y="724" class="note-txt">   • 校验通过仅推 <tspan class="mono">&lt;nickname&gt;/&lt;base_branch&gt;</tspan> (禁用保留字如 main → <tspan class="mono">400</tspan>) 并开 PR</text>
+
+  <!-- git-gateway Sub-group C -->
+  <rect x="1086" y="748" width="472" height="182" rx="8" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="1098" y="768" class="grp-title" fill="#991B1B">C. 网关管理员接口 [Bearer GIT_GATEWAY_ADMIN_TOKEN → 401]</text>
+  <text x="1098" y="791" class="path-txt" fill="#991B1B">GET / PUT  /admin/prompt</text>
+  <text x="1546" y="791" class="desc-txt" text-anchor="end">读写全局 Agent 引导 Prompt</text>
+  <text x="1098" y="813" class="path-txt" fill="#991B1B">GET / PUT / DELETE  /admin/&lt;repo&gt;/prompt</text>
+  <text x="1546" y="813" class="desc-txt" text-anchor="end">仓级覆盖/回退全局</text>
+  <text x="1098" y="835" class="path-txt" fill="#991B1B">GET / PUT  /admin/&lt;repo&gt;/todo</text>
+  <text x="1546" y="835" class="desc-txt" text-anchor="end">维护 TODO (DELETE 拒 405)</text>
+  <text x="1098" y="861" class="note-txt" fill="#7F1D1D">• 同样受 repos.txt 约束：管理白名单外仓库返回 403；非法后缀返回 404</text>
+  <text x="1098" y="881" class="note-txt" fill="#7F1D1D">• 单域名路由保留前缀：/admin/* 与 /manage/* 不得用作 Atlas 房间名</text>
+  <text x="1098" y="901" class="note-txt" fill="#065F46">状态注记：当前 /admin/* 全部为 JSON API（可视化管理页待按需扩展）</text>
+
+  <!-- ================= BAND 3: /data PERSISTENCE & HOST MOUNTS ================= -->
+  <rect x="28" y="962" width="1544" height="178" rx="12" fill="#FFFFFF" stroke="#0891B2" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <rect x="28" y="962" width="1544" height="32" rx="12" fill="#0E7490"/>
+  <rect x="28" y="978" width="1544" height="16" fill="#0E7490"/>
+  <text x="44" y="983" font-size="13.5" font-weight="700" fill="#FFFFFF">容器 /data 持久化卷、浏览器/内存态 &amp; 宿主机挂载路径归属 (零外部数据库)</text>
+
+  <!-- Data Box 1: Atlas -->
+  <rect x="42" y="1006" width="472" height="120" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>
+  <text x="56" y="1026" class="grp-title" fill="#1E3A8A">1. Atlas 状态归属</text>
+  <text x="56" y="1047" class="path-txt" fill="#1D4ED8">/data/atlas/</text>
+  <text x="502" y="1047" class="desc-txt" text-anchor="end">房间蓝图 JSON &amp; 历史版本快照 (最多50条)</text>
+  <text x="56" y="1067" class="path-txt" fill="#1D4ED8">浏览器 IndexedDB</text>
+  <text x="502" y="1067" class="desc-txt" text-anchor="end">个人本地 overlay (拖拽/文本补丁/runtimeVars)</text>
+  <text x="56" y="1087" class="path-txt" fill="#1D4ED8">容器进程内存</text>
+  <text x="502" y="1087" class="desc-txt" text-anchor="end">WS 房间实时态 · PDF 页面缓存 · 30r/m 限流桶</text>
+  <text x="56" y="1109" class="note-txt" fill="#1E40AF">ENV：ATLAS_DATA_DIR=/data/atlas · PORT=8787</text>
+
+  <!-- Data Box 2: elyfn -->
+  <rect x="564" y="1006" width="472" height="120" rx="8" fill="#F5F3FF" stroke="#C4B5FD"/>
+  <text x="578" y="1026" class="grp-title" fill="#4C1D95">2. elyfn 函数持久化与临时态</text>
+  <text x="578" y="1047" class="path-txt" fill="#6D28D9">/data/elyfn/&lt;folder&gt;/</text>
+  <text x="1024" y="1047" class="desc-txt" text-anchor="end">编译后 .js、原 .ts 源码、原子热更 .tmp-*</text>
+  <text x="578" y="1067" class="path-txt" fill="#6D28D9">进程内存 JobStore</text>
+  <text x="1024" y="1067" class="desc-txt" text-anchor="end">?async=1 异步任务 (TTL/MAX_JOBS 淘汰)</text>
+  <text x="578" y="1087" class="path-txt" fill="#6D28D9">宿主 CLI (待接入)</text>
+  <text x="1024" y="1087" class="desc-txt" text-anchor="end">容器内暂未含 pi / agy (agy 在宿主机 /usr/bin/agy)</text>
+  <text x="578" y="1109" class="note-txt" fill="#5B21B6">ENV：ELYFN_BASE_DIR=/data/elyfn · ELYFN_PORT=3000</text>
+
+  <!-- Data Box 3: git-gateway -->
+  <rect x="1086" y="1006" width="472" height="120" rx="8" fill="#ECFDF5" stroke="#6EE7B7"/>
+  <text x="1100" y="1026" class="grp-title" fill="#064E3B">3. git-gateway 配置、挂载与临时工作树</text>
+  <text x="1100" y="1047" class="path-txt" fill="#047857">/data/git-gateway/repos.txt</text>
+  <text x="1546" y="1047" class="desc-txt" text-anchor="end">gitignore 白名单 &amp; !屏蔽规则</text>
+  <text x="1100" y="1067" class="path-txt" fill="#047857">/data/git-gateway/content/</text>
+  <text x="1546" y="1067" class="desc-txt" text-anchor="end">content.json (全局/分仓 Prompt &amp; TODO)</text>
+  <text x="1100" y="1087" class="path-txt" fill="#047857">/home/node/.config/gh (:ro)</text>
+  <text x="1546" y="1087" class="desc-txt" text-anchor="end">挂宿主 ~/.config/gh（含 gh OAuth）</text>
+  <text x="1100" y="1109" class="path-txt" fill="#047857">/tmp/ggw-req-*</text>
+  <text x="1546" y="1109" class="desc-txt" text-anchor="end">单次请求隔离裸库 Worktree，用毕即删</text>
+</svg>

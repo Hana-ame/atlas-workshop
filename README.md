@@ -37,6 +37,8 @@ All traffic enters container port `8080` (`nginx`, running rootless as UID `1000
   * `Host: fn.*` or `elyfn.*` → **all paths** go directly to `elyfn` (`127.0.0.1:3000`).
   * `Host: git.*` or `git-gateway.*` → **all paths** go directly to `git-gateway` (`127.0.0.1:8000`).
 
+![Atlas Workshop Path Ownership Diagram](docs/path-ownership.svg)
+
 ---
 
 ## Complete Legal Path Reference
