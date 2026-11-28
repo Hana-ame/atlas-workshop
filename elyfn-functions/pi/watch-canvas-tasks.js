@@ -1,9 +1,7 @@
 const crypto = require('node:crypto');
 
 const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const DEDUP_FILE = path.join(os.tmpdir(), 'elyfn-pi-dedup.json');
+const DEDUP_FILE = '/tmp/elyfn-pi-dedup.json';
 function checkAndMarkDedup(key, ttlMs = 1800_000) {
   const now = Date.now();
   let map = {};

@@ -1,11 +1,10 @@
-# Compose override for host-deployed `elyfn` mode (Linux / macOS / Windows Docker Desktop):
+# Compose override for host-deployed `elyfn` mode:
 #   1. Run host `elyfn` on the host (exposing host Node, agy, pi, gh CLIs cleanly):
-#        Linux / macOS:  ./scripts/start-host-elyfn.sh   (or: node scripts/start-host-elyfn.mjs)
-#        Windows (PS):   node scripts/start-host-elyfn.mjs  (or: .\scripts\start-host-elyfn.cmd)
+#        ./scripts/start-host-elyfn.sh
 #   2. Start Docker without bundled `elyfn`, routing /catalog, /jobs, /manage, POST /:folder/:fn to host:
 #        docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml up -d
 #
-# To use a Unix domain socket on Linux/macOS instead of host-gateway TCP:
+# To use a Unix domain socket instead of host-gateway TCP:
 #   ELYFN_SOCKET=/tmp/elyfn-sock/elyfn.sock ./scripts/start-host-elyfn.sh
 #   (and mount the socket dir + set ELYFN_UPSTREAM=unix:/run/elyfn/elyfn.sock)
 

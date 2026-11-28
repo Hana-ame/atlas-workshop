@@ -6,24 +6,8 @@
 
 const { spawnSync } = require('node:child_process');
 
-function spawnCliSync(cmd, args, opts) {
-  const isWin = process.platform === 'win32';
-  if (!isWin || /\.(exe|com)$/i.test(cmd)) {
-    const res = spawnSync(cmd, args, opts);
-    if (!isWin || !res.error || (res.error.code !== 'EINVAL' && res.error.code !== 'ENOENT')) {
-      return res;
-    }
-  }
-  if ([cmd, ...args].some((s) => /[\r\n\0&|<>^%!]/.test(String(s)))) {
-    return { error: new Error('Unsafe shell metacharacters rejected for Windows .cmd wrapper'), status: -1 };
-  }
-  const q = (s) => `"${String(s).replace(/"/g, '\\"')}"`;
-  const line = [q(cmd), ...args.map(q)].join(' ');
-  return spawnSync('cmd.exe', ['/d', '/s', '/c', `"${line}"`], { ...opts, windowsVerbatimArguments: true });
-}
-
 function checkCmd(cmd, args = ['--version']) {
-  const res = spawnCliSync(cmd, args, {
+  const res = spawnSync(cmd, args, {
     encoding: 'utf8',
     timeout: 3000,
     stdio: ['ignore', 'pipe', 'pipe'],

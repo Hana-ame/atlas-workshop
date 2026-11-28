@@ -17,14 +17,14 @@ services:
     container_name: atlas-workshop
     restart: unless-stopped
     ports:
-      - "${HOST_PORT:-8080}:8080"
+      - "${HOST_BIND_ADDR:-${HOST_IP:-0.0.0.0}:${HOST_PORT:-8080}}:8080"
     env_file:
       - path: .env
         required: false
     volumes:
       - workshop_data:/data
-      # Reuse host `gh auth login` credentials inside git-gateway (set GH_HOST_CONFIG_DIR on Windows native PowerShell to %APPDATA%/GitHub CLI)
-      - ${GH_HOST_CONFIG_DIR:-${HOME:-${USERPROFILE:-.}}/.config/gh}:/home/node/.config/gh:ro
+      # Reuse host `gh auth login` credentials inside git-gateway (override via GH_HOST_CONFIG_DIR)
+      - ${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
 
 volumes:
   workshop_data:

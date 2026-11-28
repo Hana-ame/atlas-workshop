@@ -25,24 +25,8 @@ function isInsideContainer() {
   }
 }
 
-function spawnCliSync(cmd, args, opts) {
-  const isWin = process.platform === 'win32';
-  if (!isWin || /\.(exe|com)$/i.test(cmd)) {
-    const res = spawnSync(cmd, args, opts);
-    if (!isWin || !res.error || (res.error.code !== 'EINVAL' && res.error.code !== 'ENOENT')) {
-      return res;
-    }
-  }
-  if ([cmd, ...args].some((s) => /[\r\n\0&|<>^%!]/.test(String(s)))) {
-    return { error: new Error('Unsafe shell metacharacters rejected for Windows .cmd wrapper'), status: -1 };
-  }
-  const q = (s) => `"${String(s).replace(/"/g, '\\"')}"`;
-  const line = [q(cmd), ...args.map(q)].join(' ');
-  return spawnSync('cmd.exe', ['/d', '/s', '/c', `"${line}"`], { ...opts, windowsVerbatimArguments: true });
-}
-
 function probePi(piBin) {
-  const res = spawnCliSync(piBin, ['--version'], {
+  const res = spawnSync(piBin, ['--version'], {
     encoding: 'utf8',
     timeout: 4000,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -83,7 +67,7 @@ module.exports = {
         inContainer: true,
         installed: false,
         error:
-          '当前 elyfn 运行在 Docker 容器内；Pi Agent 需安装在宿主机。请启动宿主机 host-elyfn（node scripts/start-host-elyfn.mjs 或 ./scripts/start-host-elyfn.sh）后再点安装，或在宿主机执行: npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
+          '当前 elyfn 运行在 Docker 容器内；Pi Agent 需安装在宿主机。请启动宿主机 host-elyfn（./scripts/start-host-elyfn.sh）后再点安装，或在宿主机执行: npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
       };
     }
 
@@ -111,7 +95,7 @@ module.exports = {
     }
 
     const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const installRes = spawnCliSync(npmBin, ['install', '-g', '--ignore-scripts', pkg], {
+    const installRes = spawnSync(npmBin, ['install', '-g', '--ignore-scripts', pkg], {
       encoding: 'utf8',
       timeout: 240_000,
       stdio: ['ignore', 'pipe', 'pipe'],

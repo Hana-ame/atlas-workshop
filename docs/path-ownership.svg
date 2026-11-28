@@ -330,7 +330,7 @@
   <text x="578" y="1067" class="path-txt" fill="#6D28D9">进程内存 JobStore</text>
   <text x="1024" y="1067" class="desc-txt" text-anchor="end">?async=1 异步任务 (TTL/MAX_JOBS 淘汰)</text>
   <text x="578" y="1087" class="path-txt" fill="#6D28D9">宿主机部署可选模式</text>
-  <text x="1024" y="1087" class="desc-txt" text-anchor="end">start-host-elyfn.mjs → 跨平台 ELYFN_UPSTREAM 调宿主机 agy/pi/gh</text>
+  <text x="1024" y="1087" class="desc-txt" text-anchor="end">start-host-elyfn.sh → ELYFN_UPSTREAM 直调宿主机 agy/pi/gh</text>
   <text x="578" y="1109" class="note-txt" fill="#5B21B6">ENV：ELYFN_BASE_DIR=/data/elyfn · ELYFN_UPSTREAM · AGY/PI/GH_CLI_PATH</text>
 
   <!-- Data Box 3: git-gateway -->

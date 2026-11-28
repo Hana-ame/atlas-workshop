@@ -40,21 +40,41 @@ warn_default_secret "ELYFN_ADMIN_KEY" "${ELYFN_ADMIN_KEY:-}"
 warn_default_secret "GIT_GATEWAY_ADMIN_TOKEN" "${GIT_GATEWAY_ADMIN_TOKEN:-}"
 warn_default_secret "PI_ADMIN_KEY" "${PI_ADMIN_KEY:-}"
 
+# Helper: split `ip:port` (or `[ipv6]:port`) into host & port vars
+split_addr() {
+  local raw="$1" host_var="$2" port_var="$3"
+  raw="${raw#http://}"; raw="${raw#https://}"; raw="${raw%/}"
+  if [ -z "$raw" ]; then return; fi
+  local h="${raw%:*}" p="${raw##*:}"
+  h="${h#[}"; h="${h%]}"
+  if [ -n "$h" ] && [ -n "$p" ] && [ "$h" != "$raw" ]; then
+    export "${host_var}=${h}" "${port_var}=${p}"
+  fi
+}
+
 # ── Atlas Hybrid Canvas internal settings (behind Nginx :8080) ────────────
 export NODE_ENV="${NODE_ENV:-production}"
-export PORT=8787
+[ -n "${ATLAS_ADDR:-}" ] && split_addr "${ATLAS_ADDR}" ATLAS_HOST ATLAS_PORT
+export ATLAS_HOST="${ATLAS_HOST:-127.0.0.1}"
+export ATLAS_PORT="${ATLAS_PORT:-${PORT:-8787}}"
+export PORT="${ATLAS_PORT}"
 export ATLAS_DATA_DIR="${ATLAS_DATA_DIR:-/data/atlas}"
 export TRUST_PROXY="${TRUST_PROXY:-true}"
+ATLAS_UPSTREAM="${ATLAS_UPSTREAM:-${ATLAS_HOST}:${ATLAS_PORT}}"
+ATLAS_UPSTREAM="${ATLAS_UPSTREAM#http://}"; ATLAS_UPSTREAM="${ATLAS_UPSTREAM%/}"
 
-# ── elyfn mode switching (bundled 127.0.0.1:3000 vs host-deployed elyfn) ─
+# ── elyfn internal & upstream settings ────────────────────────────────────
+[ -n "${ELYFN_ADDR:-}" ] && split_addr "${ELYFN_ADDR}" ELYFN_HOST ELYFN_PORT
+export ELYFN_HOST="${ELYFN_HOST:-127.0.0.1}"
+export ELYFN_PORT="${ELYFN_PORT:-3000}"
+export ELYFN_BASE_DIR="${ELYFN_BASE_DIR:-/data/elyfn}"
+
 DISABLE_BUNDLED_ELYFN="${DISABLE_BUNDLED_ELYFN:-false}"
 if [ "${DISABLE_BUNDLED_ELYFN}" = "true" ] || [ "${DISABLE_BUNDLED_ELYFN}" = "1" ]; then
-  ELYFN_UPSTREAM="${ELYFN_UPSTREAM:-host.docker.internal:3000}"
+  ELYFN_UPSTREAM="${ELYFN_UPSTREAM:-host.docker.internal:${ELYFN_PORT}}"
 else
-  ELYFN_UPSTREAM="${ELYFN_UPSTREAM:-127.0.0.1:3000}"
+  ELYFN_UPSTREAM="${ELYFN_UPSTREAM:-${ELYFN_HOST}:${ELYFN_PORT}}"
 fi
-
-# Accept accidental http:// prefix or trailing slash on TCP upstream without breaking unix:/...
 ELYFN_UPSTREAM="${ELYFN_UPSTREAM#http://}"
 ELYFN_UPSTREAM="${ELYFN_UPSTREAM%/}"
 case "${ELYFN_UPSTREAM}" in
@@ -65,37 +85,37 @@ case "${ELYFN_UPSTREAM}" in
 esac
 export DISABLE_BUNDLED_ELYFN ELYFN_UPSTREAM
 
-# ── pi-runner mode switching (bundled 127.0.0.1:4000 vs external/host pi-runner) ─
+# ── git-gateway (gitproxy) internal & upstream settings ───────────────────
+[ -n "${GIT_GATEWAY_ADDR:-}" ] && split_addr "${GIT_GATEWAY_ADDR}" GATEWAY_HOST GATEWAY_PORT
+[ -n "${GATEWAY_ADDR:-}" ] && split_addr "${GATEWAY_ADDR}" GATEWAY_HOST GATEWAY_PORT
+export GATEWAY_HOST="${GATEWAY_HOST:-127.0.0.1}"
+export GATEWAY_PORT="${GATEWAY_PORT:-8000}"
+GIT_GATEWAY_UPSTREAM="${GIT_GATEWAY_UPSTREAM:-${GATEWAY_HOST}:${GATEWAY_PORT}}"
+GIT_GATEWAY_UPSTREAM="${GIT_GATEWAY_UPSTREAM#http://}"; GIT_GATEWAY_UPSTREAM="${GIT_GATEWAY_UPSTREAM%/}"
+
+# ── pi-runner internal & upstream settings ────────────────────────────────
+[ -n "${PI_RUNNER_ADDR:-}" ] && split_addr "${PI_RUNNER_ADDR}" PI_RUNNER_HOST PI_RUNNER_PORT
+export PI_RUNNER_HOST="${PI_RUNNER_HOST:-127.0.0.1}"
+export PI_RUNNER_PORT="${PI_RUNNER_PORT:-4000}"
 DISABLE_BUNDLED_PI_RUNNER="${DISABLE_BUNDLED_PI_RUNNER:-false}"
 if [ "${DISABLE_BUNDLED_PI_RUNNER}" = "true" ] || [ "${DISABLE_BUNDLED_PI_RUNNER}" = "1" ]; then
-  PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM:-host.docker.internal:4000}"
+  PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM:-host.docker.internal:${PI_RUNNER_PORT}}"
 else
-  PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM:-127.0.0.1:4000}"
+  PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM:-${PI_RUNNER_HOST}:${PI_RUNNER_PORT}}"
 fi
 PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM#http://}"
 PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM%/}"
 export DISABLE_BUNDLED_PI_RUNNER PI_RUNNER_UPSTREAM
-export PI_RUNNER_HOST=127.0.0.1
-export PI_RUNNER_PORT=4000
 export PI_RUNNER_DATA_DIR="${PI_RUNNER_DATA_DIR:-/data/pi-runner}"
-export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:8787}"
+export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://${ATLAS_UPSTREAM}}"
 
-sed -e "s|__ELYFN_UPSTREAM__|${ELYFN_UPSTREAM}|g" -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_UPSTREAM}|g" /etc/nginx/nginx.conf > /tmp/nginx.conf
-
-# ── elyfn internal settings (original paths via Nginx) ────────────────────
-export ELYFN_HOST=127.0.0.1
-export ELYFN_PORT=3000
-export ELYFN_BASE_DIR="${ELYFN_BASE_DIR:-/data/elyfn}"
+sed   -e "s|__ATLAS_UPSTREAM__|${ATLAS_UPSTREAM}|g"   -e "s|__ELYFN_UPSTREAM__|${ELYFN_UPSTREAM}|g"   -e "s|__GIT_GATEWAY_UPSTREAM__|${GIT_GATEWAY_UPSTREAM}|g"   -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_UPSTREAM}|g"   /etc/nginx/nginx.conf > /tmp/nginx.conf
 
 if [ "${DISABLE_BUNDLED_ELYFN}" = "true" ] || [ "${DISABLE_BUNDLED_ELYFN}" = "1" ]; then
   echo "[INFO] Host-elyfn mode active: nginx routes elyfn traffic -> ${ELYFN_UPSTREAM}" >&2
 else
-  echo "[INFO] Bundled container elyfn mode active (127.0.0.1:3000). Use docker-compose.host-elyfn.yml + scripts/start-host-elyfn.sh to run elyfn on host with agy/pi/gh CLIs." >&2
+  echo "[INFO] Bundled container elyfn mode active (${ELYFN_HOST}:${ELYFN_PORT}). Use docker-compose.host-elyfn.yml + scripts/start-host-elyfn.sh to run elyfn on host with agy/pi/gh CLIs." >&2
 fi
-
-# ── git-gateway internal settings (original paths via Nginx) ──────────────
-export GATEWAY_HOST=127.0.0.1
-export GATEWAY_PORT=8000
 export CONTENT_DIR="${CONTENT_DIR:-/data/git-gateway/content}"
 export REPO_RULES_FILE="${REPO_RULES_FILE:-/data/git-gateway/repos.txt}"
 export TRUST_PROXY_HEADERS="${TRUST_PROXY_HEADERS:-true}"
