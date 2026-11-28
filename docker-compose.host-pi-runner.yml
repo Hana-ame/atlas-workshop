@@ -1,6 +1,8 @@
-# Compose override for host-deployed `pi-runner` mode (recommended when `pi` CLI is installed on host):
+# Compose override for host-deployed `pi-runner` mode (Linux / macOS / Windows; recommended when `pi` CLI is installed on host):
 #   1. Run host `pi-runner` on the host (uses host-installed `@earendil-works/pi-coding-agent`):
-#        ./scripts/start-host-pi-runner.sh
+#        Linux / macOS :  ./scripts/start-host-pi-runner.sh    (or: node scripts/start-host-pi-runner.mjs)
+#        Windows (PS)  :  ./scripts/start-host-pi-runner.ps1   (or: node scripts/start-host-pi-runner.mjs)
+#        Windows (cmd) :  scripts\start-host-pi-runner.cmd
 #   2. Start Docker without bundled `pi-runner`, proxying :8080/pi/* to host:
 #        docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml up -d
 #

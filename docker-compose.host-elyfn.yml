@@ -1,6 +1,8 @@
-# Compose override for host-deployed `elyfn` mode:
+# Compose override for host-deployed `elyfn` mode (Linux / macOS / Windows):
 #   1. Run host `elyfn` on the host (exposing host Node, agy, pi, gh CLIs cleanly):
-#        ./scripts/start-host-elyfn.sh
+#        Linux / macOS :  ./scripts/start-host-elyfn.sh    (or: node scripts/start-host-elyfn.mjs)
+#        Windows (PS)  :  ./scripts/start-host-elyfn.ps1   (or: node scripts/start-host-elyfn.mjs)
+#        Windows (cmd) :  scripts\start-host-elyfn.cmd
 #   2. Start Docker without bundled `elyfn`, routing /catalog, /jobs, /manage, POST /:folder/:fn to host:
 #        docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml up -d
 #
