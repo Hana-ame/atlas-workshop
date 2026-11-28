@@ -79,4 +79,5 @@ if [ -z "${PI_ADMIN_KEY:-}" ] || [[ "${PI_ADMIN_KEY:-}" == change-me-* ]]; then
 fi
 
 cd "${PI_RUNNER_DIR}"
+if [ -n "${PI_RUNNER_ADDR:-}" ]; then export PI_RUNNER_ADDR; fi
 exec node "${PI_RUNNER_DIR}/index.js"

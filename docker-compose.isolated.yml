@@ -125,7 +125,7 @@ services:
       PI_RUNNER_HOST: "${PI_RUNNER_HOST:-0.0.0.0}"
       PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
       PI_RUNNER_DATA_DIR: /data/pi-runner
-      ATLAS_BASE_URL: http://atlas:8787
+      ATLAS_BASE_URL: "http://atlas:${ATLAS_PORT:-8787}"
       ATLAS_AGENT_API_KEY: "${AGENT_API_KEY:-change-me-agent-key}"
       PI_ADMIN_KEY: "${PI_ADMIN_KEY:-change-me-pi-admin-key}"
       PI_PATH: "${PI_PATH:-pi}"
