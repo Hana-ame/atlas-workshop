@@ -23,8 +23,8 @@ services:
         required: false
     volumes:
       - workshop_data:/data
-      # Reuse host `gh auth login` credentials inside git-gateway (override via GH_HOST_CONFIG_DIR)
-      - ${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
+      # Reuse host `gh auth login` credentials inside git-gateway (set GH_HOST_CONFIG_DIR on Windows native PowerShell to %APPDATA%/GitHub CLI)
+      - ${GH_HOST_CONFIG_DIR:-${HOME:-${USERPROFILE:-.}}/.config/gh}:/home/node/.config/gh:ro
 
 volumes:
   workshop_data:

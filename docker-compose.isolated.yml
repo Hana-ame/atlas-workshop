@@ -109,7 +109,7 @@ services:
       REPO_ALIASES: "${REPO_ALIASES:-}"
     volumes:
       - gitgw_data:/data/git-gateway
-      - ${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
+      - ${GH_HOST_CONFIG_DIR:-${HOME:-${USERPROFILE:-.}}/.config/gh}:/home/node/.config/gh:ro
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
 

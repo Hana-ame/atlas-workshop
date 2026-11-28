@@ -149,16 +149,20 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
   Default repo rules are seeded from [config/repos.txt](config/repos.txt) to `/data/git-gateway/repos.txt` on first boot.
 * **GitHub Auth Borrowing for `git-gateway` (Zero `gh` Package Installed in Docker)**:
   The Docker image intentionally omits `gh` (`apt` GitHub CLI) and resolves GitHub credentials cleanly in priority order:
-  * **Option 1 (Host `~/.config/gh/hosts.yml`)**: [docker-compose.yml](docker-compose.yml) mounts `${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro` (`git-gateway` parses `hosts.yml` in pure Node, reporting `github_token_source: "gh_hosts_yml"`).
+  * **Option 1 (Host `gh` `hosts.yml` mount)**: [docker-compose.yml](docker-compose.yml) mounts `${GH_HOST_CONFIG_DIR:-${HOME:-${USERPROFILE:-.}}/.config/gh}:/home/node/.config/gh:ro` (`git-gateway` parses `hosts.yml` in pure Node, reporting `github_token_source: "gh_hosts_yml"`). On Windows PowerShell where native `gh` stores auth in `%APPDATA%\GitHub CLI`, set `GH_HOST_CONFIG_DIR=C:/Users/<you>/AppData/Roaming/GitHub CLI` in `.env` (or use `GH_TOKEN`).
   * **Option 2 (Host `gh` binary via `GH_CLI_PATH`)**: Bind/point `GH_CLI_PATH` to host `gh` if needed.
   * **Option 3 (Token env var)**: Set `GH_TOKEN` or `GITHUB_TOKEN` in `.env`. If none are configured, `/health` reports a clear `github_token_hint` and [scripts/entrypoint.sh](scripts/entrypoint.sh) prints a startup warning.
-* **Optional Host-Deployed `elyfn` Mode (`docker-compose.host-elyfn.yml` + `scripts/start-host-elyfn.sh`)**:
-  Run `elyfn` directly on the host machine while keeping `:8080` single-port Nginx ingress inside Docker — letting uploaded `elyfn` functions invoke host Node.js and host CLIs (`agy`, `pi`, `gh`) cleanly without baking them into the container:
+* **Optional Cross-Platform Host-Deployed `elyfn` Mode (`docker-compose.host-elyfn.yml` + `scripts/start-host-elyfn.mjs`)**:
+  Run `elyfn` directly on **Linux, macOS, or Windows** while keeping `:8080` single-port Nginx ingress inside Docker — avoiding OS/ABI mismatches from mounting binaries into a Linux container and letting uploaded `elyfn` functions invoke native host Node.js and host CLIs (`agy`, `pi`, `gh` / `.exe` / `.cmd`):
   ```bash
-  ./scripts/start-host-elyfn.sh
+  # Linux / macOS:
+  node scripts/start-host-elyfn.mjs   # or ./scripts/start-host-elyfn.sh
+  # Windows (PowerShell / CMD):
+  node scripts/start-host-elyfn.mjs   # or .\scripts\start-host-elyfn.cmd
+
   docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml up -d
   ```
-  `start-host-elyfn.sh` binds to the Docker bridge IP (`docker0`, or `ELYFN_SOCKET` Unix domain socket) and auto-detects `AGY_PATH` / `PI_PATH` / `GH_CLI_PATH`. To allow `elyfn` functions to run authenticated host CLIs (e.g. `gh`), opt in explicitly via `ELYFN_WORKER_ENV_ALLOW=HOME,GH_CONFIG_DIR` (or `ELYFN_FN_*` API keys).
+  [`start-host-elyfn.mjs`](scripts/start-host-elyfn.mjs) binds `docker0` on Linux or `0.0.0.0:3000` on Windows/macOS (for `host.docker.internal:3000`), and auto-detects `AGY_PATH` / `PI_PATH` / `GH_CLI_PATH` (preferring `.exe` before `.cmd` on Windows). To allow `elyfn` functions to run authenticated host CLIs, set `ELYFN_WORKER_ENV_ALLOW=HOME,GH_CONFIG_DIR` on Linux/macOS or `ELYFN_WORKER_ENV_ALLOW=USERPROFILE,APPDATA,LOCALAPPDATA` on Windows (or `ELYFN_FN_*` API keys).
 * **Optional 4-Container Isolated Deployment (`docker-compose.isolated.yml`)**:
   While default single-container deployment assumes an Admin trust domain (`elyfn` never stores untrusted code and isolates worker env vars via allowlist), multi-admin or defense-in-depth deployments can isolate processes, volumes, secrets, and `~/.config/gh` into 4 read-only containers (`atlas`, `elyfn`, `git-gateway`, `nginx`) reusing the exact same image and zero-prefix routing:
   ```bash
@@ -186,7 +190,13 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
   * `/pi/admin/:room/:nodeId/*`：管理员高权限模式（`PI_ADMIN_KEY` 与 `AGENT_API_KEY` 严格分离，内置验证码式渐进 IP 防爆破锁定）。
 * **推荐混合启动方式**（Docker 跑 `canvas + git-gateway + nginx`，宿主机跑 `host-elyfn + host-pi-runner + pi`）：
   ```bash
-  ./scripts/start-host-elyfn.sh &
-  ./scripts/start-host-pi-runner.sh &
+  # Linux / macOS:
+  node scripts/start-host-elyfn.mjs &      # 或 ./scripts/start-host-elyfn.sh
+  node scripts/start-host-pi-runner.mjs &  # 或 ./scripts/start-host-pi-runner.sh
+
+  # Windows (分别开两个 PowerShell / CMD 窗口，或用 .\scripts\start-host-*.cmd):
+  node scripts/start-host-elyfn.mjs
+  node scripts/start-host-pi-runner.mjs
+
   docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml up -d
   ```

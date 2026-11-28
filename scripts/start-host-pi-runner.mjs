@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+// scripts/start-host-pi-runner.mjs — Cross-platform host-deployed `pi-runner` launcher (Linux, macOS, Windows)
+// Runs `pi-runner` natively on the host so Admin sessions can use host-installed `@earendil-works/pi-coding-agent`
+// while Docker nginx (:8080/pi/* -> PI_RUNNER_UPSTREAM) proxies cleanly without binary mounts.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import {
+  detectDockerBridgeIp,
+  findHostExecutable,
+  getEnvCaseInsensitive,
+  loadDotEnvDefaults,
+  probeDocker0WithIpCli,
+} from './start-host-elyfn.mjs';
+
+function probePiVersionSync(piBin, platform = process.platform) {
+  const opts = { encoding: 'utf-8', timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'] };
+  try {
+    if (platform !== 'win32' || /\.(exe|com)$/i.test(piBin)) {
+      return execFileSync(piBin, ['--version'], opts).trim().split(/\r?\n/)[0] || 'detected';
+    }
+    if (/[\r\n\0&|<>^%!]/.test(piBin)) return '';
+    const q = `"${piBin.replace(/"/g, '\\"')}"`;
+    return execFileSync('cmd.exe', ['/d', '/s', '/c', `"${q} --version"`], { ...opts, windowsVerbatimArguments: true })
+      .trim()
+      .split(/\r?\n/)[0] || 'detected';
+  } catch {
+    return '';
+  }
+}
+
+export function resolveHostPiRunnerPlan({
+  workshopDir,
+  env = process.env,
+  platform = process.platform,
+  interfaces = os.networkInterfaces(),
+  isExecutableFn = undefined,
+} = {}) {
+  const pathApi = platform === 'win32' ? path.win32 : path;
+  const resolvedWorkshop = pathApi.resolve(workshopDir);
+  const piRunnerDir = getEnvCaseInsensitive(env, 'PI_RUNNER_DIR') || pathApi.resolve(resolvedWorkshop, '..', 'pi-runner');
+
+  const explicitPi = String(getEnvCaseInsensitive(env, 'PI_PATH') || '').trim();
+  const detectedPi =
+    explicitPi && explicitPi !== 'pi'
+      ? explicitPi
+      : findHostExecutable('pi', { platform, env, isExecutableFn }) || explicitPi || 'pi';
+
+  const bindHost =
+    String(getEnvCaseInsensitive(env, 'PI_RUNNER_HOST') || '').trim() ||
+    detectDockerBridgeIp(interfaces, platform, isExecutableFn ? null : probeDocker0WithIpCli);
+  const port = String(getEnvCaseInsensitive(env, 'PI_RUNNER_PORT') || '4000');
+  const dataDir =
+    getEnvCaseInsensitive(env, 'HOST_PI_RUNNER_DATA_DIR') ||
+    pathApi.join(resolvedWorkshop, 'data', 'host-pi-runner');
+  const hostPort = String(getEnvCaseInsensitive(env, 'HOST_PORT') || '8080');
+  const atlasBaseUrl =
+    String(getEnvCaseInsensitive(env, 'ATLAS_BASE_URL') || '').trim() || `http://127.0.0.1:${hostPort}`;
+
+  const warnings = [];
+  const adminKey = String(getEnvCaseInsensitive(env, 'PI_ADMIN_KEY') || '').trim();
+  if (!adminKey || adminKey.startsWith('change-me-')) {
+    warnings.push('PI_ADMIN_KEY 未设置或仍为默认占位值（已与 AGENT_API_KEY 独立分离），管理员接口将返回 403/401！');
+  }
+
+  const childEnv = {
+    ...env,
+    PI_PATH: detectedPi,
+    PI_RUNNER_HOST: bindHost,
+    PI_RUNNER_PORT: port,
+    PI_RUNNER_DATA_DIR: dataDir,
+    ATLAS_BASE_URL: atlasBaseUrl,
+  };
+
+  return {
+    piRunnerDir,
+    dataDir,
+    listenDesc: `http://${bindHost}:${port}`,
+    atlasBaseUrl,
+    piPath: detectedPi,
+    warnings,
+    childEnv,
+  };
+}
+
+export function startHostPiRunner() {
+  const scriptDir = path.dirname(fs.realpathSync(process.argv[1]));
+  const workshopDir = path.resolve(scriptDir, '..');
+  const env = { ...process.env };
+  loadDotEnvDefaults(path.join(workshopDir, '.env'), env);
+
+  const nodeMajor = Number.parseInt(process.versions.node.split('.')[0], 10);
+  if (nodeMajor < 18) {
+    console.error(`[ERROR] Node.js >= 22.19 recommended for Pi Agent (found ${process.version}).`);
+    process.exit(1);
+  }
+
+  const plan = resolveHostPiRunnerPlan({ workshopDir, env });
+
+  if (!fs.existsSync(path.join(plan.piRunnerDir, 'index.js'))) {
+    console.error(`[ERROR] Could not locate pi-runner at '${plan.piRunnerDir}'.`);
+    console.error('        Clone https://github.com/Hana-ame/pi-runner next to atlas-workshop or set PI_RUNNER_DIR=/path/to/pi-runner.');
+    process.exit(1);
+  }
+
+  fs.mkdirSync(plan.dataDir, { recursive: true });
+
+  console.log(`[host-pi-runner] platform: ${process.platform} (${os.arch()})`);
+  console.log(`[host-pi-runner] dir:      ${plan.piRunnerDir}`);
+  console.log(`[host-pi-runner] data:     ${plan.dataDir}`);
+  console.log(`[host-pi-runner] listen:   ${plan.listenDesc}`);
+  console.log(`[host-pi-runner] atlas:    ${plan.atlasBaseUrl}`);
+  console.log(`[host-pi-runner] node:     ${process.version} (${process.execPath})`);
+
+  const piVer = probePiVersionSync(plan.piPath);
+  if (piVer) {
+    console.log(`[host-pi-runner] PI_PATH:  ${plan.piPath} (${piVer})`);
+  } else {
+    console.warn(`[WARN] 宿主机未检测到 pi CLI (${plan.piPath})！`);
+    console.warn('       请单独安装：npm install -g --ignore-scripts @earendil-works/pi-coding-agent');
+    console.warn('       或在 Atlas 画布 PiAgentBlock 中点击「调用 elyfn 安装」执行安装。');
+  }
+
+  for (const w of plan.warnings) {
+    console.warn(`[WARN] ${w}`);
+  }
+
+  const child = spawn(process.execPath, [path.join(plan.piRunnerDir, 'index.js')], {
+    cwd: plan.piRunnerDir,
+    env: plan.childEnv,
+    stdio: 'inherit',
+  });
+
+  const forwardSignal = (sig) => {
+    try {
+      child.kill(sig);
+    } catch {
+      // ignore if exited
+    }
+  };
+  process.on('SIGINT', () => forwardSignal('SIGINT'));
+  process.on('SIGTERM', () => forwardSignal('SIGTERM'));
+
+  child.on('exit', (code, signal) => {
+    if (signal) process.exit(1);
+    process.exit(code ?? 0);
+  });
+}
+
+if (process.argv[1] && pathToFileURL(fs.realpathSync(process.argv[1])).href === import.meta.url) {
+  startHostPiRunner();
+}
