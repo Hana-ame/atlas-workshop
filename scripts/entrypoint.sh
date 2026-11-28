@@ -6,6 +6,7 @@ mkdir -p \
   /data/atlas \
   /data/elyfn \
   /data/git-gateway/content \
+  /data/pi-runner \
   /tmp/nginx_client_temp \
   /tmp/nginx_proxy_temp \
   /tmp/nginx_fastcgi_temp \
@@ -15,6 +16,11 @@ mkdir -p \
 # Seed git-gateway repo rules into persistent volume on first boot
 if [ ! -f /data/git-gateway/repos.txt ] && [ -f /app/defaults/repos.txt ]; then
   cp /app/defaults/repos.txt /data/git-gateway/repos.txt
+fi
+
+# Seed default elyfn Pi helper functions into /data/elyfn (non-destructive)
+if [ -x /usr/local/bin/seed-elyfn-defaults.sh ]; then
+  /usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions "${ELYFN_BASE_DIR:-/data/elyfn}"
 fi
 
 # ── Security check: warn loudly if placeholder secrets are still in use ──
@@ -32,6 +38,7 @@ warn_default_secret "BLUEPRINT_SAVE_KEY" "${BLUEPRINT_SAVE_KEY:-}"
 warn_default_secret "AGENT_API_KEY" "${AGENT_API_KEY:-}"
 warn_default_secret "ELYFN_ADMIN_KEY" "${ELYFN_ADMIN_KEY:-}"
 warn_default_secret "GIT_GATEWAY_ADMIN_TOKEN" "${GIT_GATEWAY_ADMIN_TOKEN:-}"
+warn_default_secret "PI_ADMIN_KEY" "${PI_ADMIN_KEY:-}"
 
 # ── Atlas Hybrid Canvas internal settings (behind Nginx :8080) ────────────
 export NODE_ENV="${NODE_ENV:-production}"
@@ -58,7 +65,22 @@ case "${ELYFN_UPSTREAM}" in
 esac
 export DISABLE_BUNDLED_ELYFN ELYFN_UPSTREAM
 
-sed "s|__ELYFN_UPSTREAM__|${ELYFN_UPSTREAM}|g" /etc/nginx/nginx.conf > /tmp/nginx.conf
+# ── pi-runner mode switching (bundled 127.0.0.1:4000 vs external/host pi-runner) ─
+DISABLE_BUNDLED_PI_RUNNER="${DISABLE_BUNDLED_PI_RUNNER:-false}"
+if [ "${DISABLE_BUNDLED_PI_RUNNER}" = "true" ] || [ "${DISABLE_BUNDLED_PI_RUNNER}" = "1" ]; then
+  PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM:-host.docker.internal:4000}"
+else
+  PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM:-127.0.0.1:4000}"
+fi
+PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM#http://}"
+PI_RUNNER_UPSTREAM="${PI_RUNNER_UPSTREAM%/}"
+export DISABLE_BUNDLED_PI_RUNNER PI_RUNNER_UPSTREAM
+export PI_RUNNER_HOST=127.0.0.1
+export PI_RUNNER_PORT=4000
+export PI_RUNNER_DATA_DIR="${PI_RUNNER_DATA_DIR:-/data/pi-runner}"
+export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:8787}"
+
+sed -e "s|__ELYFN_UPSTREAM__|${ELYFN_UPSTREAM}|g" -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_UPSTREAM}|g" /etc/nginx/nginx.conf > /tmp/nginx.conf
 
 # ── elyfn internal settings (original paths via Nginx) ────────────────────
 export ELYFN_HOST=127.0.0.1

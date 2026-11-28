@@ -14,6 +14,7 @@ services:
         ATLAS_REF: ${ATLAS_REF:-main}
         ELYFN_REF: ${ELYFN_REF:-master}
         GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-main}
+        PI_RUNNER_REF: ${PI_RUNNER_REF:-main}
         VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-/ws}
         VITE_FORCE_BACKEND_PROXY: ${VITE_FORCE_BACKEND_PROXY:-false}
         VITE_ENABLE_WEBRTC_P2P: ${VITE_ENABLE_WEBRTC_P2P:-false}
@@ -52,7 +53,7 @@ services:
     read_only: true
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
-    entrypoint: ["node", "/app/elyfn/index.js"]
+    entrypoint: ["/bin/sh", "-c", "/usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions /data/elyfn && exec node /app/elyfn/index.js"]
     environment:
       NODE_ENV: production
       ELYFN_HOST: "0.0.0.0"
@@ -112,6 +113,32 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
 
+  pi-runner:
+    image: atlas-workshop:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["node", "/app/pi-runner/index.js"]
+    environment:
+      NODE_ENV: production
+      PI_RUNNER_HOST: "0.0.0.0"
+      PI_RUNNER_PORT: "4000"
+      PI_RUNNER_DATA_DIR: /data/pi-runner
+      ATLAS_BASE_URL: http://atlas:8787
+      ATLAS_AGENT_API_KEY: "${AGENT_API_KEY:-change-me-agent-key}"
+      PI_ADMIN_KEY: "${PI_ADMIN_KEY:-change-me-pi-admin-key}"
+      PI_PATH: "${PI_PATH:-pi}"
+      PI_SANDBOX_MODE: "${PI_SANDBOX_MODE:-direct}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+    volumes:
+      - pi_runner_data:/data/pi-runner
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+
   nginx:
     image: atlas-workshop:latest
     restart: unless-stopped
@@ -122,6 +149,7 @@ services:
       - atlas
       - elyfn
       - git-gateway
+      - pi-runner
     ports:
       - "${HOST_PORT:-8080}:8080"
     entrypoint:
@@ -149,3 +177,4 @@ volumes:
   atlas_data:
   elyfn_data:
   gitgw_data:
+  pi_runner_data:

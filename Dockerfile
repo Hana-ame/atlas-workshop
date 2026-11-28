@@ -19,7 +19,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG ATLAS_CACHEBUST=v109
+ARG ATLAS_CACHEBUST=v112
 WORKDIR /src/atlas
 RUN git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")
@@ -68,6 +68,21 @@ WORKDIR /src/git-gateway
 RUN git clone --depth 1 --branch "${GIT_GATEWAY_REF}" "${GIT_GATEWAY_REPO}" . \
     || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GIT_GATEWAY_REF}")
 
+# ── Build Stage 4: pi-runner (Zero-Dependency Node.js Pi RPC Bridge) ─────────
+FROM ${NODE_BASE_IMAGE} AS pi-runner-builder
+
+ARG PI_RUNNER_REPO=https://github.com/Hana-ame/pi-runner.git
+ARG PI_RUNNER_REF=main
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG PI_RUNNER_CACHEBUST=v0.5.0
+WORKDIR /src/pi-runner
+RUN git clone --depth 1 --branch "${PI_RUNNER_REF}" "${PI_RUNNER_REPO}" . \
+    || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_RUNNER_REF}")
+
 # ── Runtime Stage: Slim Pure-Node Single-Container Image (0 Python!) ─────────
 FROM ${NODE_BASE_IMAGE} AS runtime
 
@@ -104,15 +119,21 @@ COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/index.js /app
 COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/src /app/git-gateway/src
 COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/repos.txt /app/git-gateway/repos.txt
 
+COPY --from=pi-runner-builder --chown=node:node /src/pi-runner/package.json /app/pi-runner/package.json
+COPY --from=pi-runner-builder --chown=node:node /src/pi-runner/index.js /app/pi-runner/index.js
+COPY --from=pi-runner-builder --chown=node:node /src/pi-runner/src /app/pi-runner/src
+
 # Reverse proxy, process supervisor, defaults, backup, and entrypoint
 COPY config/nginx.conf /etc/nginx/nginx.conf
 COPY config/repos.txt /app/defaults/repos.txt
+COPY elyfn-functions /app/defaults/elyfn-functions
 COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY scripts/launcher.js /usr/local/bin/launcher.js
 COPY scripts/backup.sh /usr/local/bin/backup.sh
+COPY scripts/seed-elyfn-defaults.sh /usr/local/bin/seed-elyfn-defaults.sh
 
-RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/launcher.js /usr/local/bin/backup.sh \
-    && mkdir -p /data/atlas /data/elyfn /data/git-gateway/content /home/node/.config/gh \
+RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/launcher.js /usr/local/bin/backup.sh /usr/local/bin/seed-elyfn-defaults.sh \
+    && mkdir -p /data/atlas /data/elyfn /data/git-gateway/content /data/pi-runner /home/node/.config/gh \
     && chown -R node:node /app /data /home/node
 
 USER node
@@ -124,6 +145,7 @@ VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/api/health >/dev/null \
      && curl -fsS -H "Host: fn.localhost" http://127.0.0.1:8080/ >/dev/null \
-     && curl -fsS http://127.0.0.1:8080/health >/dev/null
+     && curl -fsS http://127.0.0.1:8080/health >/dev/null \
+     && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

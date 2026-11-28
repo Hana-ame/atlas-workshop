@@ -7,6 +7,7 @@ Single Docker image & container bundling all three services behind an internal N
 | [**atlas-hybrid-canvas**](https://github.com/Hana-ame/atlas-hybrid-canvas) | `/`, `/assets/*`, `/api/*`, `/ws*`, `/room/*`, `/r/*` | default host | `127.0.0.1:8787` | `/data/atlas` |
 | [**elyfn**](https://github.com/Hana-ame/elyfn) | `/catalog`, `/jobs`, `/jobs/*`, `/manage`, `/manage/*`, `PUT/GET /:folder/:file.{js,ts}`, `POST /:folder/:fn` | `fn.*` / `elyfn.*` (incl. `/`) | `127.0.0.1:3000` (or `ELYFN_UPSTREAM`) | `/data/elyfn` |
 | [**git-gateway**](https://github.com/Hana-ame/git-gateway) | `/health`, `/repos`, `/admin`, `/admin/*`, `/<owner>/<repo>`, `/<repo>/todo`, `/<repo>.git/*`, `/<repo>/patches`, `/<repo>/prs/*` | `git.*` / `git-gateway.*` (incl. `/`) | `127.0.0.1:8000` | `/data/git-gateway` |
+| [**pi-runner**](https://github.com/Hana-ame/pi-runner) | `/pi/health`, `/pi/public/:room/:nodeId/run`, `/pi/runs/:runId/stream`, `/pi/admin/*` | `pi.*` / `pi-runner.*` (incl. `/`) | `127.0.0.1:4000` (or `PI_RUNNER_UPSTREAM`) | `/data/pi-runner` |
 
 ---
 

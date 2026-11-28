@@ -79,6 +79,9 @@ fi
 
 export ELYFN_BASE_DIR="${HOST_ELYFN_BASE_DIR:-${WORKSHOP_DIR}/data/host-elyfn}"
 mkdir -p "${ELYFN_BASE_DIR}"
+if [ -x "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" ]; then
+  "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" "${WORKSHOP_DIR}/elyfn-functions" "${ELYFN_BASE_DIR}"
+fi
 
 echo "[host-elyfn] dir:       ${ELYFN_DIR}"
 echo "[host-elyfn] data:      ${ELYFN_BASE_DIR}"

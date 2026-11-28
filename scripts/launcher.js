@@ -8,6 +8,8 @@ const { spawn } = require('child_process');
 
 const disableBundledElyfn =
   process.env.DISABLE_BUNDLED_ELYFN === 'true' || process.env.DISABLE_BUNDLED_ELYFN === '1';
+const disableBundledPiRunner =
+  process.env.DISABLE_BUNDLED_PI_RUNNER === 'true' || process.env.DISABLE_BUNDLED_PI_RUNNER === '1';
 const nginxConfPath = fs.existsSync('/tmp/nginx.conf') ? '/tmp/nginx.conf' : '/etc/nginx/nginx.conf';
 
 if (disableBundledElyfn) {
@@ -39,6 +41,16 @@ const SERVICES = [
     args: ['/app/git-gateway/index.js'],
     cwd: '/app/git-gateway',
   },
+  ...(disableBundledPiRunner
+    ? []
+    : [
+        {
+          name: 'pi-runner',
+          cmd: 'node',
+          args: ['/app/pi-runner/index.js'],
+          cwd: '/app/pi-runner',
+        },
+      ]),
   {
     name: 'nginx',
     cmd: '/usr/sbin/nginx',

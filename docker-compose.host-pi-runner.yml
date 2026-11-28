@@ -1,0 +1,16 @@
+# Compose override for host-deployed `pi-runner` mode (recommended when `pi` CLI is installed on host):
+#   1. Run host `pi-runner` on the host (uses host-installed `@earendil-works/pi-coding-agent`):
+#        ./scripts/start-host-pi-runner.sh
+#   2. Start Docker without bundled `pi-runner`, proxying :8080/pi/* to host:
+#        docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml up -d
+#
+# Can be combined with `docker-compose.host-elyfn.yml`:
+#   docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml up -d
+
+services:
+  workshop:
+    environment:
+      DISABLE_BUNDLED_PI_RUNNER: "true"
+      PI_RUNNER_UPSTREAM: "${PI_RUNNER_UPSTREAM:-host.docker.internal:4000}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
