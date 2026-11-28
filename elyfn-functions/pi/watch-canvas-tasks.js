@@ -1,3 +1,20 @@
+const crypto = require('node:crypto');
+
+const fs = require('node:fs');
+const DEDUP_FILE = '/tmp/elyfn-pi-dedup.json';
+function checkAndMarkDedup(key, ttlMs = 1800_000) {
+  const now = Date.now();
+  let map = {};
+  try { map = JSON.parse(fs.readFileSync(DEDUP_FILE, 'utf8')) || {}; } catch {}
+  for (const [k, exp] of Object.entries(map)) {
+    if (!Number.isFinite(exp) || exp <= now) delete map[k];
+  }
+  if (map[key] && map[key] > now) return true; // already dispatched within TTL
+  map[key] = now + ttlMs;
+  try { fs.writeFileSync(DEDUP_FILE, JSON.stringify(map), 'utf8'); } catch {}
+  return false;
+}
+
 /**
  * @file elyfn-functions/pi/watch-canvas-tasks.js
  * @description Event-driven Canvas task-checkbox trigger (`POST /pi/watch-canvas-tasks?async=1`).
@@ -105,6 +122,12 @@ module.exports = {
 
     if (tasks.length === 0) {
       return { ok: true, room, matchedCount: 0, dispatched: false };
+    }
+
+    const taskSig = crypto.createHash('sha256').update(JSON.stringify(tasks)).digest('hex').slice(0, 16);
+    const dedupKey = `tasks:${room}:${targetNodeId}:${taskSig}`;
+    if (input.force !== true && checkAndMarkDedup(dedupKey, Number(input.dedupTtlMs) || 1800_000)) {
+      return { ok: true, room, matchedCount: tasks.length, skippedDuplicate: true, dispatched: false };
     }
 
     const promptLines = [

@@ -19,7 +19,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG ATLAS_CACHEBUST=v113
+ARG ATLAS_CACHEBUST=latest
 WORKDIR /src/atlas
 RUN git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")
@@ -46,7 +46,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG ELYFN_CACHEBUST=v2.4.1
+ARG ELYFN_CACHEBUST=latest
 WORKDIR /src/elyfn
 RUN git clone --depth 1 --branch "${ELYFN_REF}" "${ELYFN_REPO}" . \
     || (git clone "${ELYFN_REPO}" . && git checkout "${ELYFN_REF}")
@@ -63,7 +63,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG GIT_GATEWAY_CACHEBUST=v3.1.0
+ARG GIT_GATEWAY_CACHEBUST=latest
 WORKDIR /src/git-gateway
 RUN git clone --depth 1 --branch "${GIT_GATEWAY_REF}" "${GIT_GATEWAY_REPO}" . \
     || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GIT_GATEWAY_REF}")
@@ -78,7 +78,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG PI_RUNNER_CACHEBUST=v0.5.1
+ARG PI_RUNNER_CACHEBUST=latest
 WORKDIR /src/pi-runner
 RUN git clone --depth 1 --branch "${PI_RUNNER_REF}" "${PI_RUNNER_REPO}" . \
     || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_RUNNER_REF}")

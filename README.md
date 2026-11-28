@@ -174,3 +174,19 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
         ATLAS_DEFAULT_ROOM=atlas-main \
     node /app/atlas/dist-server/mcp-server.mjs
   ```
+
+
+## 4. `pi-runner`（宿主机 Pi Coding Agent 桥接 + 单会话控制台 + Monaco 编辑器）
+
+* **路由入口**（经由 `:8080` 零前缀透传，同时支持虚拟主机 `Host: pi.*` / `pi-runner.*` / `editor.*`）：
+  * `GET /pi/health`：健康检查与宿主机 `pi` CLI 安装状态探测。
+  * `GET /pi/ui/:room/:nodeId`（别名 `/pi/session/:room/:nodeId`）：单会话独立 Harness HTML 控制台。
+  * `GET /pi/editor/:room/:nodeId`：独立代码编辑器与 Diff 站点（L1 一键唤起本机/SSH VS Code + L2 真 Monaco Editor & DiffEditor，支持 `?file=` 与 `?tab=diff`）。
+  * `POST /pi/public/:room/:nodeId/run`：访客受限模式（校验 Atlas 权威底座白名单，工具集锁死只读）。
+  * `/pi/admin/:room/:nodeId/*`：管理员高权限模式（`PI_ADMIN_KEY` 与 `AGENT_API_KEY` 严格分离，内置验证码式渐进 IP 防爆破锁定）。
+* **推荐混合启动方式**（Docker 跑 `canvas + git-gateway + nginx`，宿主机跑 `host-elyfn + host-pi-runner + pi`）：
+  ```bash
+  ./scripts/start-host-elyfn.sh &
+  ./scripts/start-host-pi-runner.sh &
+  docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml up -d
+  ```

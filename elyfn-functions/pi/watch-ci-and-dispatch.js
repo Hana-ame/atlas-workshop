@@ -1,3 +1,19 @@
+
+const fs = require('node:fs');
+const DEDUP_FILE = '/tmp/elyfn-pi-dedup.json';
+function checkAndMarkDedup(key, ttlMs = 1800_000) {
+  const now = Date.now();
+  let map = {};
+  try { map = JSON.parse(fs.readFileSync(DEDUP_FILE, 'utf8')) || {}; } catch {}
+  for (const [k, exp] of Object.entries(map)) {
+    if (!Number.isFinite(exp) || exp <= now) delete map[k];
+  }
+  if (map[key] && map[key] > now) return true; // already dispatched within TTL
+  map[key] = now + ttlMs;
+  try { fs.writeFileSync(DEDUP_FILE, JSON.stringify(map), 'utf8'); } catch {}
+  return false;
+}
+
 /**
  * @file elyfn-functions/pi/watch-ci-and-dispatch.js
  * @description Event-driven unattended CI loop (`POST /pi/watch-ci-and-dispatch?async=1`).
@@ -117,6 +133,8 @@ module.exports = {
           ci.checks.some((c) => String(c.conclusion || c.state || '').toLowerCase().includes('fail')));
 
       if (!hasFailure) continue;
+      const dedupKey = `ci:${repo}#${pr.number}#${pr.headRefOid || pr.headSha || pr.updatedAt || 'latest'}`;
+      if (input.force !== true && checkAndMarkDedup(dedupKey, Number(input.dedupTtlMs) || 1800_000)) continue;
 
       let logTail = '';
       try {
