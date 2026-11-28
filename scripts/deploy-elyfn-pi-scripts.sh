@@ -35,6 +35,8 @@ upload_fn() {
 upload_fn "setup" "install-pi.js"
 upload_fn "setup" "check-pi-env.js"
 upload_fn "pi" "trigger-session.js"
+upload_fn "pi" "watch-ci-and-dispatch.js"
+upload_fn "pi" "watch-canvas-tasks.js"
 
 echo "[deploy-elyfn] Verifying /catalog:"
 curl -fsS "${BASE_URL}/catalog"

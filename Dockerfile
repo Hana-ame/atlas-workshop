@@ -19,7 +19,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG ATLAS_CACHEBUST=v112
+ARG ATLAS_CACHEBUST=v113
 WORKDIR /src/atlas
 RUN git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")
@@ -78,7 +78,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-ARG PI_RUNNER_CACHEBUST=v0.5.0
+ARG PI_RUNNER_CACHEBUST=v0.5.1
 WORKDIR /src/pi-runner
 RUN git clone --depth 1 --branch "${PI_RUNNER_REF}" "${PI_RUNNER_REPO}" . \
     || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_RUNNER_REF}")
