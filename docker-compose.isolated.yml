@@ -32,8 +32,10 @@ services:
       PORT: "${ATLAS_PORT:-8787}"
       ATLAS_DATA_DIR: /data/atlas
       TRUST_PROXY: "${TRUST_PROXY:-true}"
-      BLUEPRINT_SAVE_KEY: "${BLUEPRINT_SAVE_KEY:-change-me-save-key}"
-      AGENT_API_KEY: "${AGENT_API_KEY:-change-me-agent-key}"
+      # SECURITY: no default fallback. If .env is missing these, the container
+      # refuses to start instead of booting with publicly-known credentials.
+      BLUEPRINT_SAVE_KEY: "${BLUEPRINT_SAVE_KEY:?BLUEPRINT_SAVE_KEY must be set (no default allowed in isolated mode)}"
+      AGENT_API_KEY: "${AGENT_API_KEY:?AGENT_API_KEY must be set (no default allowed in isolated mode)}"
       AUTH_SESSION_SECRET: "${AUTH_SESSION_SECRET:-}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
       PROXY_UPSTREAM_BASE_URL: "${PROXY_UPSTREAM_BASE_URL:-}"
@@ -59,7 +61,7 @@ services:
       ELYFN_HOST: "${ELYFN_HOST:-0.0.0.0}"
       ELYFN_PORT: "${ELYFN_PORT:-3000}"
       ELYFN_BASE_DIR: /data/elyfn
-      ELYFN_ADMIN_KEY: "${ELYFN_ADMIN_KEY:-change-me-elyfn-admin-key}"
+      ELYFN_ADMIN_KEY: "${ELYFN_ADMIN_KEY:?ELYFN_ADMIN_KEY must be set (no default allowed in isolated mode)}"
       ELYFN_EXEC_KEY: "${ELYFN_EXEC_KEY:-}"
       ELYFN_CORS_ORIGIN: "${ELYFN_CORS_ORIGIN:-*}"
       ELYFN_WORKER_ENV_ALLOW: "${ELYFN_WORKER_ENV_ALLOW:-}"
@@ -101,7 +103,7 @@ services:
       TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
       GH_CONFIG_DIR: /home/node/.config/gh
       PUBLIC_BASE_URL: "${GIT_GATEWAY_PUBLIC_URL:-}"
-      ADMIN_TOKEN: "${GIT_GATEWAY_ADMIN_TOKEN:-change-me-git-admin-token}"
+      ADMIN_TOKEN: "${GIT_GATEWAY_ADMIN_TOKEN:?GIT_GATEWAY_ADMIN_TOKEN must be set (no default allowed in isolated mode)}"
       GH_TOKEN: "${GH_TOKEN:-}"
       GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
       USE_GH_CLI: "${USE_GH_CLI:-true}"
@@ -126,8 +128,8 @@ services:
       PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
       PI_RUNNER_DATA_DIR: /data/pi-runner
       ATLAS_BASE_URL: "http://atlas:${ATLAS_PORT:-8787}"
-      ATLAS_AGENT_API_KEY: "${AGENT_API_KEY:-change-me-agent-key}"
-      PI_ADMIN_KEY: "${PI_ADMIN_KEY:-change-me-pi-admin-key}"
+      ATLAS_AGENT_API_KEY: "${AGENT_API_KEY:?AGENT_API_KEY must be set (no default allowed in isolated mode)}"
+      PI_ADMIN_KEY: "${PI_ADMIN_KEY:?PI_ADMIN_KEY must be set (no default allowed in isolated mode)}"
       PI_PATH: "${PI_PATH:-pi}"
       PI_SANDBOX_MODE: "${PI_SANDBOX_MODE:-direct}"
       DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
@@ -176,7 +178,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS -H 'Host: fn.localhost' http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null",
+          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS -H 'Host: fn.localhost' http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null",
         ]
       interval: 30s
       timeout: 5s
