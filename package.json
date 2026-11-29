@@ -1,5 +1,6 @@
 {
   "name": "atlas-workshop",
+  "engines": { "node": ">=18.17.0" },
   "private": true,
   "version": "1.5.8",
   "type": "commonjs",
