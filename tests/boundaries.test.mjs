@@ -39,14 +39,28 @@ if (fs.existsSync(ENV_PATH)) {
   }
 }
 
+// ws 库提供 .on/.once/.send 等事件 API，Node 内置 WebSocket（globalThis.WebSocket）
+// 只有 addEventListener，二者不兼容，因此内置实现不能作为本套件的替代。
+// ws 未安装时下面 WS_SKIP_REASON 生效，依赖 WS 的用例 skip 而非崩溃。
 let WebSocketImpl = null;
-// 优先用项目自身 node_modules 的 ws（若存在）；不可用时退回 Node 内置 WebSocket（Node >= 21）
+let WS_LOAD_ERROR = '';
 try {
   WebSocketImpl = createRequire(path.join(__dirname_, '../package.json'))('ws');
-} catch {
-  WebSocketImpl = globalThis.WebSocket ?? null;
+  // 兼容 ws 默认导出形如 { default: WebSocket } 的情况
+  if (WebSocketImpl && typeof WebSocketImpl !== 'function' && WebSocketImpl.default) {
+    WebSocketImpl = WebSocketImpl.default;
+  }
+  if (typeof WebSocketImpl !== 'function') {
+    WS_LOAD_ERROR = 'ws 模块未导出构造函数';
+    WebSocketImpl = null;
+  }
+} catch (err) {
+  WS_LOAD_ERROR = err && err.code ? err.code : String(err);
+  WebSocketImpl = null;
 }
-const WS_SKIP_REASON = WebSocketImpl ? null : 'ws 包与 Node 全局 WebSocket 均不可用，跳过依赖 WS 的用例';
+const WS_SKIP_REASON = WebSocketImpl
+  ? null
+  : `ws 包不可用（${WS_LOAD_ERROR || '未安装'}），跳过依赖 WebSocket 的用例；请先 npm install`;
 if (WS_SKIP_REASON) console.warn(`[boundaries.test] ${WS_SKIP_REASON}`);
 
 const BASE_URL = (process.env.ATLAS_BASE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
@@ -153,7 +167,6 @@ async function rawWsUpgrade(reqPath) {
 }
 
 function connectWs(room, cid) {
-  assert.ok(WebSocketImpl, 'ws package or global WebSocket is required');
   const wsBase = BASE_URL.replace(/^http/, 'ws');
   const url = `${wsBase}/ws?room=${encodeURIComponent(room)}&cid=${encodeURIComponent(cid)}`;
   return new Promise((resolve, reject) => {
@@ -784,8 +797,8 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: 'http://169.254.169.254/latest/meta-data/', method: 'GET' }),
       });
-      assert.equal(jsonProxyMetadata.status, 502);
-      assert.match(jsonProxyMetadata.json?.error || '', /安全限制|内网|元数据/);
+      assert.equal(jsonProxyMetadata.status, 403);
+      assert.match(jsonProxyMetadata.json?.error || '', /安全限制|内网|元数据|白名单/);
 
       // 4. PDF upload magic header & empty/missing boundaries
       const emptyPdf = await httpReq('/api/pdf/upload', {

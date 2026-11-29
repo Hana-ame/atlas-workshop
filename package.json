@@ -9,5 +9,8 @@
     "host-pi-runner": "node scripts/start-host-pi-runner.mjs",
     "test:unit": "node --test tests/hostLauncher.test.mjs",
     "test:boundaries": "node --test tests/boundaries.test.mjs"
+  },
+  "devDependencies": {
+    "ws": "^8.18.0"
   }
 }
