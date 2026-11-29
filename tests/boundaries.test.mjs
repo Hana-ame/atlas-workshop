@@ -304,6 +304,27 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(assetRes.headers['x-frame-options'], 'SAMEORIGIN');
       assert.equal(assetRes.headers['referrer-policy'], 'strict-origin-when-cross-origin');
 
+      // 1b. /pi/ 必须**不**带 X-Frame-Options —— 该路径的 frame 策略由
+      //     pi-runner 自己的 CSP `frame-ancestors`（PI_FRAME_ANCESTORS）决定。
+      //     nginx 的 add_header 只在 location 未声明任何 add_header 时才继承
+      //     http 级配置，所以 /pi/ 块内显式声明了 nosniff + Referrer-Policy
+      //     来切断继承。若有人把 /pi/ 块的 add_header 删掉，全局
+      //     `X-Frame-Options: SAMEORIGIN` 会重新接管并静默覆盖 pi-runner 的
+      //     可配置策略 —— 这条断言就是防那个回归的。
+      //
+      //     注意：这条只验证「nginx 没有硬塞 X-Frame-Options」，
+      //     不验证 pi-runner 的 CSP 内容（那由 pi-runner 自己的测试覆盖）。
+      const piHealth = await httpReq('/pi/health');
+      assert.equal(piHealth.status, 200, '/pi/health must be reachable');
+      assert.equal(
+        piHealth.headers['x-frame-options'],
+        undefined,
+        '/pi/ must NOT carry X-Frame-Options; nginx must let pi-runner own its frame policy via CSP frame-ancestors'
+      );
+      // 但仍应保留其他安全头（证明我们没有粗暴地把整个 location 的头都去掉）
+      assert.equal(piHealth.headers['x-content-type-options'], 'nosniff');
+      assert.equal(piHealth.headers['referrer-policy'], 'strict-origin-when-cross-origin');
+
       // 2. X-Forwarded-Proto: https + outer Host passthrough -> git-gateway generates https:// links
       const proxiedRepos = await httpReq('/repos', {
         hostHeader: 'preview.example.com',

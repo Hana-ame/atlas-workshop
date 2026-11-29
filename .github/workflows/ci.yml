@@ -48,3 +48,23 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Boundaries (needs full stack)
         run: npm run test:boundaries
+
+  # 安全变异校验：nginx 头策略与隔离模板的弱密钥校验。
+  # 本轮撞到的活例子：nginx 的 /pi/ 头修复代码写对了、也提交了，但镜像
+  # 没重建，运行中的 nginx 仍是旧配置 —— 「已修」这个结论当时是假的。
+  # 这里的 static 变异体不需要容器，纯配置不变量检查。
+  mutation:
+    name: Mutation / config invariants
+    runs-on: ubuntu-latest
+    needs: [test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Show mutants
+        run: node scripts/security-mutations.mjs --list
+      - name: Every config invariant must be killed by a check
+        run: node scripts/security-mutations.mjs
