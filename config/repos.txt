@@ -3,3 +3,4 @@
 Hana-ame/atlas-hybrid-canvas
 Hana-ame/elyfn
 Hana-ame/git-gateway
+Hana-ame/snake-3d-frenzy
