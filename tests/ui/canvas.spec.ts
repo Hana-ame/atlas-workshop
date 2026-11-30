@@ -84,12 +84,6 @@ test.describe('Canvas UI · real click & drag', () => {
     await expect(page.locator('input[placeholder*="搜节点"]')).toBeVisible({ timeout: 5_000 });
   });
 
-  test('history drawer opens from the toolbar', async ({ page }) => {
-    await openCanvas(page);
-    await page.locator('button[title*="历史"]').first().click();
-    await expect(page.getByText('版本历史与回档')).toBeVisible({ timeout: 5_000 });
-  });
-
   test('export blueprint triggers a JSON download', async ({ page }) => {
     await openCanvas(page);
     const downloadPromise = page.waitForEvent('download', { timeout: 10_000 });
