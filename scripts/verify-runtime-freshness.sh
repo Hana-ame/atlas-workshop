@@ -97,17 +97,25 @@ echo
 echo "[2b] 持久化管理"
 # 服务若是手工 nohup/setsid 起的，机器重启就没了 —— 比「跑旧代码」更严重：
 # 直接变成服务不存在，整个栈 degraded 且没人知道为什么。
-for unit in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose; do
+for unit in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose atlas-stack-health.timer; do
   # 用 `systemctl cat` 判断单元是否存在：它不受管道/pipefail 影响，
   # 且对 mask 的单元也返回非 0，语义更准确。
-  if systemctl cat "${unit}.service" >/dev/null 2>&1; then
-    act=$(systemctl is-active "$unit" 2>/dev/null)
-    en=$(systemctl is-enabled "$unit" 2>/dev/null)
+  # 注意：列表里的项可能自带后缀（如 xxx.timer），不能无条件拼 .service。
+  case "$unit" in
+    *.*) unit_name="$unit" ;;
+    *)   unit_name="${unit}.service" ;;
+  esac
+  if systemctl cat "$unit_name" >/dev/null 2>&1; then
+    act=$(systemctl is-active "$unit_name" 2>/dev/null)
+    en=$(systemctl is-enabled "$unit_name" 2>/dev/null)
     if [ "$act" = "active" ] && [ "$en" = "enabled" ]; then
-      echo "    ✓ $unit: active + enabled（开机自启，崩溃自动重启）"
+      case "$unit_name" in
+        *.timer) echo "    ✓ $unit_name: active + enabled（周期触发）" ;;
+        *)       echo "    ✓ $unit_name: active + enabled（开机自启，崩溃自动重启）" ;;
+      esac
     else
-      echo "    ✗ $unit: active=$act enabled=$en"
-      echo "      修复: sudo systemctl enable --now $unit"
+      echo "    ✗ $unit_name: active=$act enabled=$en"
+      echo "      修复: sudo systemctl enable --now $unit_name"
       fail=1
     fi
   else
@@ -118,6 +126,25 @@ for unit in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose; do
     fail=1
   fi
 done
+
+# timer 必须 enabled：它是容器意外消失后的唯一兜底。
+# compose 单元是 oneshot + RemainAfterExit=yes，执行完保持 active，
+# 对 active 的 unit 执行 systemctl start 是 no-op —— 容器被删后
+# "start atlas-stack.target" 不会重建它（实测确认）。
+if systemctl cat atlas-stack-health.timer >/dev/null 2>&1; then
+  ten=$(systemctl is-enabled atlas-stack-health.timer 2>/dev/null)
+  tack=$(systemctl is-active atlas-stack-health.timer 2>/dev/null)
+  if [ "$ten" = "enabled" ] && [ "$tack" = "active" ]; then
+    echo "    ✓ atlas-stack-health.timer: active + enabled（容器意外消失后 2 分钟内自愈）"
+  else
+    echo "    ✗ atlas-stack-health.timer: active=$tack enabled=$ten"
+    echo "      修复: sudo systemctl enable --now atlas-stack-health.timer"
+    fail=1
+  fi
+else
+  echo "    ✗ atlas-stack-health.timer 未安装（容器消失后无人恢复）"
+  fail=1
+fi
 
 # atlas-stack.target 的 Wants 必须包含容器单元。
 # 曾经的 bug：target 只 Wants 两个宿主服务，且注释里写着「容器不纳入本 target」，

@@ -1,0 +1,37 @@
+# atlas-stack-health.timer — 定期确保容器健康（自愈兜底）
+#
+# 为什么需要：
+#   atlas-stack-compose.service 是 `Type=oneshot` + `RemainAfterExit=yes`，
+#   所以它执行完会保持 active。而 systemd 对已经 active 的 unit 执行
+#   `systemctl start` 是 **no-op** —— 不会重跑 ExecStart。
+#
+#   实测缺陷：容器被 `docker rm -f` 删除后，执行
+#   `systemctl start atlas-stack.target` **不会**重建容器，
+#   因为 compose 单元仍是 active，systemd 认为"已经启动过了"。
+#
+#   这是 oneshot + RemainAfterExit 的经典陷阱：它保证了「开机执行一次」，
+#   但失去了「出问题时能再执行」的能力。
+#
+# 本 timer 补上周期性兜底：每隔 2 分钟跑一次 ensure 脚本。
+#   · 容器正常 → 脚本 0.08s 幂等返回，开销可忽略
+#   · 容器缺失/退出/不健康 → 脚本自动修复
+#
+# 注意：这不是替代 atlas-stack-compose.service，而是补充 ——
+#   开机时由 compose 单元按正确顺序拉起；之后由本 timer 持续看护。
+
+[Unit]
+Description=Atlas workshop container health watchdog
+Documentation=file:///mnt/e/atlas-workshop/docs/deployment-baseline.md
+After=atlas-stack-compose.service
+
+[Timer]
+# 开机后 3 分钟开始（给 compose 单元留足时间）
+OnBootSec=3min
+# 之后每 2 分钟检查一次
+OnUnitActiveSec=2min
+# 补齐错过的触发（机器休眠唤醒后）
+Persistent=true
+Unit=atlas-stack-health.service
+
+[Install]
+WantedBy=timers.target

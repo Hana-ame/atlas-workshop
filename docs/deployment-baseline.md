@@ -280,3 +280,73 @@ exit 1
 `scripts/verify-runtime-freshness.sh` 新增 `[2b] 持久化管理` 检查：
 单元是否安装、是否 active+enabled。若服务是手工启动的会明确报错并给出
 修复命令——因为那种状态下机器一重启就全没了。
+
+## 冷启动验证与容器自愈兜底
+
+### 为什么要专门验证冷启动
+
+「开机自启」是个容易声称但很难验证的承诺。本项目前几轮已经把部署层的坑踩了
+一遍（代码改了没部署、配置没写下来、target 不含容器），但从来没真正验证过
+「全停之后能不能一键恢复」。
+
+`scripts/test-cold-start.sh` 把冷启动拆成 4 个递进场景：
+
+| 场景 | 内容 | 期望 |
+|---|---|---|
+| A | 普通全停 → `start atlas-stack.target` | 宿主 + 容器全回来 |
+| B | `docker rm -f` 删容器 → start | compose 重建 + healthy |
+| C | 容器重建后查画布数据 | 节点数不变（命名卷生效） |
+| D | 手动 `docker stop` 过 → start | ensure 脚本把容器拉起来 |
+
+实测全部通过（A 20s、B 10s）。
+
+### 场景 D 看着多余，其实最关键
+
+`restart: unless-stopped` 的语义陷阱：**用户手动 stop 过的容器，Docker 在
+daemon 重启后不会自动启动它**。这是 by design —— 但意味着「开机自启」对
+手动停过的容器失效。
+
+`ensure-container-healthy.sh` 第 2 步（「停止则 `docker start`」）就是兜这个。
+
+### 发现的真缺陷：oneshot + RemainAfterExit 的陷阱
+
+`atlas-stack-compose.service` 是 `Type=oneshot` + `RemainAfterExit=yes`，
+执行完保持 active。而 systemd 对**已 active** 的 unit 执行 `systemctl start`
+是 **no-op** —— 不会重跑 `ExecStart`。
+
+实测：容器被 `docker rm -f` 删除后
+
+```bash
+systemctl start atlas-stack.target   # ✗ 容器仍不存在
+```
+
+因为 compose 单元仍是 active，systemd 认为"已经启动过了"。
+
+**RemainAfterExit 保证了「开机执行一次」，同时失去了「出问题能再执行」的能力。**
+
+### 修复：加看护 timer
+
+| 单元 | 类型 | 作用 |
+|---|---|---|
+| `atlas-stack-compose.service` | oneshot + RemainAfterExit | 开机时按依赖顺序拉起容器 |
+| `atlas-stack-health.service` | oneshot（无 RemainAfterExit） | 每次触发都真正执行 |
+| `atlas-stack-health.timer` | timer | 每 2 分钟触发一次 |
+
+两个 service 语义不同不能合并：compose 单元需要 RemainAfterExit 让 target 的
+Wants 表示「整套已就绪」；health 单元需要**不** RemainAfterExit 才能被重复执行。
+
+实测自愈：删除容器后**不手动干预**，98 秒后自动恢复 running/healthy。
+容器正常时脚本 0.08s 幂等返回，开销可忽略。
+
+### 两个自己的检测 bug（都是「看起来对但判错了」）
+
+**bug 1：用「容器是否存在」判断删除成功。**
+`docker rm -f` 后 `restart: unless-stopped` 会让 daemon 立刻重建，
+`docker inspect` 查到的是**新容器**，于是报「删除失败」。正确做法是比对容器 ID。
+
+**bug 2：循环里无条件给单元名拼 `.service`。**
+`atlas-stack-health.timer` 被拼成 `atlas-stack-health.timer.service`，
+`systemctl cat` 查不到 → 报「未安装」。改为按是否已带后缀判断。
+
+两个 bug 都不是逻辑错误，是**假设错误**（假设"查不到即不存在"、
+假设"所有单元都是 .service"）。

@@ -25,7 +25,7 @@ DRY=0
 
 REPO=$(pwd)
 NODE_BIN=$(command -v node)
-UNITS=(atlas-host-elyfn.service atlas-host-pi-runner.service atlas-stack-compose.service atlas-stack.target)
+UNITS=(atlas-host-elyfn.service atlas-host-pi-runner.service atlas-stack-compose.service atlas-stack-health.service atlas-stack-health.timer atlas-stack.target)
 
 echo "=== 安装 systemd 单元 ==="
 echo "  仓库: $REPO"
@@ -146,6 +146,12 @@ sudo systemctl enable --now atlas-stack-compose.service || {
   exit 1
 }
 echo "  ✓ atlas-stack-compose（等宿主服务就绪后把容器拉齐到 healthy）"
+sudo systemctl enable --now atlas-stack-health.timer || {
+  echo "  ✗ atlas-stack-health.timer 启动失败"
+  sudo journalctl -u atlas-stack-health.timer -n 15 --no-pager
+  exit 1
+}
+echo "  ✓ atlas-stack-health.timer（每 2 分钟看护容器，意外消失后自动恢复）"
 sudo systemctl enable atlas-stack.target >/dev/null 2>&1
 echo "  ✓ atlas-stack.target（起整套 = 宿主服务 + 容器）"
 echo
@@ -154,7 +160,7 @@ echo
 echo "[验收]"
 sleep 12
 ok=1
-for u in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose; do
+for u in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose atlas-stack-health.timer; do
   act=$(systemctl is-active "$u" 2>/dev/null)
   en=$(systemctl is-enabled "$u" 2>/dev/null)
   if [ "$act" = "active" ] && [ "$en" = "enabled" ]; then
