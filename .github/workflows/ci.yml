@@ -98,12 +98,31 @@ jobs:
       - name: Prepare .env
         run: |
           cp .env.example .env
+          # Fail-closed secrets: replace every change-me-* placeholder in place.
+          # ci-host-stack.sh honours the FIRST definition of a key, so editing in
+          # place is required; appending a later override would be ignored there.
+          sed -i \
+            -e 's|^BLUEPRINT_SAVE_KEY=.*|BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30|' \
+            -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
+            -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
+            -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
+            -e 's|^ELYFN_ADMIN_KEY=.*|ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30|' \
+            -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^ELYFN_FN_PI_ADMIN_KEY=.*|ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            .env
           mkdir -p "${HOME}/.config/gh"
           cat >> .env <<EOF
           DISABLE_BUNDLED_ELYFN=false
           DISABLE_BUNDLED_PI_RUNNER=false
           ENABLE_S3_STORAGE=true
           ATLAS_DISABLE_RATE_LIMIT=1
+          BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
+          AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
+          GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
+          S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
+          ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30
+          PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
 
@@ -198,6 +217,15 @@ jobs:
       - name: Prepare .env (all services bundled in container)
         run: |
           cp .env.example .env
+          sed -i \
+            -e 's|^BLUEPRINT_SAVE_KEY=.*|BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30|' \
+            -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
+            -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
+            -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
+            -e 's|^ELYFN_ADMIN_KEY=.*|ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30|' \
+            -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^ELYFN_FN_PI_ADMIN_KEY=.*|ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            .env
           mkdir -p "${HOME}/.config/gh"
           cat >> .env <<EOF
           DISABLE_BUNDLED_ELYFN=false
@@ -205,6 +233,13 @@ jobs:
           ENABLE_S3_STORAGE=true
           PROXY_RATE_LIMIT_PER_MIN=100000
           ATLAS_DISABLE_RATE_LIMIT=1
+          BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
+          AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
+          GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
+          S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
+          ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30
+          PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
 
@@ -339,6 +374,15 @@ jobs:
       - name: Prepare .env (external host elyfn + pi-runner)
         run: |
           cp .env.example .env
+          sed -i \
+            -e 's|^BLUEPRINT_SAVE_KEY=.*|BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30|' \
+            -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
+            -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
+            -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
+            -e 's|^ELYFN_ADMIN_KEY=.*|ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30|' \
+            -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^ELYFN_FN_PI_ADMIN_KEY=.*|ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            .env
           mkdir -p "${HOME}/.config/gh"
           cat >> .env <<EOF
           DISABLE_BUNDLED_ELYFN=true
@@ -356,7 +400,14 @@ jobs:
           PI_RUNNER_PORT=4000
           ELYFN_DIR=/tmp/host-services/elyfn
           PI_RUNNER_DIR=/tmp/host-services/pi-runner
-          ATLAS_AGENT_API_KEY=change-me-agent-key
+          BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
+          AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
+          ATLAS_AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
+          GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
+          S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
+          ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30
+          PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
 
@@ -484,8 +535,26 @@ jobs:
       - name: Prepare .env (native host mode)
         run: |
           cp .env.example .env
+          sed -i \
+            -e 's|^BLUEPRINT_SAVE_KEY=.*|BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30|' \
+            -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
+            -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
+            -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
+            -e 's|^ELYFN_ADMIN_KEY=.*|ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30|' \
+            -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^ELYFN_FN_PI_ADMIN_KEY=.*|ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            .env
           mkdir -p "${HOME}/.config/gh"
-          echo "GH_TOKEN=${{ github.token }}" >> .env
+          cat >> .env <<EOF
+          BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
+          AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
+          GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
+          S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
+          ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30
+          PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          GH_TOKEN=${{ github.token }}
+          EOF
 
       - name: Build and start full stack natively on host
         run: |
