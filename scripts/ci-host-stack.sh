@@ -167,8 +167,8 @@ seed_runtime() {
     -e "s|__GIT_GATEWAY_UPSTREAM__|${GATEWAY_HOST}:${GATEWAY_PORT}|g" \
     -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_HOST}:${PI_RUNNER_PORT}|g" \
     "${WORKSHOP_DIR}/config/nginx.conf" > "${NGINX_CONF}"
-  if [ "0" = "1" ]; then
-    sed -i '/limit_req /d' ""
+  if [ "${ATLAS_DISABLE_RATE_LIMIT:-0}" = "1" ]; then
+    sed -i '/limit_req /d' "${NGINX_CONF}"
   fi
 }
 
