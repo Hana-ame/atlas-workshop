@@ -97,7 +97,7 @@ echo
 echo "[2b] 持久化管理"
 # 服务若是手工 nohup/setsid 起的，机器重启就没了 —— 比「跑旧代码」更严重：
 # 直接变成服务不存在，整个栈 degraded 且没人知道为什么。
-for unit in atlas-host-elyfn atlas-host-pi-runner; do
+for unit in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose; do
   # 用 `systemctl cat` 判断单元是否存在：它不受管道/pipefail 影响，
   # 且对 mask 的单元也返回非 0，语义更准确。
   if systemctl cat "${unit}.service" >/dev/null 2>&1; then
@@ -118,6 +118,22 @@ for unit in atlas-host-elyfn atlas-host-pi-runner; do
     fail=1
   fi
 done
+
+# atlas-stack.target 的 Wants 必须包含容器单元。
+# 曾经的 bug：target 只 Wants 两个宿主服务，且注释里写着「容器不纳入本 target」，
+# 结果 `systemctl start atlas-stack.target` 只起了宿主服务，容器仍是 exited ——
+# 「启动整套」并没有真的起整套。
+if systemctl cat atlas-stack.target >/dev/null 2>&1; then
+  wants=$(systemctl show atlas-stack.target -p Wants --value 2>/dev/null)
+  case "$wants" in
+    *atlas-stack-compose.service*)
+      echo "    ✓ atlas-stack.target 包含容器单元（起整套 = 宿主服务 + 容器）" ;;
+    *)
+      echo "    ✗ atlas-stack.target 未包含 atlas-stack-compose.service"
+      echo "      \"systemctl start atlas-stack.target\" 不会启动容器"
+      fail=1 ;;
+  esac
+fi
 echo
 
 # ---------- 2c. healthcheck 覆盖度 ----------

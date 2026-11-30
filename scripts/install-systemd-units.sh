@@ -25,7 +25,7 @@ DRY=0
 
 REPO=$(pwd)
 NODE_BIN=$(command -v node)
-UNITS=(atlas-host-elyfn.service atlas-host-pi-runner.service atlas-stack.target)
+UNITS=(atlas-host-elyfn.service atlas-host-pi-runner.service atlas-stack-compose.service atlas-stack.target)
 
 echo "=== 安装 systemd 单元 ==="
 echo "  仓库: $REPO"
@@ -60,7 +60,7 @@ else
 fi
 
 # 启动脚本必须存在
-for s in scripts/start-host-elyfn.mjs scripts/start-host-pi-runner.mjs; do
+for s in scripts/start-host-elyfn.mjs scripts/start-host-pi-runner.mjs scripts/ensure-container-healthy.sh; do
   if [ -f "$s" ]; then
     echo "  ✓ $s"
   else
@@ -140,15 +140,21 @@ sudo systemctl enable --now atlas-host-elyfn.service || { echo "  ✗ elyfn 启�
 echo "  ✓ atlas-host-elyfn"
 sudo systemctl enable --now atlas-host-pi-runner.service || { echo "  ✗ pi-runner 启动失败"; sudo journalctl -u atlas-host-pi-runner -n 15 --no-pager; exit 1; }
 echo "  ✓ atlas-host-pi-runner"
+sudo systemctl enable --now atlas-stack-compose.service || {
+  echo "  ✗ atlas-stack-compose 启动失败"
+  sudo journalctl -u atlas-stack-compose -n 15 --no-pager
+  exit 1
+}
+echo "  ✓ atlas-stack-compose（等宿主服务就绪后把容器拉齐到 healthy）"
 sudo systemctl enable atlas-stack.target >/dev/null 2>&1
-echo "  ✓ atlas-stack.target（便于整套管理）"
+echo "  ✓ atlas-stack.target（起整套 = 宿主服务 + 容器）"
 echo
 
 # ---------- 验收 ----------
 echo "[验收]"
 sleep 12
 ok=1
-for u in atlas-host-elyfn atlas-host-pi-runner; do
+for u in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose; do
   act=$(systemctl is-active "$u" 2>/dev/null)
   en=$(systemctl is-enabled "$u" 2>/dev/null)
   if [ "$act" = "active" ] && [ "$en" = "enabled" ]; then
@@ -158,6 +164,15 @@ for u in atlas-host-elyfn atlas-host-pi-runner; do
     ok=0
   fi
 done
+
+# 容器必须 healthy —— 否则「安装成功」是假的
+ch=$(docker inspect atlas-workshop --format '{{.State.Health.Status}}' 2>/dev/null || echo "missing")
+if [ "$ch" = "healthy" ]; then
+  echo "  ✓ 容器 healthy"
+else
+  echo "  ✗ 容器状态: $ch"
+  ok=0
+fi
 
 for p in /catalog /pi/health; do
   base=http://127.0.0.1:8099
