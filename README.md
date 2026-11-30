@@ -222,3 +222,29 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 
   docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml up -d
   ```
+
+
+---
+
+## CI 自动化测试与镜像构建说明
+
+### 并行端到端测试矩阵（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）
+
+每次向 `main` 推送代码、提交 PR 或手动触发 `workflow_dispatch` 时，在基础单元测试与语法检查通过后，CI 会**并行**验证以下三种部署形态（均执行 `scripts/smoke-test.sh` 与 20 项 `scripts/run-boundaries.sh`）：
+
+| Job | 部署形态 | 说明 |
+| --- | --- | --- |
+| `e2e-all-in-one` | **全在一个容器** | `atlas`、`git-gateway`、`s3proxy`、`elyfn`、`pi-runner`、`nginx` 全部内置于单容器 |
+| `e2e-hybrid` | **容器 + 宿主机混合** | 容器内置 `atlas`、`git-gateway`、`s3proxy`、`nginx`，宿主机外置 `elyfn`（`:3000`）与 `pi-runner`（`:4000`） |
+| `e2e-native` | **不在容器（纯宿主机原生）** | 通过 [`scripts/ci-host-stack.sh`](scripts/ci-host-stack.sh) 在宿主机原生构建并启动全部 5 服务 + `nginx`（含 stdio MCP 闭环） |
+
+### 注意事项与边界
+
+1. **上游仓库实时拉取策略**：两个 Docker job 在构建前会自动执行 `git ls-remote` 获取 5 个上游仓库的最新 commit SHA 并注入 `*_CACHEBUST`——上游有新提交时实时失效重拉对应阶段，无变动时直接命中 Buildx GHA 缓存。如需绕过缓存强制全量重编，可在 Actions 页面手动触发时勾选 `cachebust`。
+2. **`Dockerfile` 极简层数与 BuildKit 要求**：`Dockerfile` 通过 `rootfs` 聚合阶段（`RUN --mount=type=bind,from=...`）一次性完成文件拷贝、`chmod` 与 `chown -R node:node`，将 `runtime` 新增层数压缩至 **2 层**（1 层系统包 + 1 层 `COPY --from=rootfs /rootfs/ /`），避免了末尾 `chown -R /app` 的写时复制体积膨胀。
+   * **前置条件**：需要启用 BuildKit（Docker 23+ 与 GitHub Actions 默认开启；老版本 Docker 手动构建请加 `DOCKER_BUILDKIT=1`）。
+   * **缓存粒度权衡**：前 5 个上游构建阶段依然各自独立缓存，但任意一个上游有更新都会触发最后 1 层 `rootfs` 重新打包（仅多耗时几秒拷贝，不会重复编译未变动的服务）。
+3. **CI 脚本使用边界**：
+   * `scripts/test-cold-start.sh` 依赖宿主机 `systemd` 单元，仅用于真实 Linux/WSL 服务器，不在 GitHub-hosted runner 上运行。
+   * `scripts/smoke-test.sh` 不自动加载 `.env`，单独执行前需先导出环境变量（`set -a && source .env && set +a`）。
+   * Linux 下混合模式运行宿主机 `elyfn` / `pi-runner` 时，若容器使用 `docker compose` 自定义网桥，请将 `ELYFN_HOST=0.0.0.0`、`PI_RUNNER_HOST=0.0.0.0`（或显式绑定到对应网桥网关），确保 `host.docker.internal` 可达。

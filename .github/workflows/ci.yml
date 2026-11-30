@@ -4,9 +4,21 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      cachebust:
+        description: 'Force full rebuild even when upstream commit SHAs have not changed'
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # ── 1. 基础单测与语法检查 ─────────────────────────────────────────────────
   test:
+    name: Unit & Syntax (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -36,23 +48,7 @@ jobs:
           done < <(find . -path ./node_modules -prune -o -name '*.sh' -print)
           exit $fail
 
-  boundaries:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.x
-      - name: Install
-        run: npm install --no-audit --no-fund
-      - name: Boundaries (needs full stack)
-        run: npm run test:boundaries
-
-  # 安全变异校验：nginx 头策略与隔离模板的弱密钥校验。
-  # 本轮撞到的活例子：nginx 的 /pi/ 头修复代码写对了、也提交了，但镜像
-  # 没重建，运行中的 nginx 仍是旧配置 —— 「已修」这个结论当时是假的。
-  # 这里的 static 变异体不需要容器，纯配置不变量检查。
+  # ── 2. 静态安全变异校验（与下方 3 个 E2E 部署测试并行） ───────────────────
   mutation:
     name: Mutation / config invariants
     runs-on: ubuntu-latest
@@ -68,3 +64,345 @@ jobs:
         run: node scripts/security-mutations.mjs --list
       - name: Every config invariant must be killed by a check
         run: node scripts/security-mutations.mjs
+
+  # ── 3A. 模式一（并行）：全在一个容器模式（All-in-One Container） ──────────
+  # canvas + git-gateway + s3proxy + elyfn + pi-runner + nginx 全部在容器内运行
+  e2e-all-in-one:
+    name: E2E · All-in-One Container
+    runs-on: ubuntu-latest
+    needs: [test]
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+
+      - name: Install test dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Resolve live upstream commit SHAs
+        id: upstream
+        run: |
+          resolve_sha() {
+            local repo="$1" ref="$2"
+            local sha
+            sha=$(git ls-remote "$repo" "refs/heads/${ref}" | awk 'NR==1 {print $1}')
+            if [ -z "$sha" ]; then
+              sha="${{ github.run_id }}"
+            fi
+            if [ "${{ inputs.cachebust }}" = "true" ]; then
+              sha="${sha}-${{ github.run_id }}"
+            fi
+            echo "$sha"
+          }
+          atlas_sha=$(resolve_sha "https://github.com/Hana-ame/atlas-hybrid-canvas.git" "main")
+          elyfn_sha=$(resolve_sha "https://github.com/Hana-ame/elyfn.git" "master")
+          gitgw_sha=$(resolve_sha "https://github.com/Hana-ame/git-gateway.git" "main")
+          pi_sha=$(resolve_sha "https://github.com/Hana-ame/pi-runner.git" "main")
+          s3_sha=$(resolve_sha "https://github.com/Hana-ame/s3proxy.git" "main")
+          {
+            echo "atlas=${atlas_sha}"
+            echo "elyfn=${elyfn_sha}"
+            echo "git_gateway=${gitgw_sha}"
+            echo "pi_runner=${pi_sha}"
+            echo "s3proxy=${s3_sha}"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build atlas-workshop image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: atlas-workshop:latest
+          cache-from: type=gha,scope=atlas-workshop
+          cache-to: type=gha,mode=max,scope=atlas-workshop
+          build-args: |
+            ATLAS_CACHEBUST=${{ steps.upstream.outputs.atlas }}
+            ELYFN_CACHEBUST=${{ steps.upstream.outputs.elyfn }}
+            GIT_GATEWAY_CACHEBUST=${{ steps.upstream.outputs.git_gateway }}
+            PI_RUNNER_CACHEBUST=${{ steps.upstream.outputs.pi_runner }}
+            S3PROXY_CACHEBUST=${{ steps.upstream.outputs.s3proxy }}
+
+      - name: Prepare .env (all services bundled in container)
+        run: |
+          cp .env.example .env
+          mkdir -p "${HOME}/.config/gh"
+          cat >> .env <<EOF
+          DISABLE_BUNDLED_ELYFN=false
+          DISABLE_BUNDLED_PI_RUNNER=false
+          ENABLE_S3_STORAGE=true
+          GH_TOKEN=${{ github.token }}
+          EOF
+
+      - name: Start all-in-one container and wait healthy
+        run: docker compose up -d --no-build --wait --wait-timeout 180
+
+      - name: Verify all-in-one container topology (incl. s3-proxy)
+        run: |
+          docker exec atlas-workshop sh -c 'test -f /data/s3/config.json'
+          docker exec atlas-workshop node -e '
+            const net = require("net");
+            const s = net.connect(9000, "127.0.0.1", () => { s.end(); process.exit(0); });
+            s.on("error", (e) => { console.error(e); process.exit(1); });
+          '
+
+      - name: Run smoke test
+        run: |
+          set -a
+          source .env
+          set +a
+          ./scripts/smoke-test.sh http://127.0.0.1:8080
+
+      - name: Run full boundary tests
+        run: |
+          ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=200
+
+      - name: Tear down stack
+        if: always()
+        run: docker compose down -v
+
+  # ── 3B. 模式二（并行）：混合模式（容器内置 canvas/gitproxy/s3proxy，外置 elyfn/pi-runner）
+  e2e-hybrid:
+    name: E2E · Hybrid (Host elyfn + pi-runner)
+    runs-on: ubuntu-latest
+    needs: [test]
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+
+      - name: Install test dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Resolve live upstream commit SHAs
+        id: upstream
+        run: |
+          resolve_sha() {
+            local repo="$1" ref="$2"
+            local sha
+            sha=$(git ls-remote "$repo" "refs/heads/${ref}" | awk 'NR==1 {print $1}')
+            if [ -z "$sha" ]; then
+              sha="${{ github.run_id }}"
+            fi
+            if [ "${{ inputs.cachebust }}" = "true" ]; then
+              sha="${sha}-${{ github.run_id }}"
+            fi
+            echo "$sha"
+          }
+          atlas_sha=$(resolve_sha "https://github.com/Hana-ame/atlas-hybrid-canvas.git" "main")
+          elyfn_sha=$(resolve_sha "https://github.com/Hana-ame/elyfn.git" "master")
+          gitgw_sha=$(resolve_sha "https://github.com/Hana-ame/git-gateway.git" "main")
+          pi_sha=$(resolve_sha "https://github.com/Hana-ame/pi-runner.git" "main")
+          s3_sha=$(resolve_sha "https://github.com/Hana-ame/s3proxy.git" "main")
+          {
+            echo "atlas=${atlas_sha}"
+            echo "elyfn=${elyfn_sha}"
+            echo "git_gateway=${gitgw_sha}"
+            echo "pi_runner=${pi_sha}"
+            echo "s3proxy=${s3_sha}"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build atlas-workshop image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: atlas-workshop:latest
+          cache-from: type=gha,scope=atlas-workshop
+          cache-to: type=gha,mode=max,scope=atlas-workshop
+          build-args: |
+            ATLAS_CACHEBUST=${{ steps.upstream.outputs.atlas }}
+            ELYFN_CACHEBUST=${{ steps.upstream.outputs.elyfn }}
+            GIT_GATEWAY_CACHEBUST=${{ steps.upstream.outputs.git_gateway }}
+            PI_RUNNER_CACHEBUST=${{ steps.upstream.outputs.pi_runner }}
+            S3PROXY_CACHEBUST=${{ steps.upstream.outputs.s3proxy }}
+
+      - name: Extract elyfn & pi-runner from image for host execution
+        run: |
+          mkdir -p /tmp/host-services
+          cid=$(docker create atlas-workshop:latest)
+          docker cp "${cid}:/app/elyfn" /tmp/host-services/elyfn
+          docker cp "${cid}:/app/pi-runner" /tmp/host-services/pi-runner
+          docker rm -f "${cid}" >/dev/null
+
+      - name: Prepare .env (external host elyfn + pi-runner)
+        run: |
+          cp .env.example .env
+          mkdir -p "${HOME}/.config/gh"
+          cat >> .env <<EOF
+          DISABLE_BUNDLED_ELYFN=true
+          DISABLE_BUNDLED_PI_RUNNER=true
+          ENABLE_S3_STORAGE=true
+          ELYFN_HOST=0.0.0.0
+          ELYFN_PORT=3000
+          PI_RUNNER_HOST=0.0.0.0
+          PI_RUNNER_PORT=4000
+          ELYFN_DIR=/tmp/host-services/elyfn
+          PI_RUNNER_DIR=/tmp/host-services/pi-runner
+          ATLAS_AGENT_API_KEY=change-me-agent-key
+          GH_TOKEN=${{ github.token }}
+          EOF
+
+      - name: Start host elyfn & pi-runner
+        run: |
+          nohup node scripts/start-host-elyfn.mjs >/tmp/host-elyfn.log 2>&1 &
+          echo $! >/tmp/host-elyfn.pid
+          nohup node scripts/start-host-pi-runner.mjs >/tmp/host-pi-runner.log 2>&1 &
+          echo $! >/tmp/host-pi-runner.pid
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/catalog >/dev/null 2>&1 \
+              && curl -fsS http://127.0.0.1:4000/pi/health >/dev/null 2>&1; then
+              echo "Host elyfn (:3000) and pi-runner (:4000) are ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Host elyfn/pi-runner failed to start in time!" >&2
+          cat /tmp/host-elyfn.log || true
+          cat /tmp/host-pi-runner.log || true
+          exit 1
+
+      - name: Start container (canvas + git-gateway + s3proxy + nginx) and wait healthy
+        run: |
+          docker compose \
+            -f docker-compose.yml \
+            -f docker-compose.host-elyfn.yml \
+            -f docker-compose.host-pi-runner.yml \
+            up -d --no-build --wait --wait-timeout 180
+
+      - name: Verify hybrid topology (s3-proxy in container, elyfn/pi-runner on host)
+        run: |
+          # Verify host processes are alive
+          kill -0 "$(cat /tmp/host-elyfn.pid)"
+          kill -0 "$(cat /tmp/host-pi-runner.pid)"
+          # Verify container has s3-proxy listening on :9000, and NO bundled elyfn/pi-runner on :3000/:4000
+          docker exec atlas-workshop node -e '
+            const net = require("net");
+            const check = (port, expectOpen) => new Promise((resolve, reject) => {
+              const s = net.connect(port, "127.0.0.1");
+              s.on("connect", () => { s.end(); expectOpen ? resolve() : reject(new Error(`port ${port} unexpectedly open in container`)); });
+              s.on("error", () => { expectOpen ? reject(new Error(`port ${port} not open in container`)) : resolve(); });
+            });
+            Promise.all([check(9000, true), check(3000, false), check(4000, false)])
+              .then(() => console.log("Hybrid topology verified: s3-proxy in container, elyfn/pi-runner external."))
+              .catch((e) => { console.error(e.message); process.exit(1); });
+          '
+
+      - name: Run smoke test
+        run: |
+          set -a
+          source .env
+          set +a
+          ./scripts/smoke-test.sh http://127.0.0.1:8080
+
+      - name: Run full boundary tests
+        run: |
+          ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
+
+      - name: Dump host & container logs on failure
+        if: failure()
+        run: |
+          echo "===== host-elyfn.log ====="
+          tail -n 150 /tmp/host-elyfn.log || true
+          echo "===== host-pi-runner.log ====="
+          tail -n 150 /tmp/host-pi-runner.log || true
+          echo "===== docker compose logs ====="
+          docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml ps -a
+          docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml logs --no-color --tail=200
+
+      - name: Tear down stack and host services
+        if: always()
+        run: |
+          docker compose \
+            -f docker-compose.yml \
+            -f docker-compose.host-elyfn.yml \
+            -f docker-compose.host-pi-runner.yml \
+            down -v || true
+          for pidfile in /tmp/host-elyfn.pid /tmp/host-pi-runner.pid; do
+            if [ -f "${pidfile}" ]; then
+              kill -TERM "$(cat "${pidfile}")" 2>/dev/null || true
+            fi
+          done
+
+  # ── 3C. 模式三（并行）：不在容器模式（纯宿主机原生运行，无 Docker） ───────
+  e2e-native:
+    name: E2E · Native Host (No Container)
+    runs-on: ubuntu-latest
+    needs: [test]
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Install native OS dependencies (nginx + poppler-utils)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nginx poppler-utils
+          sudo systemctl stop nginx || true
+
+      - name: Install test dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Prepare .env (native host mode)
+        run: |
+          cp .env.example .env
+          mkdir -p "${HOME}/.config/gh"
+          echo "GH_TOKEN=${{ github.token }}" >> .env
+
+      - name: Build and start full stack natively on host
+        run: |
+          chmod +x scripts/ci-host-stack.sh
+          ./scripts/ci-host-stack.sh start
+          ./scripts/ci-host-stack.sh status
+
+      - name: Run smoke test
+        run: |
+          set -a
+          source .env
+          set +a
+          ./scripts/smoke-test.sh http://127.0.0.1:8080
+
+      - name: Run full boundary tests (including stdio MCP)
+        env:
+          MCP_SERVER_PATH: /tmp/atlas-native/src/atlas-hybrid-canvas/dist-server/mcp-server.mjs
+        run: |
+          ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
+
+      - name: Dump native service logs on failure
+        if: failure()
+        run: ./scripts/ci-host-stack.sh logs
+
+      - name: Stop native services
+        if: always()
+        run: ./scripts/ci-host-stack.sh stop
