@@ -109,7 +109,9 @@ docker compose \
 4. **`git-gateway` 自定义别名（`REPO_ALIASES`）**：子端点（`/<alias>/todo`、`/<alias>/patches`、`/<alias>.git/*`、`/<alias>/prs/*`）在单域名下直接可用；非两段格式的裸路径 `GET /<alias>` 需通过 `Host: git.*` 访问。
 5. **保留前缀**：单域名下 Atlas 房间不能以 `/manage/`、`/admin/`、`/pi/` 开头，且不占用 `/health`、`/catalog`、`/jobs`、`/repos`。
 
-## 完整合法路径参考
+## 完整合法路径与访问权限参考
+
+所有服务在单端口 `:8080` 下均按统一的三档权限模型标注：**匿名 Client**（无需凭据）、**带 Auth**（需执行/会话/贡献者 Key，部分开关默认匿名或关闭）、**Admin**（管理员专属高权限 Key）。
 
 ### 1. `atlas-hybrid-canvas`（`127.0.0.1:8787`）
 
@@ -125,24 +127,22 @@ docker compose \
 
 #### REST、Agent、存储、代理与 PDF 接口（`^~ /api/`）
 
-| 方法 | 合法路径 | 鉴权方式 | 说明 |
-| --- | --- | --- | --- |
-| `GET` | `/api/health` | 无 | 存活探针（`{ ok, status, uptimeSec, authMode }`）。 |
-| `POST` | `/api/auth/session` | 同源 / CORS `Origin` | 当配置 `AUTH_SESSION_SECRET` 时签发 1 小时 HMAC 会话令牌与 `HttpOnly` Cookie（`atlas_session`）。 |
-| `GET` | `/api/room/stats`、`/api/rooms` | 会话鉴权（启用时） | 查询活跃 WS 房间统计与 `/data/atlas` 持久化房间列表。 |
-| `GET` | `/api/blueprint`、`/api/rooms/<roomPath>/blueprint` | 会话鉴权（启用时） | 读取房间权威蓝图与 `serverRevision`。 |
-| `POST` | `/api/blueprint/publish`、`/api/rooms/<roomPath>/blueprint/publish` | `X-Blueprint-Save-Key`（+ 会话） | 发布房间蓝图基线、写入历史并同步在线 WS 成员。 |
-| `GET` | `/api/history`、`/api/rooms/<roomPath>/history` | 会话鉴权（启用时） | 查询房间版本历史（支持 `?nodeId=` 单组件过滤）。 |
-| `POST` | `/api/rollback`、`/api/rooms/<roomPath>/rollback` | `X-Blueprint-Save-Key` 或 `X-Agent-Api-Key` | 回档至指定 `version` 并向 WS 成员广播。 |
-| `GET` | `/api/agent/schema` | 无 | 面向 AI Agent 的自描述工具 Schema 与内置模板目录。 |
-| `GET` | `/api/agent/state`、`/api/rooms/<roomPath>/agent/state` | `X-Agent-Api-Key`（或 `X-Blueprint-Save-Key`） | 刷盘待处理 WS 编辑并返回紧凑房间状态与 `revision`（`?full=1` 返回完整蓝图）。 |
-| `POST` | `/api/ops`、`/api/rooms/<roomPath>/ops` | `X-Agent-Api-Key`（或 `X-Blueprint-Save-Key`） | 原子批量操作（单次最多 50 条，支持 `expectedRevision` 乐观锁与 `dryRun`）。 |
-| `GET` / `POST` | `/api/storage/status`、`/api/storage/upload`、`/api/storage/files/*`、`/api/storage/fetch-url` | 会话鉴权 / `STORAGE_FETCH_KEY` | 对接内置 `s3proxy` 提供对象上传与访问（`fetch-url` 受 `ENABLE_THIRD_PARTY_PROXY` 总开关控制）。 |
-| `GET` | `/api/proxy/status` | 会话鉴权（启用时） | 查看出站代理开关、白名单与限流状态（`ENABLE_THIRD_PARTY_PROXY` 默认关闭）。 |
-| `POST` | `/api/proxy` | `X-Proxy-Access-Key` / `X-Blueprint-Save-Key` / 会话 | 防 SSRF 出站 HTTP 代理（DNS 固定、拦截私网与元数据 IP）。 |
-| `GET` | `/api/proxy/binary` | 限流 + 防 SSRF | 远程二进制代理（上限 50 MB，开启时可用，默认关闭返回 `403`）。 |
-| `POST` | `/api/pdf/upload`、`/api/pdf/unpack`、`/api/pdf/unpack-upload` | 会话鉴权（启用时） | 上传或拉取 PDF（上限 50 MB）并通过 `pdftoppm` 拆页为 PNG。 |
-| `GET` | `/api/pdf/:id`、`/api/pdf/:id/meta`、`/api/pdf/:id/page/:page` | 会话鉴权（启用时） | 读取原始 PDF、页数元数据或按 `?dpi=150\|220\|300\|400` 渲染指定页。 |
+| 方法 | 合法路径 | 访问权限 | 鉴权方式 | 说明 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/health` | **匿名 Client** | 无 | 存活探针（`{ ok, status, uptimeSec, authMode }`）。 |
+| `GET` | `/api/agent/schema` | **匿名 Client** | 无 | 面向 AI Agent 的自描述工具 Schema 与内置模板目录。 |
+| `GET` | `/api/storage/status`、`/api/storage/files/*` | **匿名 Client** | 无 | 查询存储状态与读取已上传对象文件。 |
+| `POST` | `/api/auth/session` | **带 Auth** | 同源 / CORS `Origin` | 当配置 `AUTH_SESSION_SECRET` 时签发 1 小时 HMAC 会话令牌与 Cookie。 |
+| `GET` | `/api/room/stats`、`/api/rooms` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 查询活跃 WS 房间统计与持久化房间列表。 |
+| `GET` | `/api/blueprint`、`/api/rooms/<roomPath>/blueprint` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 读取房间权威蓝图与 `serverRevision`。 |
+| `GET` | `/api/history`、`/api/rooms/<roomPath>/history` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 查询房间版本历史（支持 `?nodeId=` 单组件过滤）。 |
+| `GET` | `/api/agent/state`、`/api/rooms/<roomPath>/agent/state` | **带 Auth / Admin** | `X-Agent-Api-Key` / `X-Blueprint-Save-Key` | 刷盘待处理 WS 编辑并返回紧凑房间状态（`?full=1` 返回完整蓝图）。 |
+| `POST` | `/api/ops`、`/api/rooms/<roomPath>/ops` | **带 Auth / Admin** | `X-Agent-Api-Key` / `X-Blueprint-Save-Key` | 原子批量操作（单次最多 50 条，`expectedRevision` 乐观锁与 `dryRun`）。 |
+| `POST` | `/api/rollback`、`/api/rooms/<roomPath>/rollback` | **带 Auth / Admin** | `atlas_session` / `X-Agent-Api-Key` / `X-Blueprint-Save-Key` | 回档至指定 `version` 并向 WS 成员广播。 |
+| `POST` | `/api/storage/upload`、`/api/storage/fetch-url` | **带 Auth** | `atlas_session` / `STORAGE_FETCH_KEY` | 上传对象到 `s3proxy` 或拉取外链转存（`fetch-url` 需开启第三方代理）。 |
+| `GET` / `POST` | `/api/proxy/status`、`/api/proxy`、`/api/proxy/binary` | **带 Auth / Admin** | `atlas_session` / `X-Proxy-Access-Key` / `X-Blueprint-Save-Key` | 防 SSRF 出站代理（`ENABLE_THIRD_PARTY_PROXY` 默认关闭返回 `403`）。 |
+| `POST` / `GET` | `/api/pdf/upload`、`/unpack*`、`/:id`、`/:id/meta`、`/:id/page/:page` | **带 Auth**（未设 secret 时匿名） | `atlas_session` | 上传/拉取 PDF（上限 50 MB）并用 `pdftoppm` 拆页渲染 PNG。 |
+| `POST` | `/api/blueprint/publish`、`/api/rooms/<roomPath>/blueprint/publish` | **Admin** | `X-Blueprint-Save-Key`（+ 会话） | 发布房间蓝图基线、写入历史并同步在线 WS 成员。 |
 
 ### 2. `elyfn`（`127.0.0.1:3000` 或 `ELYFN_UPSTREAM`）
 
@@ -176,7 +176,7 @@ docker compose \
 | `GET` | `/<owner>/<repo>` | 两段 `GET` 非 HTML 或带 `?format=`（或 `Host: git.*`） | 无 | 渲染 Agent 引导说明与 TODO 快照（默认 Markdown，支持 `?format=json`）。 |
 | `GET` | `/<repo_path>/todo` | 正则 `^/.+/todo$` | 无 | 读取仓库实时 TODO（Markdown / JSON）。 |
 | `GET`、`POST` | `/<repo_path>(.git)/info/refs`、`git-upload-pack` | 后缀正则 | 无（`git-receive-pack` 恒 `403`） | 只读 Git Smart-HTTP `clone` / `fetch` 代理，严格禁止直接 `git push`。 |
-| `POST` | `/<repo_path>/patches` | 正则 `^/.+/patches$` | 无（需 `nickname` + `base_branch`） | 校验补丁（拦截直接工作流与间接 CI 执行面、路径穿越及符号链接），隔离 worktree 应用并自动创建/复用 GitHub PR。 |
+| `POST` | `/<repo_path>/patches` | 正则 `^/.+/patches$` | **默认匿名 Client；配 `PATCH_KEYS`/`PATCH_API_KEY` 后需带 Auth**（`ADMIN_TOKEN` 放行） | 校验权限与补丁黑名单，隔离 worktree 应用并自动创建/复用 GitHub PR。 |
 | `GET` | `/<repo_path>/prs`、`prs/<n>/ci`、`prs/<n>/logs`、`actions/jobs/<job_id>/logs` | 后缀正则 | 无 | 查询 PR 列表、聚合 CI 状态与脱敏后的失败 Job 日志。 |
 
 ### 4. `pi-runner`（`127.0.0.1:4000` 或 `PI_RUNNER_UPSTREAM`）
@@ -265,48 +265,3 @@ docker exec -i atlas-workshop \
 * **未覆盖项**：`s3proxy` 仅验证配置与 `:9000` 端口监听（对象上传/预签名/webhook 在 `s3proxy` 上游仓库测试）；`pi-runner` 单测使用模拟后端且暂无 Playwright UI 测试；浏览器测试目前仅覆盖桌面端 Chromium。
 * **上游实时缓存失效**：CI Docker 构建前会通过 `git ls-remote` 获取 5 个上游仓库最新 commit SHA 注入 `*_CACHEBUST`，上游无变动时直接命中 Buildx GHA 缓存；手动触发 `workflow_dispatch` 时可勾选 `cachebust` 强制全量重编。
 * **CI 专用变量**：CI 中会设置 `ATLAS_DISABLE_RATE_LIMIT=1` 与 `PROXY_RATE_LIMIT_PER_MIN=100000` 以适配高频边界测试，本地默认不关闭限流。Playwright 仅在 GitHub Actions 中按需安装，本地无需预装浏览器。
-
-### 每条测试的目的
-
-#### HTTP / WS 边界（20 项）
-
-| 用例 | 目的（防什么回归） |
-| --- | --- |
-| `UC-GW-01` | 保证单端口多路径与 Host 虚拟主机分流正确，防止 `/room` 逃逸串到仓库路由。 |
-| `UC-GW-02` | 保证静态缓存、安全头、HTTPS 协议头与 SPA 兜底不回归。 |
-| `UC-GW-03` | 保证管理页只返回外壳、不泄露密钥，同时 API 仍鉴权。 |
-| `UC-ATLAS-01` | 防止跨房间数据泄露、畸形房间路径与未授权发布。 |
-| `UC-ATLAS-02` | 守住 Agent 写操作的鉴权、并发 409、批量上限与失败回滚。 |
-| `UC-ATLAS-03` | 保证历史按节点过滤，且只有管理员能回档。 |
-| `UC-ATLAS-04` | 防止非法 WS 握手、二进制帧与跨房广播导致串房或崩溃。 |
-| `UC-ATLAS-05` | 防止 SSRF、错误方法与恶意 PDF 头绕过安全边界。 |
-| `UC-ATLAS-06` | 保证 Agent 自省、模板、注释 URL 校验与级联删除一致。 |
-| `UC-ATLAS-07` | 保证并发 CRDT 确定性收敛，新成员拿到全量快照。 |
-| `UC-ATLAS-08` | 保证 stdio MCP JSON-RPC 闭环与错误码正确。 |
-| `UC-ELYFN-01` | 防止只读调用面越权访问 Admin 管理面。 |
-| `UC-ELYFN-02` | 防止非法扩展名/标识符与失败上传留下脏数据。 |
-| `UC-ELYFN-03` | 防止 Worker 读取宿主敏感环境或异常拖垮服务。 |
-| `UC-ELYFN-04` | 保证异步任务提交、状态流转与轮询边界正确。 |
-| `UC-ELYFN-05` | 保证 OPTIONS、空表单、非法 ID、删除下线的路由边界一致。 |
-| `UC-GIT-01` | 防止写权限缺失与 HPP 污染导致仓库被直接 Push。 |
-| `UC-GIT-02` | 防止 patch 通过路径编码、符号链接或越权仓库投毒 CI。 |
-| `UC-GIT-03` | 保证公开页可读，但 `/admin` 必须鉴权。 |
-| `UC-GIT-04` | 保证仓库级 Prompt 覆盖、删除与方法边界正确。 |
-
-#### 浏览器 UI / HTTP / WS（Playwright，13 项）
-
-| 用例 | 目的（防什么回归） |
-| --- | --- |
-| 种子节点加载 | 确认画布与种子数据能渲染，作为前端交互基线。 |
-| 拖节点 | 验证真实鼠标拖拽会改变节点位置，而非只改内部状态。 |
-| 点选节点 | 验证点击进入选中态，保证后续编辑/删除有正确目标。 |
-| 拖画布 | 验证视口可平移，大画布可导航。 |
-| 滚轮缩放 | 验证视图缩放生效。 |
-| 主题切换 | 验证明暗模式按钮可用。 |
-| `Ctrl+K` 搜索 | 验证快捷搜索面板能打开。 |
-| 导出蓝图 | 验证能真正触发 JSON 下载，蓝图可备份。 |
-| 导入蓝图 | 验证能弹出文件选择器，蓝图可恢复。 |
-| elyfn 管理页 | 验证运维入口可访问并渲染。 |
-| health / schema | 验证探活与 Agent 契约接口公开可用。 |
-| 未授权 ops | 验证无密钥写操作被拒，防止匿名改图。 |
-| WS 握手 | 验证实时协作链路可建立。 |
