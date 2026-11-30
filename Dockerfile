@@ -83,6 +83,21 @@ WORKDIR /src/pi-runner
 RUN git clone --depth 1 --branch "${PI_RUNNER_REF}" "${PI_RUNNER_REPO}" . \
     || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_RUNNER_REF}")
 
+# ── Build Stage 5: s3proxy (Zero-CGO Go S3 Storage Engine) ───────────────────
+FROM golang:1.24-alpine AS s3proxy-builder
+
+ARG S3PROXY_REPO=https://github.com/Hana-ame/s3proxy.git
+ARG S3PROXY_REF=main
+ARG S3PROXY_CACHEBUST=latest
+
+RUN apk add --no-cache git ca-certificates
+
+WORKDIR /src/s3proxy
+RUN git clone --depth 1 --branch "${S3PROXY_REF}" "${S3PROXY_REPO}" . \
+    || (git clone "${S3PROXY_REPO}" . && git checkout "${S3PROXY_REF}")
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-proxy ./cmd/s3-proxy \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-admin ./cmd/s3-admin
+
 # ── Runtime Stage: Slim Pure-Node Single-Container Image (0 Python!) ─────────
 FROM ${NODE_BASE_IMAGE} AS runtime
 
@@ -123,6 +138,9 @@ COPY --from=pi-runner-builder --chown=node:node /src/pi-runner/package.json /app
 COPY --from=pi-runner-builder --chown=node:node /src/pi-runner/index.js /app/pi-runner/index.js
 COPY --from=pi-runner-builder --chown=node:node /src/pi-runner/src /app/pi-runner/src
 
+COPY --from=s3proxy-builder --chown=node:node /out/s3-proxy /usr/local/bin/s3-proxy
+COPY --from=s3proxy-builder --chown=node:node /out/s3-admin /usr/local/bin/s3-admin
+
 # Reverse proxy, process supervisor, defaults, backup, and entrypoint
 COPY config/nginx.conf /etc/nginx/nginx.conf
 COPY config/repos.txt /app/defaults/repos.txt
@@ -133,7 +151,7 @@ COPY scripts/backup.sh /usr/local/bin/backup.sh
 COPY scripts/seed-elyfn-defaults.sh /usr/local/bin/seed-elyfn-defaults.sh
 
 RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/launcher.js /usr/local/bin/backup.sh /usr/local/bin/seed-elyfn-defaults.sh \
-    && mkdir -p /data/atlas /data/elyfn /data/git-gateway/content /data/pi-runner /home/node/.config/gh \
+    && mkdir -p /data/atlas /data/elyfn /data/git-gateway/content /data/pi-runner /data/s3/state /data/s3/hot /home/node/.config/gh \
     && chown -R node:node /app /data /home/node
 
 USER node

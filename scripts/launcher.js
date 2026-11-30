@@ -8,6 +8,10 @@ const { spawn } = require('child_process');
 
 const disableBundledElyfn =
   process.env.DISABLE_BUNDLED_ELYFN === 'true' || process.env.DISABLE_BUNDLED_ELYFN === '1';
+const enableS3Storage =
+  process.env.ENABLE_S3_STORAGE === undefined ||
+  process.env.ENABLE_S3_STORAGE === 'true' ||
+  process.env.ENABLE_S3_STORAGE === '1';
 const disableBundledPiRunner =
   process.env.DISABLE_BUNDLED_PI_RUNNER === 'true' || process.env.DISABLE_BUNDLED_PI_RUNNER === '1';
 const nginxConfPath = fs.existsSync('/tmp/nginx.conf') ? '/tmp/nginx.conf' : '/etc/nginx/nginx.conf';
@@ -19,6 +23,16 @@ if (disableBundledElyfn) {
 }
 
 const SERVICES = [
+  ...(enableS3Storage && fs.existsSync('/usr/local/bin/s3-proxy')
+    ? [
+        {
+          name: 's3-proxy',
+          cmd: '/usr/local/bin/s3-proxy',
+          args: ['-config', '/data/s3/config.json'],
+          cwd: '/data/s3',
+        },
+      ]
+    : []),
   {
     name: 'atlas',
     cmd: 'node',

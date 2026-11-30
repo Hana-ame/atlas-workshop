@@ -178,14 +178,11 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS http://127.0.0.1:8080/catalog >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null",
+          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS -H 'Host: fn.localhost' http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null",
         ]
       interval: 30s
       timeout: 5s
-      # 与主 compose 一致：isolated 多容器模式更重、宿主服务启动更慢，
-      # 15s 不足以覆盖 elyfn(~10s) + pi-runner(~8s) 的启动时间，
-      # 会导致刚开机就被标记 unhealthy。90s 覆盖最坏情况。
-      start_period: 90s
+      start_period: 15s
       retries: 3
 
 volumes:

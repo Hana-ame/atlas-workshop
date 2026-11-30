@@ -7,6 +7,8 @@ mkdir -p \
   /data/elyfn \
   /data/git-gateway/content \
   /data/pi-runner \
+  /data/s3/state \
+  /data/s3/hot \
   /tmp/nginx_client_temp \
   /tmp/nginx_proxy_temp \
   /tmp/nginx_fastcgi_temp \
@@ -39,6 +41,7 @@ warn_default_secret "AGENT_API_KEY" "${AGENT_API_KEY:-}"
 warn_default_secret "ELYFN_ADMIN_KEY" "${ELYFN_ADMIN_KEY:-}"
 warn_default_secret "GIT_GATEWAY_ADMIN_TOKEN" "${GIT_GATEWAY_ADMIN_TOKEN:-}"
 warn_default_secret "PI_ADMIN_KEY" "${PI_ADMIN_KEY:-}"
+warn_default_secret "S3_SECRET_KEY" "${S3_SECRET_KEY:-}"
 
 # Helper: split `ip:port` (or `[ipv6]:port`) into host & port vars
 split_addr() {
@@ -51,6 +54,51 @@ split_addr() {
     export "${host_var}=${h}" "${port_var}=${p}"
   fi
 }
+
+
+# ── s3proxy local storage (default ON, cold proxy OFF unless S3_COLD_ENDPOINT is set) ──
+export ENABLE_S3_STORAGE="${ENABLE_S3_STORAGE:-true}"
+export ENABLE_THIRD_PARTY_PROXY="${ENABLE_THIRD_PARTY_PROXY:-false}"
+export S3_ENDPOINT="${S3_ENDPOINT:-http://127.0.0.1:9000}"
+export S3_REGION="${S3_REGION:-us-east-1}"
+export S3_BUCKET="${S3_BUCKET:-atlas}"
+export S3_ACCESS_KEY="${S3_ACCESS_KEY:-atlas-local}"
+export S3_SECRET_KEY="${S3_SECRET_KEY:-change-me-s3-secret}"
+
+if [ "${ENABLE_S3_STORAGE}" = "true" ] || [ "${ENABLE_S3_STORAGE}" = "1" ]; then
+  if [ ! -f /data/s3/config.json ]; then
+    node -e '
+      const fs = require("fs");
+      const pools = [{ name: "local-hot", backend: "local", path: "/data/s3/hot" }];
+      const cold = [];
+      if (process.env.S3_COLD_ENDPOINT && process.env.S3_COLD_BUCKET) {
+        pools.push({
+          name: "remote-cold",
+          backend: "s3",
+          endpoint: process.env.S3_COLD_ENDPOINT,
+          region: process.env.S3_COLD_REGION || "auto",
+          bucket: process.env.S3_COLD_BUCKET,
+          ak: process.env.S3_COLD_ACCESS_KEY || "",
+          sk: process.env.S3_COLD_SECRET_KEY || ""
+        });
+        cold.push("remote-cold");
+      }
+      const pubBuckets = (process.env.S3_PUBLIC_READ_BUCKETS || "").split(",").map(s => s.trim()).filter(Boolean);
+      const webhooks = process.env.S3_WEBHOOK_URL ? [{ url: process.env.S3_WEBHOOK_URL, events: ["ObjectCreated:*", "ObjectRemoved:*"], secret: process.env.S3_WEBHOOK_SECRET || "" }] : [];
+      const cfg = {
+        listen: "127.0.0.1:9000",
+        region: process.env.S3_REGION || "us-east-1",
+        state_dir: "/data/s3/state",
+        client_creds: [{ ak: process.env.S3_ACCESS_KEY || "atlas-local", sk: process.env.S3_SECRET_KEY || "change-me-s3-secret" }],
+        pools,
+        public_read_buckets: pubBuckets,
+        webhooks,
+        tiering: { hot: ["local-hot"], cold, scan_interval: "1h", max_hot_bytes: 0, promote_on_access: true }
+      };
+      fs.writeFileSync("/data/s3/config.json", JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
+    '
+  fi
+fi
 
 # ── Atlas Hybrid Canvas internal settings (behind Nginx :8080) ────────────
 export NODE_ENV="${NODE_ENV:-production}"

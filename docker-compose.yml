@@ -16,15 +16,6 @@ services:
     image: atlas-workshop:latest
     container_name: atlas-workshop
     restart: unless-stopped
-    # 日志轮转：json-file 驱动默认**无上限**，服务异常刷日志（如健康检查
-    # 连续 502 时的循环）会填满磁盘。限制单容器 50MB、最多 5 个文件
-    # （共 250MB），滚动删除最旧的。实测正常负载约 200KB/天，
-    # 50MB 足够保留数月历史；异常时最多占用 250MB 而不是无限。
-    logging:
-      driver: json-file
-      options:
-        max-size: "50m"
-        max-file: "5"
     ports:
       - "${HOST_BIND_ADDR:-${HOST_IP:-0.0.0.0}:${HOST_PORT:-8080}}:8080"
     env_file:
@@ -49,7 +40,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS -H \"Authorization: Bearer $${ELYFN_EXEC_KEY}\" http://127.0.0.1:8080/api/health >/dev/null && curl -fsS -H \"Authorization: Bearer $${ELYFN_EXEC_KEY}\" http://127.0.0.1:8080/health >/dev/null && curl -fsS -H \"Authorization: Bearer $${ELYFN_EXEC_KEY}\" http://127.0.0.1:8080/catalog >/dev/null && curl -fsS -H \"Authorization: Bearer $${ELYFN_EXEC_KEY}\" http://127.0.0.1:8080/pi/health >/dev/null",
+          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS http://127.0.0.1:8080/catalog >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null",
         ]
       interval: 30s
       timeout: 10s
