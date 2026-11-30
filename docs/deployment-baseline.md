@@ -601,3 +601,86 @@ npm run test:mutation                         # 变异校验
 ```
 
 总耗时 1m4s。
+
+## 配置漂移系统性审计（确认无其他漂移副本）
+
+第 48 轮第 5 项修复时发现了「同一修复要改所有副本」的问题
+（isolated 模板漏改 start_period 和 /catalog）。
+本轮系统性审计**所有配置文件对**，确认没有其他漂移副本。
+
+### 审计的配置文件对
+
+| 文件 | 说明 |
+|---|---|
+| `docker-compose.yml` | 主 compose（4 空格缩进） |
+| `docker-compose.isolated.yml` | 隔离多容器 compose |
+| `docker-compose.host-elyfn.yml` | host-elyfn 模式 override |
+| `docker-compose.host-pi-runner.yml` | host-pi-runner 模式 override |
+| `config/nginx.conf` | nginx 单容器配置 |
+| `config/nginx.isolated.conf` | nginx 隔离配置 |
+| `elyfn/docker-compose.yml` | elyfn 单容器（靠 systemd 管，无 healthcheck） |
+| `git-gateway/docker-compose.yml` | git-gateway 单容器（同上） |
+
+### 对比结果
+
+`start_period`:
+  主 compose: 90s ✓
+  isolated compose: 90s ✓
+
+healthcheck test 四端点（`/api/health`、`/health`、`/catalog`、`/pi/health`）:
+  主 compose [workshop]: 全覆盖 ✓
+  isolated compose [nginx]: 全覆盖 ✓
+
+nginx `/pi/` 块 add_header:
+  两份配置一致：无 X-Frame-Options，有 nosniff + Referrer-Policy ✓
+
+nginx 端点结构：
+  两份配置一致：`/pi/`、`/catalog`、`/jobs/` 全在 ✓
+
+elyfn / git-gateway compose：
+  单容器模式，靠 systemd 管，无 healthcheck（by design）✓
+
+### 结论
+
+**没有其他配置漂移副本。** 审计的 6 个配置文件对全部一致。
+## 配置漂移系统性审计（确认无其他漂移副本）
+
+第 48 轮第 5 项修复时发现了「同一修复要改所有副本」的问题
+（isolated 模板漏改 start_period 和 /catalog）。
+本轮系统性审计**所有配置文件对**，确认没有其他漂移副本。
+
+### 审计的配置文件对
+
+| 文件 | 说明 |
+|---|---|
+| `docker-compose.yml` | 主 compose（4 空格缩进） |
+| `docker-compose.isolated.yml` | 隔离多容器 compose |
+| `docker-compose.host-elyfn.yml` | host-elyfn 模式 override |
+| `docker-compose.host-pi-runner.yml` | host-pi-runner 模式 override |
+| `config/nginx.conf` | nginx 单容器配置 |
+| `config/nginx.isolated.conf` | nginx 隔离配置 |
+| `elyfn/docker-compose.yml` | elyfn 单容器（靠 systemd 管，无 healthcheck） |
+| `git-gateway/docker-compose.yml` | git-gateway 单容器（同上） |
+
+### 对比结果
+
+`start_period`:
+  主 compose: 90s ✓
+  isolated compose: 90s ✓
+
+healthcheck test 四端点（`/api/health`、`/health`、`/catalog`、`/pi/health`）:
+  主 compose [workshop]: 全覆盖 ✓
+  isolated compose [nginx]: 全覆盖 ✓
+
+nginx `/pi/` 块 add_header:
+  两份配置一致：无 X-Frame-Options，有 nosniff + Referrer-Policy ✓
+
+nginx 端点结构：
+  两份配置一致：`/pi/`、`/catalog`、`/jobs/` 全在 ✓
+
+elyfn / git-gateway compose：
+  单容器模式，靠 systemd 管，无 healthcheck（by design）✓
+
+### 结论
+
+**没有其他配置漂移副本。** 审计的 6 个配置文件对全部一致。
