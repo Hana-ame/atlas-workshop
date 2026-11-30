@@ -4,7 +4,39 @@
  * Diagnostics for host Pi Agent runtime readiness (Node >= 22.19, `pi`, `bwrap`, `gh`).
  */
 
+const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
+
+function isInsideContainer() {
+  try {
+    if (fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv')) {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  if (
+    Boolean(process.env.KUBERNETES_SERVICE_HOST) ||
+    Boolean(process.env.DOCKER_CONTAINER) ||
+    /^(docker|podman|lxc|oci|containerd)$/i.test(String(process.env.container || '').trim())
+  ) {
+    return true;
+  }
+  try {
+    const cgroup = fs.readFileSync('/proc/1/cgroup', 'utf8');
+    if (/(docker|kubepods|containerd|lxc|podman|crio)/i.test(cgroup)) {
+      return true;
+    }
+  } catch {
+    // ignore on non-Linux or restricted procfs
+  }
+  return false;
+}
+
+function extractVersionToken(output) {
+  const m = String(output || '').match(/\bv?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\b/);
+  return m ? m[0] : null;
+}
 
 function checkCmd(cmd, args = ['--version']) {
   const res = spawnSync(cmd, args, {
@@ -15,8 +47,7 @@ function checkCmd(cmd, args = ['--version']) {
   if (res.error || res.status !== 0) {
     return { available: false, version: null };
   }
-  const line = String(res.stdout || res.stderr || '').trim().split(/\r?\n/)[0] || null;
-  return { available: true, version: line };
+  return { available: true, version: extractVersionToken(res.stdout || res.stderr) };
 }
 
 function isNodeCompatible(versionStr) {
@@ -48,6 +79,7 @@ module.exports = {
 
     return {
       ok: nodeOk && pi.available,
+      inContainer: isInsideContainer(),
       node: { version: process.version, meetsPiRequirement: nodeOk, required: '>=22.19.0' },
       pi: { path: piBin, ...pi },
       bwrap: { path: bwrapBin, ...bwrap },

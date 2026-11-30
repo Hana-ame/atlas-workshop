@@ -1,20 +1,3 @@
-const crypto = require('node:crypto');
-
-const fs = require('node:fs');
-const DEDUP_FILE = '/tmp/elyfn-pi-dedup.json';
-function checkAndMarkDedup(key, ttlMs = 1800_000) {
-  const now = Date.now();
-  let map = {};
-  try { map = JSON.parse(fs.readFileSync(DEDUP_FILE, 'utf8')) || {}; } catch {}
-  for (const [k, exp] of Object.entries(map)) {
-    if (!Number.isFinite(exp) || exp <= now) delete map[k];
-  }
-  if (map[key] && map[key] > now) return true; // already dispatched within TTL
-  map[key] = now + ttlMs;
-  try { fs.writeFileSync(DEDUP_FILE, JSON.stringify(map), 'utf8'); } catch {}
-  return false;
-}
-
 /**
  * @file elyfn-functions/pi/watch-canvas-tasks.js
  * @description Event-driven Canvas task-checkbox trigger (`POST /pi/watch-canvas-tasks?async=1`).
@@ -28,6 +11,138 @@ function checkAndMarkDedup(key, ttlMs = 1800_000) {
  * - ELYFN_FN_PI_RUNNER_URL (default: http://127.0.0.1:4000)
  * - ELYFN_FN_PI_ADMIN_KEY  (required for live dispatch)
  */
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const INTERNAL_HOST_ALLOWLIST = new Set([
+  'localhost',
+  '127.0.0.1',
+  '::1',
+  '[::1]',
+  'workshop',
+  'atlas',
+  'elyfn',
+  'git-gateway',
+  'pi-runner',
+  's3proxy',
+  'host.docker.internal',
+]);
+
+function isPrivateIpv4(host) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const octets = m.slice(1).map(Number);
+  if (octets.some((n) => n < 0 || n > 255)) return false;
+  const [a, b] = octets;
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function resolveTrustedServiceUrl(envVarName, fallbackUrl) {
+  const raw = String(process.env[envVarName] || fallbackUrl).trim().replace(/\/+$/, '');
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`Invalid URL in ${envVarName}`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Unsupported protocol in ${envVarName}: ${parsed.protocol}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Credentials are not allowed in ${envVarName}`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  const extraAllowed = new Set(
+    String(process.env.ELYFN_FN_ALLOWED_HOSTS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (!INTERNAL_HOST_ALLOWLIST.has(host) && !isPrivateIpv4(host) && !extraAllowed.has(host)) {
+    throw new Error(`Host '${host}' in ${envVarName} is not in the internal allowlist`);
+  }
+  return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+}
+
+function getDedupPaths() {
+  const uid = typeof process.getuid === 'function' ? String(process.getuid()) : 'user';
+  const dir =
+    String(process.env.ELYFN_DEDUP_DIR || '').trim() ||
+    path.join(process.env.ELYFN_BASE_DIR || path.join(os.tmpdir(), `elyfn-pi-state-${uid}`), '.dedup');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return {
+    dir,
+    dedupFile: path.join(dir, 'dedup.json'),
+    lockFile: path.join(dir, 'dedup.lock'),
+  };
+}
+
+function sleepSync(ms) {
+  const buf = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(buf, 0, 0, ms);
+}
+
+function withDedupLock(lockFile, fn) {
+  const maxAttempts = 40;
+  const staleMs = 10_000;
+  let fd = null;
+  for (let i = 0; i < maxAttempts; i++) {
+    try {
+      fd = fs.openSync(lockFile, 'wx', 0o600);
+      fs.writeFileSync(fd, `${process.pid}\n`, 'utf8');
+      break;
+    } catch (err) {
+      if (err && err.code !== 'EEXIST') throw err;
+      try {
+        const st = fs.statSync(lockFile);
+        if (Date.now() - st.mtimeMs > staleMs) {
+          fs.unlinkSync(lockFile);
+          continue;
+        }
+      } catch {
+        // lock released concurrently
+      }
+      sleepSync(25);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch {}
+      try { fs.unlinkSync(lockFile); } catch {}
+    }
+  }
+}
+
+function checkAndMarkDedup(key, ttlMs = 1800_000) {
+  const { dir, dedupFile, lockFile } = getDedupPaths();
+  return withDedupLock(lockFile, () => {
+    const now = Date.now();
+    let map = {};
+    try {
+      map = JSON.parse(fs.readFileSync(dedupFile, 'utf8')) || {};
+    } catch {
+      map = {};
+    }
+    for (const [k, exp] of Object.entries(map)) {
+      if (!Number.isFinite(exp) || exp <= now) delete map[k];
+    }
+    if (map[key] && map[key] > now) return true; // already dispatched within TTL
+    map[key] = now + ttlMs;
+    const tmpFile = path.join(dir, `dedup.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
+    try {
+      fs.writeFileSync(tmpFile, JSON.stringify(map), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpFile, dedupFile);
+    } catch {
+      try { fs.unlinkSync(tmpFile); } catch {}
+    }
+    return false;
+  });
+}
 
 function encodeRoom(room) {
   return String(room || 'atlas-main')
@@ -66,12 +181,14 @@ module.exports = {
       return { ok: false, error: 'Missing required `targetNodeId` (PiAgentBlock nodeId)' };
     }
 
-    const atlasBase = String(input.atlasUrl || process.env.ELYFN_FN_ATLAS_URL || 'http://127.0.0.1:8080')
-      .trim()
-      .replace(/\/+$/, '');
-    const piBase = String(input.piRunnerUrl || process.env.ELYFN_FN_PI_RUNNER_URL || 'http://127.0.0.1:4000')
-      .trim()
-      .replace(/\/+$/, '');
+    let atlasBase;
+    let piBase;
+    try {
+      atlasBase = resolveTrustedServiceUrl('ELYFN_FN_ATLAS_URL', 'http://127.0.0.1:8080');
+      piBase = resolveTrustedServiceUrl('ELYFN_FN_PI_RUNNER_URL', 'http://127.0.0.1:4000');
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
 
     const stopCondition =
       input.stopCondition && typeof input.stopCondition === 'object'

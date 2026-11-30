@@ -32,13 +32,38 @@ clone_repo() {
     || (git clone "${repo}" "${dst}" && git -C "${dst}" checkout "${ref}")
 }
 
+# Safe .env loader without `source` or `eval` (prevents arbitrary command execution)
+load_dotenv_safe() {
+  local file="$1"
+  [ -f "${file}" ] || return 0
+  local line key val
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [ -z "${line}" ] && continue
+    [[ "${line}" == \#* ]] && continue
+    [[ "${line}" == *=* ]] || continue
+    key="${line%%=*}"
+    key="${key%"${key##*[![:space:]]}"}"
+    [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [ "${!key+x}" = "x" ]; then
+      continue
+    fi
+    val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ "${val}" == \"*\" && ${#val} -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    elif [[ "${val}" == \'*\' && ${#val} -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    fi
+    printf -v "${key}" '%s' "${val}"
+    export "${key}"
+  done < "${file}"
+}
+
 load_env() {
-  if [ -f "${WORKSHOP_DIR}/.env" ]; then
-    set -a
-    # shellcheck disable=SC1091
-    source "${WORKSHOP_DIR}/.env"
-    set +a
-  fi
+  load_dotenv_safe "${WORKSHOP_DIR}/.env"
 
   export NODE_ENV="${NODE_ENV:-production}"
   export ATLAS_HOST="${ATLAS_HOST:-127.0.0.1}"
@@ -81,7 +106,7 @@ load_env() {
   export S3_REGION="${S3_REGION:-us-east-1}"
   export S3_BUCKET="${S3_BUCKET:-atlas}"
   export S3_ACCESS_KEY="${S3_ACCESS_KEY:-atlas-local}"
-  export S3_SECRET_KEY="${S3_SECRET_KEY:-change-me-s3-secret}"
+  export S3_SECRET_KEY="${S3_SECRET_KEY:-}"
 }
 
 build_all() {
@@ -151,7 +176,7 @@ seed_runtime() {
         listen: "127.0.0.1:9000",
         region: process.env.S3_REGION || "us-east-1",
         state_dir: process.env.S3_STATE_DIR,
-        client_creds: [{ ak: process.env.S3_ACCESS_KEY || "atlas-local", sk: process.env.S3_SECRET_KEY || "change-me-s3-secret" }],
+        client_creds: [{ ak: process.env.S3_ACCESS_KEY || "atlas-local", sk: process.env.S3_SECRET_KEY || "" }],
         pools: [{ name: "local-hot", backend: "local", path: process.env.S3_HOT_DIR }],
         public_read_buckets: [],
         webhooks: [],

@@ -1,34 +1,27 @@
-# atlas-host-pi-runner.service — 宿主机 pi-runner 服务的 systemd 单元
-#
-# 见 atlas-host-elyfn.service 的说明。pi-runner 额外需要注意两点：
-#   1. 它必须绑定 0.0.0.0 或 172.17.0.1（容器经 host.docker.internal 访问）。
-#      代码默认 host 是 127.0.0.1，仅靠默认值会让 nginx 返回 502。
-#      本单元依赖 .env 里的 PI_RUNNER_ADDR=0.0.0.0:4000。
-#   2. 它持有 PI_ADMIN_KEY，鉴权边界是唯一的防护；跑旧代码可能意味着
-#      已知漏洞仍然可利用（本项目踩过 XFF 伪造绕过锁定的坑）。
+# atlas-host-pi-runner.service — 宿主机 pi-runner 服务的 systemd 单元模板
+# 使用 ./scripts/install-systemd-units.sh 自动渲染占位符并安装到 /etc/systemd/system/
 
 [Unit]
 Description=Atlas host pi-runner (agent bridge, host-deployed mode)
-Documentation=file:///mnt/e/atlas-workshop/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
 After=network-online.target
 Wants=network-online.target
 PartOf=atlas-stack.target
 
 [Service]
 Type=simple
-User=lumin
-Group=lumin
-WorkingDirectory=/mnt/e/atlas-workshop
+User=@ATLAS_USER@
+Group=@ATLAS_GROUP@
+WorkingDirectory=@ATLAS_WORKDIR@
 
-# systemd 不继承用户 shell 的 PATH。不加这行，服务里的 PATH 只有
-# /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin，
-# 而 nvm 装的 `pi` 在 /home/lumin/.nvm/.../bin 下 → 启动脚本报
-# 「[WARN] 宿主机未检测到 pi CLI」，Admin 会话无法使用 pi。
-# 必须与 `which node` 所在目录一致（本单元 ExecStart 也写死了该路径）。
-Environment=PATH=/home/lumin/.nvm/versions/node/v22.23.1/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# systemd 不继承用户 shell 的 PATH，显式给出 node/pi 所在目录
+Environment=PATH=@NODE_BIN_DIR@:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# 必须用官方启动脚本：它会加载 .env、检测占位密钥、选择 pi 可执行文件
-ExecStart=/home/lumin/.nvm/versions/node/v22.23.1/bin/node scripts/start-host-pi-runner.mjs
+ExecStart=@NODE_BIN@ scripts/start-host-pi-runner.mjs
+
+# 进程安全加固
+NoNewPrivileges=yes
+PrivateTmp=yes
 
 Restart=always
 RestartSec=5s
@@ -36,8 +29,7 @@ RestartSec=5s
 StandardOutput=journal
 StandardError=journal
 
-# 启动探针：只**记录**，不阻断（理由同 elyfn 单元）。
-# pi-runner 的 /pi/health 是真实端点，但慢启动同样不该被判定为启动失败。
+# 启动探针：只记录，不阻断
 ExecStartPost=/bin/sh -c 'for i in $$(seq 1 60); do if curl -fsS -m 3 http://127.0.0.1:4000/pi/health >/dev/null 2>&1; then echo "pi-runner ready after $$i s"; exit 0; fi; sleep 1; done; echo "WARN: pi-runner not healthy after 60s (not failing the unit; check logs)"; exit 0'
 
 KillSignal=SIGTERM

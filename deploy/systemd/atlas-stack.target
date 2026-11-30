@@ -1,28 +1,9 @@
 # atlas-stack.target — 把 atlas 全栈（含容器）作为一个整体管理
-#
-# 用法：
-#   sudo systemctl start  atlas-stack.target   # 起整套：宿主服务 → 容器
-#   sudo systemctl stop   atlas-stack.target   # 停整套
-#   sudo systemctl status atlas-stack.target
-#
-# 组件与顺序：
-#   1. atlas-host-elyfn.service      ┐ 宿主服务（systemd）
-#   2. atlas-host-pi-runner.service  ┘
-#   3. atlas-stack-compose.service   容器（oneshot，等上面就绪后再拉齐）
-#
-# 为什么容器要纳入本 target：
-#   上一版本文件写着「容器不纳入本 target，因为有 healthcheck 与依赖顺序，
-#   混进 systemd 反而更难排错」。实测证明那个判断是错的：
-#   `systemctl start atlas-stack.target` 只起了两个宿主服务，容器仍是
-#   exited —— 「启动整套」并没有真的起整套。
-#
-#   容器由 docker.service（restart: unless-stopped）管理，systemd 不需要
-#   接管它的生命周期；但需要一个 oneshot 单元在宿主服务就绪后把它拉齐到
-#   healthy（见 atlas-stack-compose.service）。
+# 使用 ./scripts/install-systemd-units.sh 自动渲染占位符并安装到 /etc/systemd/system/
 
 [Unit]
 Description=Atlas full stack (host services + workshop container)
-Documentation=file:///mnt/e/atlas-workshop/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
 Wants=atlas-host-elyfn.service atlas-host-pi-runner.service atlas-stack-compose.service
 After=atlas-host-elyfn.service atlas-host-pi-runner.service
 

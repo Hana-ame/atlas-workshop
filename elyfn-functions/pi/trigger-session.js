@@ -8,6 +8,56 @@
  * - ELYFN_FN_PI_ADMIN_KEY  (required when mode === 'admin')
  */
 
+const INTERNAL_HOST_ALLOWLIST = new Set([
+  'localhost',
+  '127.0.0.1',
+  '::1',
+  '[::1]',
+  'workshop',
+  'atlas',
+  'elyfn',
+  'git-gateway',
+  'pi-runner',
+  's3proxy',
+  'host.docker.internal',
+]);
+
+function isPrivateIpv4(host) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const octets = m.slice(1).map(Number);
+  if (octets.some((n) => n < 0 || n > 255)) return false;
+  const [a, b] = octets;
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function resolveTrustedServiceUrl(envVarName, fallbackUrl) {
+  const raw = String(process.env[envVarName] || fallbackUrl).trim().replace(/\/+$/, '');
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`Invalid URL in ${envVarName}`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Unsupported protocol in ${envVarName}: ${parsed.protocol}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Credentials are not allowed in ${envVarName}`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  const extraAllowed = new Set(
+    String(process.env.ELYFN_FN_ALLOWED_HOSTS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (!INTERNAL_HOST_ALLOWLIST.has(host) && !isPrivateIpv4(host) && !extraAllowed.has(host)) {
+    throw new Error(`Host '${host}' in ${envVarName} is not in the internal allowlist`);
+  }
+  return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+}
+
 function encodeRoom(room) {
   return String(room || 'atlas-main')
     .split('/')
@@ -19,11 +69,13 @@ function encodeRoom(room) {
 
 module.exports = {
   main: async (input = {}) => {
-    const baseUrl = String(
-      input.baseUrl || process.env.ELYFN_FN_PI_RUNNER_URL || 'http://127.0.0.1:4000'
-    )
-      .trim()
-      .replace(/\/+$/, '');
+    let baseUrl;
+    try {
+      baseUrl = resolveTrustedServiceUrl('ELYFN_FN_PI_RUNNER_URL', 'http://127.0.0.1:4000');
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+
     const mode = String(input.mode || 'admin').trim().toLowerCase() === 'public' ? 'public' : 'admin';
     const room = encodeRoom(input.room || 'atlas-main');
     const nodeId = encodeURIComponent(String(input.nodeId || '').trim());

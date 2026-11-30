@@ -10,28 +10,39 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSHOP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ENV_FILE="${WORKSHOP_DIR}/.env"
 
-if [ -f "${ENV_FILE}" ] && command -v node >/dev/null 2>&1; then
-  eval "$(
-    node -e '
-      const fs = require("fs");
-      const raw = fs.readFileSync(process.argv[1], "utf8");
-      for (const line of raw.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) continue;
-        const eq = trimmed.indexOf("=");
-        if (eq <= 0) continue;
-        const key = trimmed.slice(0, eq).trim();
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-        if (process.env[key] !== undefined) continue;
-        let val = trimmed.slice(eq + 1).trim();
-        if ((val.startsWith("\"") && val.endsWith("\"")) || (val.startsWith("\x27") && val.endsWith("\x27"))) {
-          val = val.slice(1, -1);
-        }
-        process.stdout.write(`export ${key}=${JSON.stringify(val)}\n`);
-      }
-    ' "${ENV_FILE}"
-  )"
-fi
+# Safe .env loader without `source` or `eval` (prevents arbitrary command expansion)
+load_dotenv_safe() {
+  local file="$1"
+  [ -f "${file}" ] || return 0
+  local line key val
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line%$'\r'}"
+    # trim leading whitespace
+    line="${line#"${line%%[![:space:]]*}"}"
+    [ -z "${line}" ] && continue
+    [[ "${line}" == \#* ]] && continue
+    [[ "${line}" == *=* ]] || continue
+    key="${line%%=*}"
+    key="${key%"${key##*[![:space:]]}"}"
+    [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    # Do not overwrite variables already set in environment
+    if [ "${!key+x}" = "x" ]; then
+      continue
+    fi
+    val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ "${val}" == \"*\" && ${#val} -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    elif [[ "${val}" == \'*\' && ${#val} -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    fi
+    printf -v "${key}" '%s' "${val}"
+    export "${key}"
+  done < "${file}"
+}
+
+load_dotenv_safe "${ENV_FILE}"
 
 if ! command -v node >/dev/null 2>&1; then
   echo "[ERROR] Node.js (>= 18) is required on host to run host elyfn." >&2
@@ -65,8 +76,8 @@ export AGY_PATH PI_PATH GH_CLI_PATH
 if [ -n "${ELYFN_SOCKET:-}" ]; then
   mkdir -p "$(dirname "${ELYFN_SOCKET}")"
   export ELYFN_SOCKET
-  export SOCKET_MODE="${SOCKET_MODE:-0666}"
-  LISTEN_DESC="unix:${ELYFN_SOCKET} (mode=${SOCKET_MODE})"
+  export ELYFN_SOCKET_MODE="${ELYFN_SOCKET_MODE:-0666}"
+  LISTEN_DESC="unix:${ELYFN_SOCKET} (mode=${ELYFN_SOCKET_MODE})"
 else
   if [ -n "${ELYFN_ADDR:-}" ]; then
     ELYFN_HOST="${ELYFN_ADDR%:*}"; ELYFN_HOST="${ELYFN_HOST#[}"; ELYFN_HOST="${ELYFN_HOST%]}"

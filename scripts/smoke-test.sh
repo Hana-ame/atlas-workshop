@@ -1,9 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE_URL="${1:-http://127.0.0.1:8080}"
-ATLAS_KEY="${AGENT_API_KEY:-${BLUEPRINT_SAVE_KEY:-change-me-save-key}}"
-ELYFN_KEY="${ELYFN_ADMIN_KEY:-change-me-admin-secret}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSHOP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+ENV_FILE="${WORKSHOP_DIR}/.env"
+
+env_get() {
+  [ -f "${ENV_FILE}" ] || return 0
+  grep -E "^${1}=" "${ENV_FILE}" 2>/dev/null | tail -n1 | cut -d= -f2- \
+    | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//" || true
+}
+
+HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
+HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
+BASE_URL="${1:-${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}}"
+BASE_URL="${BASE_URL%/}"
+
+ATLAS_KEY="${AGENT_API_KEY:-${BLUEPRINT_SAVE_KEY:-$(env_get AGENT_API_KEY)}}"
+ATLAS_KEY="${ATLAS_KEY:-$(env_get BLUEPRINT_SAVE_KEY)}"
+ELYFN_KEY="${ELYFN_ADMIN_KEY:-$(env_get ELYFN_ADMIN_KEY)}"
+ELYFN_EXEC="${ELYFN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}"
+
+EXEC_AUTH_HDR=()
+if [ -n "${ELYFN_EXEC}" ]; then
+  EXEC_AUTH_HDR=(-H "Authorization: Bearer ${ELYFN_EXEC}")
+fi
 
 echo "[1/4] Checking Atlas Hybrid Canvas (UI, REST, Agent API, WebSocket)..."
 curl -fsS "${BASE_URL}/" | grep -qi "Atlas Hybrid Canvas"
@@ -59,11 +80,11 @@ curl -fsS -X PUT \
   -F "file=@${TMP_JS};filename=square.js" \
   "${BASE_URL}/smoke/square.js" | grep -q "success"
 
-CATALOG_JSON=$(curl -fsS "${BASE_URL}/catalog")
+CATALOG_JSON=$(curl -fsS "${EXEC_AUTH_HDR[@]}" "${BASE_URL}/catalog")
 echo "  elyfn catalog: ${CATALOG_JSON}"
 printf '%s' "${CATALOG_JSON}" | grep -q '"square"'
 
-EXEC_JS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"x":7}' "${BASE_URL}/smoke/square")
+EXEC_JS=$(curl -fsS -X POST "${EXEC_AUTH_HDR[@]}" -H "Content-Type: application/json" -d '{"x":7}' "${BASE_URL}/smoke/square")
 echo "  elyfn js execute: ${EXEC_JS}"
 printf '%s' "${EXEC_JS}" | grep -q '"square":49'
 
@@ -72,17 +93,17 @@ curl -fsS -X PUT \
   -F "file=@${TMP_TS};filename=greet.ts" \
   "${BASE_URL}/smoke/greet.ts" | grep -q "success"
 
-EXEC_TS=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"name":"atlas"}' "${BASE_URL}/smoke/greet")
+EXEC_TS=$(curl -fsS -X POST "${EXEC_AUTH_HDR[@]}" -H "Content-Type: application/json" -d '{"name":"atlas"}' "${BASE_URL}/smoke/greet")
 echo "  elyfn ts execute: ${EXEC_TS}"
 printf '%s' "${EXEC_TS}" | grep -q '"greeting":"hello atlas"'
 
-ASYNC_RES=$(curl -fsS -X POST -H "Content-Type: application/json" -d '{"x":8}' "${BASE_URL}/smoke/square?async=1")
+ASYNC_RES=$(curl -fsS -X POST "${EXEC_AUTH_HDR[@]}" -H "Content-Type: application/json" -d '{"x":8}' "${BASE_URL}/smoke/square?async=1")
 echo "  elyfn async submit: ${ASYNC_RES}"
 printf '%s' "${ASYNC_RES}" | grep -q '"async":true'
 JOB_ID=$(printf '%s' "${ASYNC_RES}" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.jobId)")
 JOB_RES=""
 for _ in $(seq 1 20); do
-  JOB_BODY=$(curl -fsS "${BASE_URL}/jobs/${JOB_ID}")
+  JOB_BODY=$(curl -fsS "${EXEC_AUTH_HDR[@]}" "${BASE_URL}/jobs/${JOB_ID}")
   if printf '%s' "${JOB_BODY}" | grep -q '"status":"completed"'; then
     JOB_RES="${JOB_BODY}"
     break
@@ -99,7 +120,7 @@ assert_has() {
 
 echo "  elyfn async poll: ${JOB_RES}"
 assert_has "${JOB_RES}" '"square":64' "async poll"
-JOBS_JSON=$(curl -fsS "${BASE_URL}/jobs")
+JOBS_JSON=$(curl -fsS "${EXEC_AUTH_HDR[@]}" "${BASE_URL}/jobs")
 assert_has "${JOBS_JSON}" "${JOB_ID}" "/jobs"
 
 assert_has "$(curl -fsS -H "Accept: text/html" "${BASE_URL}/manage")" "elyfn" "/manage"

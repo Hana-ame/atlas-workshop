@@ -71,6 +71,15 @@ export function getEnvCaseInsensitive(env, targetKey) {
   return undefined;
 }
 
+export function splitHostPort(rawAddr) {
+  const cleaned = String(rawAddr || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const idx = cleaned.lastIndexOf(':');
+  if (idx <= 0) return { host: '', port: '' };
+  const host = cleaned.slice(0, idx).replace(/^\[/, '').replace(/\]$/, '').trim();
+  const port = cleaned.slice(idx + 1).trim();
+  return { host, port };
+}
+
 function defaultIsExecutable(filePath, platform) {
   try {
     const st = fs.statSync(filePath);
@@ -242,13 +251,15 @@ export function resolveHostElyfnPlan({
       warnings.push('ELYFN_SOCKET Unix domain socket cannot cross Windows host <-> Linux Docker container boundary; omit ELYFN_SOCKET to use host.docker.internal:3000.');
     }
     childEnv.ELYFN_SOCKET = socketPath;
-    childEnv.SOCKET_MODE = String(getEnvCaseInsensitive(env, 'SOCKET_MODE') || '0666');
-    listenDesc = `unix:${socketPath} (mode=${childEnv.SOCKET_MODE})`;
+    childEnv.ELYFN_SOCKET_MODE = String(getEnvCaseInsensitive(env, 'ELYFN_SOCKET_MODE') || '0666');
+    listenDesc = `unix:${socketPath} (mode=${childEnv.ELYFN_SOCKET_MODE})`;
   } else {
+    const addrParts = splitHostPort(getEnvCaseInsensitive(env, 'ELYFN_ADDR') || '');
     const bindHost =
+      addrParts.host ||
       String(getEnvCaseInsensitive(env, 'ELYFN_HOST') || '').trim() ||
       detectDockerBridgeIp(interfaces, platform, isExecutableFn ? null : probeDocker0WithIpCli);
-    const port = String(getEnvCaseInsensitive(env, 'ELYFN_PORT') || '3000');
+    const port = addrParts.port || String(getEnvCaseInsensitive(env, 'ELYFN_PORT') || '3000');
     childEnv.ELYFN_HOST = bindHost;
     childEnv.ELYFN_PORT = port;
     listenDesc = `http://${bindHost}:${port}`;

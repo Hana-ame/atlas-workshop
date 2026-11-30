@@ -2,32 +2,27 @@
 #
 # scripts/test-cold-start.sh — 冷启动全链路验证（可重复执行）。
 #
-# 为什么需要：
-#   "开机自启"是个容易声称但很难验证的承诺。本项目前几轮已经把部署层的坑
-#   踩了个遍（代码改了没部署、配置没写下来、target 不含容器……），
-#   但从来没有真正验证过「全停之后能不能一键恢复」。
-#
-#   本脚本把冷启动拆成 4 个递进场景，每个都必须恢复成功：
-#     A. 普通全停     → start target → 宿主 + 容器全回来
-#     B. 容器被删除   → start target → compose 重建容器 + healthy
-#     C. 数据完整性   → 重建后画布节点数不变（命名卷生效）
-#     D. 手动 stop 过 → start target → ensure 脚本把容器拉起来
-#        （D 最容易被忽略：`restart: unless-stopped` 在手动 stop 后，
-#         开机时 Docker **不会**自动启动该容器，必须靠 ensure 脚本兜底）
-#
 # 用法：
 #   ./scripts/test-cold-start.sh          # 跑全部 4 个场景
 #   ./scripts/test-cold-start.sh --quick  # 跳过 B（不删容器）
-#
-# 警告：会停掉服务并可能删除容器，仅在可接受的维护窗口运行。
-#       数据在命名卷里，删容器不丢数据（脚本 C 会验证这一点）。
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 QUICK=0
 [ "${1:-}" = "--quick" ] && QUICK=1
 
-BASE=http://127.0.0.1:8099
+env_get() {
+  [ -f .env ] || return 0
+  grep -E "^${1}=" .env 2>/dev/null | tail -1 | cut -d= -f2- \
+    | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
+
+HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
+HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
+BASE="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
+BASE="${BASE%/}"
+ELYFN_EXEC_KEY_VAL="${ELYFN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}"
+
 fail=0
 
 log()  { echo "[cold-start] $*"; }
@@ -48,9 +43,17 @@ wait_healthy() {
 
 check_endpoints() {
   local n=0
+  local auth_hdr=()
+  if [ -n "${ELYFN_EXEC_KEY_VAL}" ]; then
+    auth_hdr=(-H "Authorization: Bearer ${ELYFN_EXEC_KEY_VAL}")
+  fi
   for p in /api/health /health /catalog /pi/health; do
     local c
-    c=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "$BASE$p" 2>/dev/null)
+    if [ "$p" = "/catalog" ] && [ "${#auth_hdr[@]}" -gt 0 ]; then
+      c=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "${auth_hdr[@]}" "$BASE$p" 2>/dev/null)
+    else
+      c=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "$BASE$p" 2>/dev/null)
+    fi
     [ "$c" = "200" ] && n=$((n + 1))
   done
   echo "$n"
@@ -62,7 +65,6 @@ stop_all() {
 }
 
 ensure_systemd_units() {
-  # 若机器没装 systemd 单元，冷启动无从谈起
   for u in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose; do
     if ! systemctl cat "$u.service" >/dev/null 2>&1; then
       echo "[cold-start] ✗ 缺少 systemd 单元 $u，先跑 ./scripts/install-systemd-units.sh"
@@ -71,7 +73,7 @@ ensure_systemd_units() {
   done
 }
 
-echo "=== 冷启动全链路验证 ==="
+echo "=== 冷启动全链路验证 (${BASE}) ==="
 ensure_systemd_units
 echo
 
@@ -109,16 +111,12 @@ eps=$(check_endpoints)
 [ "$eps" = "4" ] && ok "四端点全 200" || bad "仅 $eps/4 端点返回 200"
 echo
 
-# ========== 场景 B：容量删除 → 重建 ==========
+# ========== 场景 B：容器删除 → 重建 ==========
 if [ "$QUICK" -eq 0 ]; then
   log "场景 B：删除容器 → start target → compose 重建"
   sudo systemctl stop atlas-stack-compose >/dev/null 2>&1 || true
   old_id=$(docker inspect atlas-workshop --format '{{.Id}}' 2>/dev/null)
   docker rm -f atlas-workshop >/dev/null 2>&1 || true
-  # 注意：不能用「docker inspect 是否存在」判断删除成功。
-  # compose 的 restart: unless-stopped 会让 daemon 立刻重建容器，
-  # 此时 inspect 能查到的是**新容器**，看起来像"删除失败"。
-  # 正确做法：比对容器 ID。
   new_id=$(docker inspect atlas-workshop --format '{{.Id}}' 2>/dev/null)
   if [ -n "$old_id" ] && [ "$old_id" = "$new_id" ]; then
     bad "容器删除失败（ID 未变）"
@@ -152,8 +150,6 @@ fi
 
 # ========== 场景 D：手动 stop 过 + 开机 ==========
 log "场景 D：手动 docker stop 过 → 开机 → ensure 脚本兜底"
-# 这一步针对 `restart: unless-stopped` 的语义陷阱：
-# 用户手动 stop 过的容器，Docker 在 daemon 重启后**不会**自动启动它。
 docker stop atlas-workshop >/dev/null 2>&1 || true
 if [ "$(docker inspect atlas-workshop --format '{{.State.Status}}' 2>/dev/null)" != "exited" ]; then
   bad "容器未处于 exited 状态"
@@ -173,7 +169,6 @@ eps=$(check_endpoints)
 [ "$eps" = "4" ] && ok "四端点全 200" || bad "仅 $eps/4 端点返回 200"
 echo
 
-# ---------- 汇总 ----------
 if [ "$fail" -ne 0 ]; then
   echo "✗ 冷启动验证未通过，见上面的 ✗ 项。"
   exit 1

@@ -45,6 +45,10 @@ services:
       PROXY_API_KEY_HEADER: "${PROXY_API_KEY_HEADER:-Authorization}"
       PROXY_ACCESS_KEY: "${PROXY_ACCESS_KEY:-}"
       PROXY_RATE_LIMIT_PER_MIN: "${PROXY_RATE_LIMIT_PER_MIN:-30}"
+      ENABLE_THIRD_PARTY_PROXY: "${ENABLE_THIRD_PARTY_PROXY:-false}"
+      STORAGE_FETCH_KEY: "${STORAGE_FETCH_KEY:-}"
+      STORAGE_BACKEND: "${STORAGE_BACKEND:-}"
+      STORAGE_MAX_BYTES: "${STORAGE_MAX_BYTES:-}"
       ENABLE_S3_STORAGE: "${ENABLE_S3_STORAGE:-true}"
       S3_ENDPOINT: "http://s3proxy:${S3_PORT:-9000}"
       S3_REGION: "${S3_REGION:-us-east-1}"
@@ -72,6 +76,10 @@ services:
       ELYFN_EXEC_KEY: "${ELYFN_EXEC_KEY:-}"
       ELYFN_CORS_ORIGIN: "${ELYFN_CORS_ORIGIN:-*}"
       ELYFN_WORKER_ENV_ALLOW: "${ELYFN_WORKER_ENV_ALLOW:-}"
+      ELYFN_FN_ATLAS_URL: "${ELYFN_FN_ATLAS_URL:-http://nginx:8080}"
+      ELYFN_FN_GIT_GATEWAY_URL: "${ELYFN_FN_GIT_GATEWAY_URL:-http://nginx:8080}"
+      ELYFN_FN_PI_RUNNER_URL: "${ELYFN_FN_PI_RUNNER_URL:-http://pi-runner:4000}"
+      ELYFN_FN_PI_ADMIN_KEY: "${ELYFN_FN_PI_ADMIN_KEY:-}"
       ELYFN_MAX_CONCURRENCY: "${ELYFN_MAX_CONCURRENCY:-8}"
       ELYFN_MAX_TEST_CONCURRENCY: "${ELYFN_MAX_TEST_CONCURRENCY:-2}"
       ELYFN_MAX_WORKER_MEM_MB: "${ELYFN_MAX_WORKER_MEM_MB:-64}"
@@ -111,6 +119,8 @@ services:
       GH_CONFIG_DIR: /home/node/.config/gh
       PUBLIC_BASE_URL: "${GIT_GATEWAY_PUBLIC_URL:-}"
       ADMIN_TOKEN: "${GIT_GATEWAY_ADMIN_TOKEN:?GIT_GATEWAY_ADMIN_TOKEN must be set (no default allowed in isolated mode)}"
+      PATCH_API_KEY: "${PATCH_API_KEY:-}"
+      PATCH_KEYS: "${PATCH_KEYS:-}"
       GH_TOKEN: "${GH_TOKEN:-}"
       GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
       USE_GH_CLI: "${USE_GH_CLI:-true}"
@@ -133,13 +143,14 @@ services:
       NODE_ENV: production
       PI_RUNNER_HOST: "${PI_RUNNER_HOST:-0.0.0.0}"
       PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
-      S3_PORT: "${S3_PORT:-9000}"
       PI_RUNNER_DATA_DIR: /data/pi-runner
       ATLAS_BASE_URL: "http://atlas:${ATLAS_PORT:-8787}"
       ATLAS_AGENT_API_KEY: "${AGENT_API_KEY:?AGENT_API_KEY must be set (no default allowed in isolated mode)}"
       PI_ADMIN_KEY: "${PI_ADMIN_KEY:?PI_ADMIN_KEY must be set (no default allowed in isolated mode)}"
       PI_PATH: "${PI_PATH:-pi}"
       PI_SANDBOX_MODE: "${PI_SANDBOX_MODE:-direct}"
+      PI_ALLOWED_HOSTS: "${PI_ALLOWED_HOSTS:-}"
+      PI_FRAME_ANCESTORS: "${PI_FRAME_ANCESTORS:-'self'}"
       DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
@@ -159,6 +170,13 @@ services:
       - /bin/sh
       - -c
       - |
+        set -eu
+        case "$${S3_PORT:-9000}" in
+          ""|*[!0-9]*)
+            echo "[ERROR] Invalid S3_PORT: '$${S3_PORT:-}'" >&2
+            exit 1
+            ;;
+        esac
         mkdir -p /data/s3/state /data/s3/hot
         if [ ! -f /data/s3/config.json ]; then
           node -e '
@@ -230,10 +248,25 @@ services:
       ELYFN_PORT: "${ELYFN_PORT:-3000}"
       GATEWAY_PORT: "${GATEWAY_PORT:-8000}"
       PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
+      S3_PORT: "${S3_PORT:-9000}"
     entrypoint:
       - /bin/sh
       - -c
       - |
+        set -eu
+        validate_port() {
+          case "$$2" in
+            ""|*[!0-9]*)
+              echo "[ERROR] Invalid numeric port for $$1: '$$2'" >&2
+              exit 1
+              ;;
+          esac
+        }
+        validate_port ATLAS_PORT "$${ATLAS_PORT:-8787}"
+        validate_port ELYFN_PORT "$${ELYFN_PORT:-3000}"
+        validate_port GATEWAY_PORT "$${GATEWAY_PORT:-8000}"
+        validate_port PI_RUNNER_PORT "$${PI_RUNNER_PORT:-4000}"
+        validate_port S3_PORT "$${S3_PORT:-9000}"
         mkdir -p /tmp/nginx_client_temp /tmp/nginx_proxy_temp /tmp/nginx_fastcgi_temp /tmp/nginx_uwsgi_temp /tmp/nginx_scgi_temp
         sed -e "s|atlas:8787|atlas:$${ATLAS_PORT:-8787}|g" \
             -e "s|elyfn:3000|elyfn:$${ELYFN_PORT:-3000}|g" \

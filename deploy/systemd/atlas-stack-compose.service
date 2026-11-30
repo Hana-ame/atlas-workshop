@@ -1,40 +1,27 @@
 # atlas-stack-compose.service — 保证「宿主服务就绪 → 容器就绪」的顺序
-#
-# 为什么需要：
-#   容器由 docker.service 启动（restart: unless-stopped），宿主服务
-#   elyfn / pi-runner 由各自的 systemd 单元启动。两者都挂在 multi-user.target
-#   下，**顺序不确定**。
-#
-#   开机时若 docker 先起，容器会立刻开始 healthcheck；此时宿主服务还没就绪，
-#   /catalog 与 /pi/health 返回 502 → 90s 启动窗过后容器被标记 unhealthy。
-#   虽然宿主服务起来后容器会自愈（实测 unhealthy → healthy，无需重启），
-#   但那个窗口会触发告警，也会让依赖健康检查的编排工具误判部署失败。
-#
-# 本单元做的事：在宿主服务之后运行，把容器「拉齐」到 healthy，
-#   必要时重启容器让它重新走一遍 start_period。
-#
-# 幂等：容器已 healthy 时什么都不做。
+# 使用 ./scripts/install-systemd-units.sh 自动渲染占位符并安装到 /etc/systemd/system/
 
 [Unit]
 Description=Atlas workshop container (ensure healthy after host services)
-Documentation=file:///mnt/e/atlas-workshop/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
 After=atlas-host-elyfn.service atlas-host-pi-runner.service docker.service
 Wants=atlas-host-elyfn.service atlas-host-pi-runner.service docker.service
-# 允许 docker.service 被 restart 时本单元跟着重跑
 Requires=docker.service
 PartOf=atlas-stack.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-User=lumin
-Group=lumin
-WorkingDirectory=/mnt/e/atlas-workshop
+User=@ATLAS_USER@
+Group=@ATLAS_GROUP@
+WorkingDirectory=@ATLAS_WORKDIR@
 
-# 用脚本处理：等宿主服务就绪 → 确保容器在跑 → 等它 healthy（必要时重启）
-ExecStart=/mnt/e/atlas-workshop/scripts/ensure-container-healthy.sh
+ExecStart=@ATLAS_WORKDIR@/scripts/ensure-container-healthy.sh
 
-# oneshot 单元不重启，失败就报错让人看到
+# 进程安全加固
+NoNewPrivileges=yes
+PrivateTmp=yes
+
 TimeoutStartSec=300
 
 [Install]

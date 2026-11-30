@@ -10,28 +10,37 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSHOP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ENV_FILE="${WORKSHOP_DIR}/.env"
 
-if [ -f "${ENV_FILE}" ] && command -v node >/dev/null 2>&1; then
-  eval "$(
-    node -e '
-      const fs = require("fs");
-      const raw = fs.readFileSync(process.argv[1], "utf8");
-      for (const line of raw.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) continue;
-        const eq = trimmed.indexOf("=");
-        if (eq <= 0) continue;
-        const key = trimmed.slice(0, eq).trim();
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-        if (process.env[key] !== undefined) continue;
-        let val = trimmed.slice(eq + 1).trim();
-        if ((val.startsWith("\"") && val.endsWith("\"")) || (val.startsWith("\x27") && val.endsWith("\x27"))) {
-          val = val.slice(1, -1);
-        }
-        process.stdout.write(`export ${key}=${JSON.stringify(val)}\n`);
-      }
-    ' "${ENV_FILE}"
-  )"
-fi
+# Safe .env loader without `source` or `eval` (prevents arbitrary command expansion)
+load_dotenv_safe() {
+  local file="$1"
+  [ -f "${file}" ] || return 0
+  local line key val
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [ -z "${line}" ] && continue
+    [[ "${line}" == \#* ]] && continue
+    [[ "${line}" == *=* ]] || continue
+    key="${line%%=*}"
+    key="${key%"${key##*[![:space:]]}"}"
+    [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [ "${!key+x}" = "x" ]; then
+      continue
+    fi
+    val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ "${val}" == \"*\" && ${#val} -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    elif [[ "${val}" == \'*\' && ${#val} -ge 2 ]]; then
+      val="${val:1:${#val}-2}"
+    fi
+    printf -v "${key}" '%s' "${val}"
+    export "${key}"
+  done < "${file}"
+}
+
+load_dotenv_safe "${ENV_FILE}"
 
 if ! command -v node >/dev/null 2>&1; then
   echo "[ERROR] Node.js (>= 22.19 recommended for Pi Agent) is required on host." >&2
@@ -50,12 +59,17 @@ if [ -z "${PI_PATH:-}" ]; then
 fi
 export PI_PATH="${PI_PATH:-pi}"
 
+if [ -n "${PI_RUNNER_ADDR:-}" ]; then
+  PI_RUNNER_HOST="${PI_RUNNER_ADDR%:*}"; PI_RUNNER_HOST="${PI_RUNNER_HOST#[}"; PI_RUNNER_HOST="${PI_RUNNER_HOST%]}"
+  PI_RUNNER_PORT="${PI_RUNNER_ADDR##*:}"
+fi
 if [ -z "${PI_RUNNER_HOST:-}" ]; then
   BRIDGE_IP="$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || true)"
-  PI_RUNNER_HOST="${BRIDGE_IP:-127.0.0.1}"
+  PI_RUNNER_HOST="${BRIDGE_IP:-0.0.0.0}"
 fi
 export PI_RUNNER_HOST
 export PI_RUNNER_PORT="${PI_RUNNER_PORT:-4000}"
+export PI_RUNNER_ADDR="${PI_RUNNER_HOST}:${PI_RUNNER_PORT}"
 export PI_RUNNER_DATA_DIR="${HOST_PI_RUNNER_DATA_DIR:-${WORKSHOP_DIR}/data/host-pi-runner}"
 export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT:-8080}}"
 mkdir -p "${PI_RUNNER_DATA_DIR}"
@@ -79,5 +93,4 @@ if [ -z "${PI_ADMIN_KEY:-}" ] || [[ "${PI_ADMIN_KEY:-}" == change-me-* ]]; then
 fi
 
 cd "${PI_RUNNER_DIR}"
-if [ -n "${PI_RUNNER_ADDR:-}" ]; then export PI_RUNNER_ADDR; fi
 exec node "${PI_RUNNER_DIR}/index.js"

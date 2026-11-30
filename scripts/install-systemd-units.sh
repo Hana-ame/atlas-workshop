@@ -1,19 +1,9 @@
 #!/usr/bin/env bash
 #
-# scripts/install-systemd-units.sh — 安装宿主机服务的 systemd 单元。
-#
-# 为什么需要：
-#   elyfn / pi-runner 跑在宿主机上（为了用宿主机的 CLI 工具），但此前
-#   没有任何持久化机制。手工 `nohup node ...` 启动的进程：
-#     · 机器重启后消失
-#     · 崩溃后不会自己回来
-#     · 没人知道它跑的是哪个版本的代码
-#
-#   本项目实际踩过的坑：pi-runner 跑着修复前的旧进程，XFF 伪造漏洞在线上
-#   真实可利用（10 次暴力尝试 0 次锁定），而代码里"已修复"。
+# scripts/install-systemd-units.sh — 渲染并安装宿主机服务的 systemd 单元（含 *.service / *.timer / *.target）。
 #
 # 用法：
-#   ./scripts/install-systemd-units.sh          # 安装 + 启用 + 启动
+#   ./scripts/install-systemd-units.sh          # 渲染 + 安装 + 启用 + 启动
 #   ./scripts/install-systemd-units.sh --dry    # 只检查，不安装
 #
 # 需要 sudo（写 /etc/systemd/system）。脚本会先做预检，全部通过才动系统。
@@ -23,13 +13,29 @@ cd "$(dirname "$0")/.." || exit 1
 DRY=0
 [ "${1:-}" = "--dry" ] && DRY=1
 
-REPO=$(pwd)
-NODE_BIN=$(command -v node)
-UNITS=(atlas-host-elyfn.service atlas-host-pi-runner.service atlas-stack-compose.service atlas-stack-health.service atlas-stack-health.timer atlas-stack.target)
+REPO="$(pwd)"
+NODE_BIN="$(command -v node || true)"
+NODE_BIN_DIR="$(dirname "${NODE_BIN:-/usr/bin/node}")"
+ATLAS_USER="${ATLAS_USER:-$(whoami)}"
+ATLAS_GROUP="${ATLAS_GROUP:-$(id -gn "${ATLAS_USER}" 2>/dev/null || echo "${ATLAS_USER}")}"
+
+env_get() {
+  [ -f .env ] || return 0
+  grep -E "^${1}=" .env 2>/dev/null | tail -1 | cut -d= -f2- \
+    | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
+
+HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
+HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
+BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
+BASE_URL="${BASE_URL%/}"
+ELYFN_EXEC_KEY_VAL="${ELYFN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}"
 
 echo "=== 安装 systemd 单元 ==="
-echo "  仓库: $REPO"
-echo "  node: $NODE_BIN"
+echo "  仓库: ${REPO}"
+echo "  用户: ${ATLAS_USER}:${ATLAS_GROUP}"
+echo "  node: ${NODE_BIN:-<missing>}"
+echo "  地址: ${BASE_URL}"
 echo
 
 fail=0
@@ -43,23 +49,20 @@ else
   exit 1
 fi
 
-CUR_USER=$(whoami)
-if id "$CUR_USER" >/dev/null 2>&1; then
-  echo "  ✓ 用户 $CUR_USER"
+if id "${ATLAS_USER}" >/dev/null 2>&1; then
+  echo "  ✓ 用户 ${ATLAS_USER}:${ATLAS_GROUP}"
 else
-  echo "  ✗ 用户 $CUR_USER 不存在"
+  echo "  ✗ 用户 ${ATLAS_USER} 不存在"
   exit 1
 fi
 
-# 单元文件里写死的 node 路径必须存在
-if [ -x "$NODE_BIN" ]; then
-  echo "  ✓ node 可执行: $NODE_BIN"
+if [ -n "${NODE_BIN}" ] && [ -x "${NODE_BIN}" ]; then
+  echo "  ✓ node 可执行: ${NODE_BIN}"
 else
-  echo "  ✗ node 不可执行: $NODE_BIN"
+  echo "  ✗ node 不可执行: ${NODE_BIN:-<not found>}"
   exit 1
 fi
 
-# 启动脚本必须存在
 for s in scripts/start-host-elyfn.mjs scripts/start-host-pi-runner.mjs scripts/ensure-container-healthy.sh; do
   if [ -f "$s" ]; then
     echo "  ✓ $s"
@@ -69,7 +72,6 @@ for s in scripts/start-host-elyfn.mjs scripts/start-host-pi-runner.mjs scripts/e
   fi
 done
 
-# .env 必须存在且无占位密钥
 if [ -f .env ]; then
   ph=$(grep -cE '^[A-Z_]+=change-me-' .env 2>/dev/null | head -1); ph=${ph:-0}
   if [ "${ph:-0}" -gt 0 ] 2>/dev/null; then
@@ -84,14 +86,9 @@ else
   fail=1
 fi
 
-# systemd 单元里写死的路径要和当前仓库一致
-for u in deploy/systemd/*.service; do
-  if grep -q "WorkingDirectory=$REPO" "$u"; then
-    echo "  ✓ $(basename "$u") 的 WorkingDirectory 指向本仓库"
-  else
-    echo "  ✗ $(basename "$u") 的 WorkingDirectory 不是 $REPO"
-    echo "      （可能是仓库被移动过；需手动改单元文件）"
-    fail=1
+for u in deploy/systemd/*.service deploy/systemd/*.timer deploy/systemd/*.target; do
+  if [ -f "$u" ]; then
+    echo "  ✓ 单元模板: $(basename "$u")"
   fi
 done
 
@@ -107,10 +104,30 @@ if [ "$DRY" -eq 1 ]; then
   exit 0
 fi
 
-# ---------- 安装 ----------
+# ---------- 渲染并安装 ----------
 echo "[安装]"
-sudo cp deploy/systemd/*.service deploy/systemd/*.target /etc/systemd/system/ || exit 1
-echo "  ✓ 已复制单元文件到 /etc/systemd/system/"
+STAGE_DIR="$(mktemp -d /tmp/atlas-systemd-render.XXXXXX)"
+trap 'rm -rf "${STAGE_DIR}"' EXIT
+
+render_unit() {
+  local src="$1"
+  local dst="${STAGE_DIR}/$(basename "$src")"
+  sed \
+    -e "s|@ATLAS_USER@|${ATLAS_USER}|g" \
+    -e "s|@ATLAS_GROUP@|${ATLAS_GROUP}|g" \
+    -e "s|@ATLAS_WORKDIR@|${REPO}|g" \
+    -e "s|@NODE_BIN@|${NODE_BIN}|g" \
+    -e "s|@NODE_BIN_DIR@|${NODE_BIN_DIR}|g" \
+    "${src}" > "${dst}"
+}
+
+for u in deploy/systemd/*.service deploy/systemd/*.timer deploy/systemd/*.target; do
+  [ -f "$u" ] || continue
+  render_unit "$u"
+done
+
+sudo install -m 0644 "${STAGE_DIR}"/*.service "${STAGE_DIR}"/*.timer "${STAGE_DIR}"/*.target /etc/systemd/system/ || exit 1
+echo "  ✓ 已渲染并安装 *.service / *.timer / *.target 到 /etc/systemd/system/"
 
 sudo systemctl daemon-reload || exit 1
 echo "  ✓ daemon-reload"
@@ -119,7 +136,6 @@ echo "  ✓ daemon-reload"
 for port in 3000 4000; do
   pids=$(ss -ltnp 2>/dev/null | grep ":$port " | grep -oP 'pid=\K[0-9]+' | sort -u)
   for pid in $pids; do
-    # 只看是不是 atlas 相关，别误杀别的服务
     cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
     case "$cmd" in
       *elyfn*|*pi-runner*)
@@ -171,7 +187,6 @@ for u in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose atlas-stack-h
   fi
 done
 
-# 容器必须 healthy —— 否则「安装成功」是假的
 ch=$(docker inspect atlas-workshop --format '{{.State.Health.Status}}' 2>/dev/null || echo "missing")
 if [ "$ch" = "healthy" ]; then
   echo "  ✓ 容器 healthy"
@@ -180,16 +195,26 @@ else
   ok=0
 fi
 
-for p in /catalog /pi/health; do
-  base=http://127.0.0.1:8099
-  code=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "$base$p" 2>/dev/null)
-  if [ "$code" = "200" ]; then
-    echo "  ✓ $p → 200"
-  else
-    echo "  ✗ $p → $code"
-    ok=0
-  fi
-done
+auth_hdr=()
+if [ -n "${ELYFN_EXEC_KEY_VAL}" ]; then
+  auth_hdr=(-H "Authorization: Bearer ${ELYFN_EXEC_KEY_VAL}")
+fi
+
+code=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "${auth_hdr[@]}" "${BASE_URL}/catalog" 2>/dev/null)
+if [ "$code" = "200" ]; then
+  echo "  ✓ /catalog → 200"
+else
+  echo "  ✗ /catalog → $code"
+  ok=0
+fi
+
+code=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "${BASE_URL}/pi/health" 2>/dev/null)
+if [ "$code" = "200" ]; then
+  echo "  ✓ /pi/health → 200"
+else
+  echo "  ✗ /pi/health → $code"
+  ok=0
+fi
 
 echo
 if [ "$ok" -eq 1 ]; then

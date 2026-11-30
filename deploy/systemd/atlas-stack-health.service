@@ -1,24 +1,21 @@
 # atlas-stack-health.service — 由 atlas-stack-health.timer 周期触发
-#
-# 与 atlas-stack-compose.service 的区别：
-#   · compose 单元：开机时按依赖顺序执行一次（Type=oneshot + RemainAfterExit）
-#   · health 单元：周期执行，用于容器意外消失后的恢复（无 RemainAfterExit）
-#
-# 之所以要两个单元而不是复用：compose 单元需要 RemainAfterExit 让 target
-# 的 Wants 语义正确（表示"整套已就绪"）；health 单元需要**不** RemainAfterExit
-# 才能每次都被重新执行。两者语义不同，不能合并。
+# 使用 ./scripts/install-systemd-units.sh 自动渲染占位符并安装到 /etc/systemd/system/
 
 [Unit]
 Description=Atlas workshop container health check (periodic)
-Documentation=file:///mnt/e/atlas-workshop/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
 After=atlas-host-elyfn.service atlas-host-pi-runner.service docker.service
 
 [Service]
 Type=oneshot
-User=lumin
-Group=lumin
-WorkingDirectory=/mnt/e/atlas-workshop
-# 不设 RemainAfterExit：执行完变 inactive，下次 timer 触发时能重新执行
-ExecStart=/mnt/e/atlas-workshop/scripts/ensure-container-healthy.sh
-# 看护任务失败不应无限重试（timer 下个周期会再来）
+User=@ATLAS_USER@
+Group=@ATLAS_GROUP@
+WorkingDirectory=@ATLAS_WORKDIR@
+
+ExecStart=@ATLAS_WORKDIR@/scripts/ensure-container-healthy.sh
+
+# 进程安全加固
+NoNewPrivileges=yes
+PrivateTmp=yes
+
 TimeoutStartSec=300

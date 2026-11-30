@@ -1,72 +1,37 @@
-# atlas-host-elyfn.service — 宿主机 elyfn 服务的 systemd 单元
-#
-# 为什么需要：
-#   elyfn / pi-runner 作为宿主机进程运行（为了直接使用宿主机安装的 CLI 工具），
-#   但此前没有任何持久化机制 —— 用 `nohup node ...` 启动，WSL 重启或进程崩溃后
-#   就消失了，整个栈变成 degraded（nginx 返回 502，容器 unhealthy）。
-#
-#   更隐蔽的问题是「进程活着但跑的是旧代码」：改完代码没重启，漏洞修复不生效
-#   却看不出来（本项目实际踩过 XFF 修复晚 8 小时才生效的坑）。
-#
-# 部署：
-#   sudo cp deploy/systemd/atlas-host-elyfn.service /etc/systemd/system/
-#   sudo systemctl daemon-reload
-#   sudo systemctl enable --now atlas-host-elyfn
-#
-# 查看状态/日志：
-#   systemctl status atlas-host-elyfn
-#   journalctl -u atlas-host-elyfn -f
+# atlas-host-elyfn.service — 宿主机 elyfn 服务的 systemd 单元模板
+# 使用 ./scripts/install-systemd-units.sh 自动渲染占位符并安装到 /etc/systemd/system/
 
 [Unit]
 Description=Atlas host elyfn (FaaS execution engine, host-deployed mode)
-Documentation=file:///mnt/e/atlas-workshop/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
 After=network-online.target
 Wants=network-online.target
-# 被 docker 容器通过 host.docker.internal 调用；docker 起来后需要它在线
 PartOf=atlas-stack.target
 
 [Service]
 Type=simple
-# 以当前用户运行，复用其 nvm / node / gh 凭据
-User=lumin
-Group=lumin
-WorkingDirectory=/mnt/e/atlas-workshop
+User=@ATLAS_USER@
+Group=@ATLAS_GROUP@
+WorkingDirectory=@ATLAS_WORKDIR@
 
-# systemd 不继承用户 shell 的 PATH。elyfn 的 worker 会调用宿主机 CLI
-# （gh / pi / agy），必须在 Environment 里显式给出 nvm 目录，否则
-# 启动脚本报「AGY_PATH: <not found>」且 pipi 相关功能不可用。
-Environment=PATH=/home/lumin/.nvm/versions/node/v22.23.1/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# systemd 不继承用户 shell 的 PATH，显式给出 node 所在目录
+Environment=PATH=@NODE_BIN_DIR@:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# 启动脚本自带 .env 加载与 .env 缺失告警，不要绕过它直接 node index.js
-# （绕过会漏掉 PI_ADMIN_KEY 等环境变量，表现为 403 而非明确报错）
-ExecStart=/home/lumin/.nvm/versions/node/v22.23.1/bin/node scripts/start-host-elyfn.mjs
+ExecStart=@NODE_BIN@ scripts/start-host-elyfn.mjs
 
-# 崩溃自动重启
+# 进程安全加固
+NoNewPrivileges=yes
+PrivateTmp=yes
+
 Restart=always
 RestartSec=5s
 
-# 日志走 journald，便于 `journalctl -u` 统一查看
 StandardOutput=journal
 StandardError=journal
 
-# 启动探针：只**记录**就绪耗时，**不阻断**服务启动。
-#
-# 上一版这里写的是「等 10s 不响应就 exit 1」。那是个设计错误：
-#   ExecStartPost 失败会让 systemd 把**已经成功启动**的主进程杀掉并反复重启。
-# 实测事故：elyfn 在负载高时启动耗 12s（>10s 窗口），于是：
-#   1. elyfn server listening on 0.0.0.0:3000   ← 服务其实已经起来了
-#   2. elyfn did not respond within 10s          ← 探针超时
-#   3. systemd: Failed with result 'exit-code'   ← 主进程被 SIGTERM
-#   4. 循环重启，/catalog 持续 502
-#
-# 正确原则：**启动探针失败 ≠ 启动失败**。慢启动是正常的（GC、宿主机负载、
-# 首次加载），不该被判定为故障。真正的健康由 Docker healthcheck 与
-# scripts/verify-runtime-freshness.sh 持续检查。
-#
-# 因此这里改为：最多等 60s，把结果写进 journal，但**始终 exit 0**。
+# 启动探针：只记录就绪耗时，不阻断服务启动
 ExecStartPost=/bin/sh -c 'for i in $$(seq 1 60); do if curl -s -o /dev/null -m 3 http://127.0.0.1:3000/catalog; then echo "elyfn ready after $$i s"; exit 0; fi; sleep 1; done; echo "WARN: elyfn not responding after 60s (not failing the unit; check logs)"; exit 0'
 
-# 优雅停止
 KillSignal=SIGTERM
 TimeoutStopSec=15
 

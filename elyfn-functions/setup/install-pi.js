@@ -5,7 +5,7 @@
  * Hybrid topology invariant:
  * - Pi Agent (`@earendil-works/pi-coding-agent`) is a third-party open-source CLI installed on the HOST.
  * - When running under `host-elyfn` on the host, this function installs Pi globally on the host (`npm install -g --ignore-scripts`).
- * - When accidentally invoked inside Docker (`/.dockerenv`), it refuses to pollute the container and
+ * - When accidentally invoked inside a container, it refuses to pollute the container and
  *   returns a clear reminder that Pi must be installed/run on the host.
  */
 
@@ -19,10 +19,33 @@ const ALLOWED_PACKAGES = new Set([
 
 function isInsideContainer() {
   try {
-    return fs.existsSync('/.dockerenv');
+    if (fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv')) {
+      return true;
+    }
   } catch {
-    return false;
+    // ignore
   }
+  if (
+    Boolean(process.env.KUBERNETES_SERVICE_HOST) ||
+    Boolean(process.env.DOCKER_CONTAINER) ||
+    /^(docker|podman|lxc|oci|containerd)$/i.test(String(process.env.container || '').trim())
+  ) {
+    return true;
+  }
+  try {
+    const cgroup = fs.readFileSync('/proc/1/cgroup', 'utf8');
+    if (/(docker|kubepods|containerd|lxc|podman|crio)/i.test(cgroup)) {
+      return true;
+    }
+  } catch {
+    // ignore on non-Linux or restricted procfs
+  }
+  return false;
+}
+
+function extractVersionToken(output) {
+  const m = String(output || '').match(/\bv?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\b/);
+  return m ? m[0] : null;
 }
 
 function probePi(piBin) {
@@ -34,8 +57,7 @@ function probePi(piBin) {
   if (res.error || res.status !== 0) {
     return { installed: false, version: null };
   }
-  const line = String(res.stdout || res.stderr || '').trim().split(/\r?\n/)[0] || null;
-  return { installed: true, version: line };
+  return { installed: true, version: extractVersionToken(res.stdout || res.stderr) };
 }
 
 module.exports = {
@@ -67,7 +89,7 @@ module.exports = {
         inContainer: true,
         installed: false,
         error:
-          '当前 elyfn 运行在 Docker 容器内；Pi Agent 需安装在宿主机。请启动宿主机 host-elyfn（./scripts/start-host-elyfn.sh）后再点安装，或在宿主机执行: npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
+          '当前 elyfn 运行在容器内；Pi Agent 需安装在宿主机。请启动宿主机 host-elyfn（./scripts/start-host-elyfn.sh）后再点安装，或在宿主机执行: npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
       };
     }
 
@@ -111,9 +133,7 @@ module.exports = {
       version: after.version,
       piPath: piBin,
       exitCode: installRes.status,
-      stdout: String(installRes.stdout || '').slice(-2000),
-      stderr: String(installRes.stderr || '').slice(-2000),
-      error: installRes.error ? installRes.error.message : ok ? '' : 'npm install failed or pi not in PATH',
+      error: installRes.error ? 'npm execution failed' : ok ? '' : 'npm install failed or pi not in PATH',
     };
   },
 

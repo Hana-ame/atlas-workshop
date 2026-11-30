@@ -14,6 +14,7 @@ import {
   getEnvCaseInsensitive,
   loadDotEnvDefaults,
   probeDocker0WithIpCli,
+  splitHostPort,
 } from './start-host-elyfn.mjs';
 
 function probePiVersionSync(piBin, platform = process.platform) {
@@ -49,10 +50,12 @@ export function resolveHostPiRunnerPlan({
       ? explicitPi
       : findHostExecutable('pi', { platform, env, isExecutableFn }) || explicitPi || 'pi';
 
+  const addrParts = splitHostPort(getEnvCaseInsensitive(env, 'PI_RUNNER_ADDR') || '');
   const bindHost =
+    addrParts.host ||
     String(getEnvCaseInsensitive(env, 'PI_RUNNER_HOST') || '').trim() ||
     detectDockerBridgeIp(interfaces, platform, isExecutableFn ? null : probeDocker0WithIpCli);
-  const port = String(getEnvCaseInsensitive(env, 'PI_RUNNER_PORT') || '4000');
+  const port = addrParts.port || String(getEnvCaseInsensitive(env, 'PI_RUNNER_PORT') || '4000');
   const dataDir =
     getEnvCaseInsensitive(env, 'HOST_PI_RUNNER_DATA_DIR') ||
     pathApi.join(resolvedWorkshop, 'data', 'host-pi-runner');
@@ -71,6 +74,7 @@ export function resolveHostPiRunnerPlan({
     PI_PATH: detectedPi,
     PI_RUNNER_HOST: bindHost,
     PI_RUNNER_PORT: port,
+    PI_RUNNER_ADDR: `${bindHost}:${port}`,
     PI_RUNNER_DATA_DIR: dataDir,
     ATLAS_BASE_URL: atlasBaseUrl,
   };

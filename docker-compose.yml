@@ -7,6 +7,7 @@ services:
         ELYFN_REF: ${ELYFN_REF:-master}
         GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-main}
         PI_RUNNER_REF: ${PI_RUNNER_REF:-main}
+        S3PROXY_REF: ${S3PROXY_REF:-main}
         VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-/ws}
         VITE_FORCE_BACKEND_PROXY: ${VITE_FORCE_BACKEND_PROXY:-false}
         VITE_ENABLE_WEBRTC_P2P: ${VITE_ENABLE_WEBRTC_P2P:-false}
@@ -16,37 +17,26 @@ services:
     image: atlas-workshop:latest
     container_name: atlas-workshop
     restart: unless-stopped
+    depends_on:
+      - elyfn
+      - pi-runner
     ports:
       - "${HOST_BIND_ADDR:-${HOST_IP:-0.0.0.0}:${HOST_PORT:-8080}}:8080"
     env_file:
       - path: .env
         required: false
-
-    # 健康检查：四个上游服务全部可达才算健康。
-    # 此前本文件**没有** healthcheck —— 线上容器上的那个是上次用
-    # docker-compose.isolated.yml 重建时的残留，属于配置漂移：
-    # 换回本文件重建后容器会失去健康检查，且没人会注意到。
-    #
-    # 为什么逐个检查四个端点而不只看 /api/health：
-    #   /api/health 只证明 atlas 自己活着。elyfn / pi-runner 跑在宿主机上，
-    #   它们挂掉时 atlas 依然返回 200，容器却显示 healthy —— 这正是
-    #   本项目实际遇到过的「监控说没事但功能全废」。
-    #
-    # start_period 给 90s 而不是 15s：
-    #   开机时 docker 可能先于宿主机 systemd 服务就绪，15s 不足以覆盖
-    #   elyfn(约 10s) + pi-runner(约 8s) 的启动时间，会导致刚开机就被
-    #   标记 unhealthy。90s 覆盖最坏情况，且不影响稳态检测。
-    #
-    # /catalog 必须带 Authorization: Bearer $ELYFN_EXEC_KEY。
-    #   elyfn 对 GET /catalog 强制 EXEC_KEY（未配置才公开），无 token 一律 401。
-    #   旧 healthcheck 直接 curl 无鉴权 → 恒 401 → 容器永久 unhealthy，
-    #   而三个端点其实都活着。这是「监控说故障、服务其实正常」的假告警。
-    #   用 `sh -c` 展开容器内已注入的 ELYFN_EXEC_KEY/ELYFN_ADMIN_KEY。
+    environment:
+      START_ELYFN: "${START_ELYFN:-false}"
+      START_PI_RUNNER: "${START_PI_RUNNER:-false}"
+      DISABLE_BUNDLED_ELYFN: "${DISABLE_BUNDLED_ELYFN:-true}"
+      DISABLE_BUNDLED_PI_RUNNER: "${DISABLE_BUNDLED_PI_RUNNER:-true}"
+      ELYFN_UPSTREAM: "${ELYFN_UPSTREAM:-elyfn:3000}"
+      PI_RUNNER_UPSTREAM: "${PI_RUNNER_UPSTREAM:-pi-runner:4000}"
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS -H "Authorization: Bearer $$ELYFN_EXEC_KEY" http://127.0.0.1:8080/catalog >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && ( [ "$${ENABLE_S3_STORAGE:-true}" != "true" ] && [ "$${ENABLE_S3_STORAGE:-true}" != "1" ] || curl -sS -o /dev/null -w "%{http_code}" -H "Host: s3.localhost" http://127.0.0.1:8080/ | grep -qE "^[234]" )',
+          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && ( [ -n "$${ELYFN_EXEC_KEY:-}" ] && curl -fsS -H "Authorization: Bearer $$ELYFN_EXEC_KEY" http://127.0.0.1:8080/catalog >/dev/null || curl -fsS http://127.0.0.1:8080/catalog >/dev/null ) && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && ( [ "$${ENABLE_S3_STORAGE:-true}" != "true" ] && [ "$${ENABLE_S3_STORAGE:-true}" != "1" ] || curl -sS -o /dev/null -w "%{http_code}" -H "Host: s3.localhost" http://127.0.0.1:8080/ | grep -qE "^[234]" )',
         ]
       interval: 30s
       timeout: 10s
@@ -56,21 +46,110 @@ services:
       - workshop_data:/data
       # Reuse host `gh auth login` credentials inside git-gateway (override via GH_HOST_CONFIG_DIR)
       - ${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
-
-    # 容器访问宿主机 elyfn(:3000) / pi-runner(:4000) 的入口。
-    #
-    # 这两个服务跑在宿主机上（为了直接用宿主机 CLI），容器必须能按名字
-    # 解析到宿主机网关。`host.docker.internal` 在 Docker Desktop 上自带，
-    # 但在 Linux 上**不存在**，必须用 extra_hosts 的 host-gateway 特殊值注入。
-    #
-    # 这个映射此前只写在 docker-compose.host-elyfn.yml /
-    # docker-compose.host-pi-runner.yml 两个 override 里，主文件缺失。
-    # 后果：用主 compose 重建容器后，nginx 的 `host.docker.internal:3000`
-    # 解析失败 → /catalog 504 → healthcheck 超时 → 容器永久 unhealthy，
-    # 而宿主机上 elyfn/pi-runner 其实都活着（实测 172.19.0.1:3000 返回 401=服务在线）。
-    # 这正是「换一种重建方式就悄悄丢能力」的配置漂移。
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  elyfn:
+    image: atlas-workshop:latest
+    container_name: atlas-elyfn
+    restart: unless-stopped
+    user: "node"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        case "$${ELYFN_ADMIN_KEY:-}" in
+          ""|change-me-*)
+            if [ "$${ALLOW_INSECURE_DEFAULTS:-0}" != "1" ]; then
+              echo "[ERROR] ELYFN_ADMIN_KEY is unset or using a change-me-* placeholder (fail-closed). Set a strong key in .env or set ALLOW_INSECURE_DEFAULTS=1 for local testing." >&2
+              exit 1
+            fi
+            echo "[WARN] ALLOW_INSECURE_DEFAULTS=1: starting elyfn with insecure ELYFN_ADMIN_KEY." >&2
+            ;;
+        esac
+        /usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions /data/elyfn
+        exec node /app/elyfn/index.js
+    environment:
+      NODE_ENV: production
+      ALLOW_INSECURE_DEFAULTS: "${ALLOW_INSECURE_DEFAULTS:-0}"
+      ELYFN_HOST: "0.0.0.0"
+      ELYFN_PORT: "${ELYFN_PORT:-3000}"
+      ELYFN_BASE_DIR: /data/elyfn
+      ELYFN_ADMIN_KEY: "${ELYFN_ADMIN_KEY:?ELYFN_ADMIN_KEY must be set}"
+      ELYFN_EXEC_KEY: "${ELYFN_EXEC_KEY:-}"
+      ELYFN_CORS_ORIGIN: "${ELYFN_CORS_ORIGIN:-*}"
+      ELYFN_WORKER_ENV_ALLOW: "${ELYFN_WORKER_ENV_ALLOW:-}"
+      ELYFN_FN_ATLAS_URL: "${ELYFN_FN_ATLAS_URL:-http://workshop:8080}"
+      ELYFN_FN_GIT_GATEWAY_URL: "${ELYFN_FN_GIT_GATEWAY_URL:-http://workshop:8080}"
+      ELYFN_FN_PI_RUNNER_URL: "${ELYFN_FN_PI_RUNNER_URL:-http://pi-runner:4000}"
+      ELYFN_FN_PI_ADMIN_KEY: "${ELYFN_FN_PI_ADMIN_KEY:-}"
+      ELYFN_MAX_CONCURRENCY: "${ELYFN_MAX_CONCURRENCY:-8}"
+      ELYFN_MAX_TEST_CONCURRENCY: "${ELYFN_MAX_TEST_CONCURRENCY:-2}"
+      ELYFN_MAX_WORKER_MEM_MB: "${ELYFN_MAX_WORKER_MEM_MB:-64}"
+      ELYFN_TIMEOUT_MS: "${ELYFN_TIMEOUT_MS:-5000}"
+      ELYFN_ASYNC_TIMEOUT_MS: "${ELYFN_ASYNC_TIMEOUT_MS:-300000}"
+      ELYFN_JOB_TTL_MS: "${ELYFN_JOB_TTL_MS:-1800000}"
+      ELYFN_MAX_JOBS: "${ELYFN_MAX_JOBS:-200}"
+    volumes:
+      - elyfn_data:/data/elyfn
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+
+  pi-runner:
+    image: atlas-workshop:latest
+    container_name: atlas-pi-runner
+    restart: unless-stopped
+    user: "node"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        case "$${PI_ADMIN_KEY:-}" in
+          ""|change-me-*)
+            if [ "$${ALLOW_INSECURE_DEFAULTS:-0}" != "1" ]; then
+              echo "[ERROR] PI_ADMIN_KEY is unset or using a change-me-* placeholder (fail-closed). Set a strong key in .env or set ALLOW_INSECURE_DEFAULTS=1 for local testing." >&2
+              exit 1
+            fi
+            echo "[WARN] ALLOW_INSECURE_DEFAULTS=1: starting pi-runner with insecure PI_ADMIN_KEY." >&2
+            ;;
+        esac
+        exec node /app/pi-runner/index.js
+    environment:
+      NODE_ENV: production
+      ALLOW_INSECURE_DEFAULTS: "${ALLOW_INSECURE_DEFAULTS:-0}"
+      PI_RUNNER_HOST: "0.0.0.0"
+      PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
+      PI_RUNNER_DATA_DIR: /data/pi-runner
+      ATLAS_BASE_URL: "http://workshop:8080"
+      ATLAS_AGENT_API_KEY: "${ATLAS_AGENT_API_KEY:-${AGENT_API_KEY:-}}"
+      PI_ADMIN_KEY: "${PI_ADMIN_KEY:?PI_ADMIN_KEY must be set}"
+      PI_PATH: "${PI_PATH:-pi}"
+      PI_SANDBOX_MODE: "${PI_SANDBOX_MODE:-direct}"
+      PI_ALLOWED_HOSTS: "${PI_ALLOWED_HOSTS:-}"
+      PI_FRAME_ANCESTORS: "${PI_FRAME_ANCESTORS:-'self'}"
+      PI_MONACO_BASE_URL: "${PI_MONACO_BASE_URL:-}"
+      PI_VSCODE_SSH_HOST: "${PI_VSCODE_SSH_HOST:-}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+    volumes:
+      - pi_runner_data:/data/pi-runner
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+
 volumes:
   workshop_data:
+  elyfn_data:
+  pi_runner_data:
