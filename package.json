@@ -11,6 +11,7 @@
     "host-pi-runner": "node scripts/start-host-pi-runner.mjs",
     "test:unit": "node --test tests/hostLauncher.test.mjs",
     "test:boundaries": "node --test tests/boundaries.test.mjs",
+    "test:contract": "node scripts/ci-env-contract.mjs",
     "test:mutation": "node scripts/security-mutations.mjs"
   },
   "devDependencies": {

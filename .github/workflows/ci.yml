@@ -15,22 +15,29 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# 这些 job 只读仓库：显式声明，避免默认 token 权限被下游步骤无声放大
+permissions:
+  contents: read
+
 jobs:
   # ── 1. 基础单测与语法检查 ─────────────────────────────────────────────────
   test:
     name: Unit & Syntax (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         node-version: [18.x, 20.x, 22.x]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
+      # 仓库自带 package-lock.json：用 npm ci 保证可复现，而不是每次解析一遍 semver
       - name: Install
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Unit tests
         run: npm run test:unit
       - name: Syntax check (JS)
@@ -53,19 +60,35 @@ jobs:
     name: Mutation / config invariants
     runs-on: ubuntu-latest
     needs: [test]
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.x
       - name: Install
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Show mutants
         run: node scripts/security-mutations.mjs --list
       - name: Every config invariant must be killed by a check
         run: node scripts/security-mutations.mjs
 
-  # ── 2.5 浏览器 UI：独立 Playwright Job（Actions 页面单独可见） ─────────────
+  # ── 2.5 配置契约：.env.example / compose / workflow 三方一致 ────────────────
+  # PI_FN_BASE_DIR 写成容器路径、GIT_GATEWAY_OWNER 被读却没写进模板——这类问题
+  # 单测抓不到，只有真部署才炸。这里用零依赖脚本把它们前置到 CI。
+  config-contract:
+    name: Config contract (.env / compose / scripts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+      - name: Env, compose and workflow references agree
+        run: node scripts/ci-env-contract.mjs
+
+  # ── 2.6 浏览器 UI：独立 Playwright Job（Actions 页面单独可见） ─────────────
   ui-playwright:
     name: UI · Playwright (Chromium)
     runs-on: ubuntu-latest
@@ -74,9 +97,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.x
 
@@ -158,9 +181,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.x
 
@@ -273,7 +296,12 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-mcp/dist-server/mcp-server.mjs
         run: |
-          ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
+          # 首次失败时重跑一次：gateway 的 UC-GIT-* 会真去连 github.com，偶发上游抖动
+          # 会让整批用例红。重试保留，但必须在 Actions 页面留痕，不能被当成"一直绿"。
+          if ! ./scripts/run-boundaries.sh 8080; then
+            echo "::warning title=边界用例首次失败::重跑一次以排除上游抖动；若是真 bug 会再次失败"
+            ./scripts/run-boundaries.sh 8080
+          fi
 
       - name: Restart with third-party proxy ENABLED and re-run boundaries
         env:
@@ -306,9 +334,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.x
 
@@ -461,7 +489,12 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-mcp/dist-server/mcp-server.mjs
         run: |
-          ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
+          # 首次失败时重跑一次：gateway 的 UC-GIT-* 会真去连 github.com，偶发上游抖动
+          # 会让整批用例红。重试保留，但必须在 Actions 页面留痕，不能被当成"一直绿"。
+          if ! ./scripts/run-boundaries.sh 8080; then
+            echo "::warning title=边界用例首次失败::重跑一次以排除上游抖动；若是真 bug 会再次失败"
+            ./scripts/run-boundaries.sh 8080
+          fi
 
       - name: Dump host & container logs on failure
         if: failure()
@@ -492,9 +525,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.x
 
@@ -556,7 +589,12 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-native/src/atlas-hybrid-canvas/dist-server/mcp-server.mjs
         run: |
-          ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
+          # 首次失败时重跑一次：gateway 的 UC-GIT-* 会真去连 github.com，偶发上游抖动
+          # 会让整批用例红。重试保留，但必须在 Actions 页面留痕，不能被当成"一直绿"。
+          if ! ./scripts/run-boundaries.sh 8080; then
+            echo "::warning title=边界用例首次失败::重跑一次以排除上游抖动；若是真 bug 会再次失败"
+            ./scripts/run-boundaries.sh 8080
+          fi
 
       - name: Dump native service logs on failure
         if: failure()
