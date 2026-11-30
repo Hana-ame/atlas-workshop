@@ -162,6 +162,9 @@ jobs:
           set +a
           ./scripts/smoke-test.sh http://127.0.0.1:8080
 
+      - name: Build stdio MCP server bundle
+        run: npm run build:mcp
+
       - name: Install Playwright (CI only)
         run: |
           npm install --no-save --no-audit --no-fund @playwright/test@1.49.1
@@ -173,10 +176,14 @@ jobs:
         run: npx playwright test
 
       - name: Run full boundary tests
+        env:
+          MCP_SERVER_PATH: ${{ github.workspace }}/dist-server/mcp-server.mjs
         run: |
           ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
 
       - name: Restart with third-party proxy ENABLED and re-run boundaries
+        env:
+          MCP_SERVER_PATH: ${{ github.workspace }}/dist-server/mcp-server.mjs
         run: |
           docker compose down -v
           printf '\nENABLE_THIRD_PARTY_PROXY=true\n' >> .env
