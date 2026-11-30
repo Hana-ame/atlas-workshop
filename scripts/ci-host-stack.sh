@@ -166,6 +166,7 @@ seed_runtime() {
     -e "s|__ELYFN_UPSTREAM__|${ELYFN_HOST}:${ELYFN_PORT}|g" \
     -e "s|__GIT_GATEWAY_UPSTREAM__|${GATEWAY_HOST}:${GATEWAY_PORT}|g" \
     -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_HOST}:${PI_RUNNER_PORT}|g" \
+    -e "s|__S3_UPSTREAM__|127.0.0.1:9000|g" \
     "${WORKSHOP_DIR}/config/nginx.conf" > "${NGINX_CONF}"
   if [ "${ATLAS_DISABLE_RATE_LIMIT:-0}" = "1" ]; then
     sed -i '/limit_req /d' "${NGINX_CONF}"
