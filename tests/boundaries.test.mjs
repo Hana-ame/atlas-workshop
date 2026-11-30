@@ -1472,8 +1472,9 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const unknownJob = await httpReq('/jobs/non-existent-job-99999');
       assert.equal(unknownJob.status, 404);
 
-      // 5. GET /jobs lists recent tracked jobs
-      const jobsList = await httpReq('/jobs');
+      // 5. GET /jobs lists recent tracked jobs. Since the auth hardening the
+      // job LIST is ADMIN_KEY-only (single-job GET /jobs/:id stays EXEC-scoped).
+      const jobsList = await httpReq('/jobs', { headers: elyfnAdminHeaders });
       assert.equal(jobsList.status, 200);
       assert.equal(jobsList.json?.ok, true);
       assert.ok(Array.isArray(jobsList.json?.jobs));
