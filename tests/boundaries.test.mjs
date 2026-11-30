@@ -328,14 +328,18 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.match(piHealth.headers['x-content-type-options'] || '', /nosniff/);
       assert.equal(piHealth.headers['referrer-policy'], 'strict-origin-when-cross-origin');
 
-      // 2. X-Forwarded-Proto: https + outer Host passthrough -> git-gateway generates https:// links
+      // 2. A client-supplied X-Forwarded-Proto must NOT be trusted: nginx
+      // always overwrites it with the real $scheme (http here). Assert the
+      // outer Host still reaches git-gateway while the forged https scheme
+      // cannot flip generated links to https.
       const proxiedRepos = await httpReq('/repos', {
         hostHeader: 'preview.example.com',
         headers: { 'X-Forwarded-Proto': 'https' },
       });
       assert.equal(proxiedRepos.status, 200);
       assert.ok(proxiedRepos.json?.repos?.length > 0);
-      assert.match(proxiedRepos.json.repos[0].todo_url || '', /^https:\/\/preview\.example\.com\//);
+      assert.match(proxiedRepos.json.repos[0].todo_url || '', /^http:\/\/preview\.example\.com\//);
+      assert.doesNotMatch(proxiedRepos.json.repos[0].todo_url || '', /^https:/);
 
       // 3. Unknown multi-segment frontend route falls back cleanly to SPA shell (200 text/html)
       const spaFallback = await httpReq('/some/deep/spa/workspace-view', {
