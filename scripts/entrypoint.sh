@@ -158,6 +158,10 @@ export PI_RUNNER_DATA_DIR="${PI_RUNNER_DATA_DIR:-/data/pi-runner}"
 export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://${ATLAS_UPSTREAM}}"
 
 sed   -e "s|__ATLAS_UPSTREAM__|${ATLAS_UPSTREAM}|g"   -e "s|__ELYFN_UPSTREAM__|${ELYFN_UPSTREAM}|g"   -e "s|__GIT_GATEWAY_UPSTREAM__|${GIT_GATEWAY_UPSTREAM}|g"   -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_UPSTREAM}|g"   /etc/nginx/nginx.conf > /tmp/nginx.conf
+  if [ "0" = "1" ]; then
+    sed -i '/limit_req /d' /tmp/nginx.conf
+    echo "[INFO] nginx rate limits disabled for this run" >&2
+  fi
 
 if [ "${DISABLE_BUNDLED_ELYFN}" = "true" ] || [ "${DISABLE_BUNDLED_ELYFN}" = "1" ]; then
   echo "[INFO] Host-elyfn mode active: nginx routes elyfn traffic -> ${ELYFN_UPSTREAM}" >&2

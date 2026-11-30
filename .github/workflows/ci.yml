@@ -138,6 +138,7 @@ jobs:
           DISABLE_BUNDLED_ELYFN=false
           DISABLE_BUNDLED_PI_RUNNER=false
           ENABLE_S3_STORAGE=true
+          ATLAS_DISABLE_RATE_LIMIT=1
           GH_TOKEN=${{ github.token }}
           EOF
 
@@ -264,6 +265,7 @@ jobs:
           DISABLE_BUNDLED_ELYFN=true
           DISABLE_BUNDLED_PI_RUNNER=true
           ENABLE_S3_STORAGE=true
+          ATLAS_DISABLE_RATE_LIMIT=1
           ELYFN_HOST=0.0.0.0
           ELYFN_PORT=3000
           ELYFN_UPSTREAM=host.docker.internal:3000
@@ -395,7 +397,7 @@ jobs:
       - name: Build and start full stack natively on host
         run: |
           chmod +x scripts/ci-host-stack.sh
-          ./scripts/ci-host-stack.sh start
+          ATLAS_DISABLE_RATE_LIMIT=1 ./scripts/ci-host-stack.sh start
           ./scripts/ci-host-stack.sh status
 
       - name: Run smoke test
