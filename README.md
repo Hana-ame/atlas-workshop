@@ -86,7 +86,9 @@ docker compose \
 
 更多实测数据、排障记录与冷启动验证见 [`docs/deployment-baseline.md`](docs/deployment-baseline.md)。
 
-## 路由总览（零前缀透传）
+## 路由总览（路径与独立部署完全一致，零前缀透传）
+
+> **硬约束**：nginx 不新增、不剥离任何服务前缀，也不做 `rewrite`。每个服务在 `:8080` 的路径必须与它单独部署时完全一致；因此 s3proxy 只能通过 `Host: s3.*` 以 `/<bucket>/<key>` 访问，单域名下没有 `/s3` 前缀。
 
 所有外部流量统一进入容器 `:8080`（配置文件 [`config/nginx.conf`](config/nginx.conf)）：
 
