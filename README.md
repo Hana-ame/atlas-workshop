@@ -10,7 +10,7 @@
 | [**elyfn**](https://github.com/Hana-ame/elyfn) | `/catalog`、`/jobs`、`/jobs/*`、`/manage`、`/manage/*`、`PUT/GET /:folder/:file.{js,ts}`、`POST /:folder/:fn` | `fn.*`、`elyfn.*`（含 `/`） | `127.0.0.1:3000`（或 `ELYFN_UPSTREAM`） | `/data/elyfn` |
 | [**git-gateway**](https://github.com/Hana-ame/git-gateway) | `/health`、`/repos`、`/admin`、`/admin/*`、`/<owner>/<repo>`、`/<repo>/todo`、`/<repo>.git/*`、`/<repo>/patches`、`/<repo>/prs/*` | `git.*`、`git-gateway.*`（含 `/`） | `127.0.0.1:8000` | `/data/git-gateway` |
 | [**pi-runner**](https://github.com/Hana-ame/pi-runner) | `/pi/health`、`/pi/ui/:room/:nodeId`、`/pi/editor/:room/:nodeId`、`/pi/admin-ui`、`/pi/overview`、`/pi/terminal/:room/:nodeId`、`/pi/public/:room/:nodeId/run`、`/pi/runs/:runId/stream`、`/pi/admin/*` | `pi.*`、`pi-runner.*`、`editor.*`（含 `/`） | `127.0.0.1:4000`（或 `PI_RUNNER_UPSTREAM`） | `/data/pi-runner` |
-| [**s3proxy**](https://github.com/Hana-ame/s3proxy) | `/s3`、`/s3/*` | `s3.*`、`s3proxy.*`（含 `/`） | `127.0.0.1:9000`（默认开启） | `/data/s3` |
+| [**s3proxy**](https://github.com/Hana-ame/s3proxy) | —（仅 `Host: s3.*`；路径同独立部署：`/<bucket>/<key>`） | `s3.*`、`s3proxy.*`（含 `/`） | `127.0.0.1:9000`（默认开启） | `/data/s3` |
 
 ## 快速开始
 
@@ -105,7 +105,6 @@ docker compose \
 | --- | --- | --- |
 | `= /`、`^~ /assets/`、`^~ /api/`、`^~ /ws`、`^~ /room/`、`^~ /r/`、`/` 兜底 | `atlas` | 画布、REST/Agent API、PDF、storage、proxy、WebSocket |
 | `^~ /pi/` | `pi-runner` | 会话、编辑器、管理台、终端、SSE |
-| `= /s3`、`^~ /s3/` | `s3proxy` | 剥掉 `/s3` 前缀；S3 SigV4 / 公共读 |
 | `= /catalog`、`= /jobs`、`^~ /jobs/`、`= /manage`、`^~ /manage/`、`~ ^/<folder>/<file>.(js\|ts)$` | `elyfn` | 函数目录、异步 Job、管理页、函数读写 |
 | `= /health`、`= /repos`、`= /admin`、`^~ /admin/`、`~ ^/.+/patches$`、`~ ^/.+/(info/refs\|git-upload-pack\|git-receive-pack\|todo\|prs\|prs/<n>/(ci\|logs)\|actions/jobs/<id>/logs)$` | `git-gateway` | 健康、仓库列表、管理、Patch、Smart-HTTP、PR/CI |
 | `~ ^/<owner>/<repo>$` | `git-gateway` 或 `atlas` | 浏览器 `Accept: text/html` → Atlas 房间；CLI/API → 仓库引导页 |
@@ -213,15 +212,16 @@ docker compose \
 | `GET` | `/pi/runs/:runId/stream` | 按会话鉴权 | 实时 SSE 事件流（Nginx 关闭缓冲，超时 3600s）。 |
 | `*` | `/pi/admin/*` | `PI_ADMIN_KEY`（与 `AGENT_API_KEY` 严格分离） | 管理员高权限接口（含全局多路复用 SSE `/pi/admin/events/stream`、会话控制与文件/Git 操作），内置渐进式 IP 防爆破锁定。 |
 
-### 5. `s3proxy`（`127.0.0.1:9000`；经 `:8080` 的 `/s3/` 与 `s3.*` vhost 暴露）
+### 5. `s3proxy`（`127.0.0.1:9000`；仅 `Host: s3.*` vhost，单域名不加前缀）
 
 默认开启（`ENABLE_S3_STORAGE=true`），首次启动根据 `.env` 自动生成 `/data/s3/config.json`（权限 `0600`），为 atlas 提供 S3 兼容对象存储与本地热池（`/data/s3/hot`）。填写 `S3_COLD_ENDPOINT` 与 `S3_COLD_BUCKET` 后自动启用远程 S3/R2 冷池分层代理。
 
 **文件怎么上传 / 下载**
 
 * **应用层（带登录态，推荐）**：`POST /api/storage/upload` 上传对象；`GET /api/storage/files/<key>` 下载；`POST /api/storage/fetch-url` 由服务端拉取外链后转存（需开启第三方代理）。
-* **S3 客户端（AWS SigV4）**：`http://<host>:8080/s3/`（nginx 会剥离 `/s3` 前缀）或 `Host: s3.<host>` 的零前缀 vhost；适合 AWS CLI / rclone / 预签名 URL。
-* **不把 9000 直接映射到宿主机**：保持单一入口，由 nginx 统一处理 TLS、请求体大小、超时与缓冲；S3 API 仍经 `:8080` 可达，不需要额外端口。
+* **S3 客户端（AWS SigV4）**：请求 `http://<host>:8080/<bucket>/<key>`，并带 `Host: s3.<host>`；路径与独立部署一致，不做前缀剥离。适合 AWS CLI / rclone / 预签名 URL。
+* **不提供 `/s3/` 前缀**：打包 `:8080` 的路径必须与单服务独立部署完全一致，s3proxy 独立部署的路径就是 `/<bucket>/<key>`，因此只能在 `Host: s3.*` 下访问。
+* **不把 9000 直接映射到宿主机**：保持单一入口，由 nginx 统一处理 TLS、请求体大小、超时与缓冲。
 
 ## 关键配置与运维注意事项
 
