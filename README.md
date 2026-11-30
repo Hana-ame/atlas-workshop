@@ -1,118 +1,270 @@
-# Atlas Workshop — Single-Container, Single-Port Suite
+# Atlas Workshop
 
-Single Docker image & container bundling all three services behind an internal Nginx reverse proxy exposing **only port `8080`**, preserving each service's **original unprefixed URL paths** (plus optional subdomain virtual-host routing on the same port).
+单镜像、单端口（`:8080`）自托管工作台套件：通过内置无 root 权限的 Nginx 反向代理（UID `1000` / `node`）与纯 Node.js 进程管理器（`scripts/launcher.js`，零 Python 依赖），在一个容器内集成 **5 个核心服务**，并完整保留各服务**原始无前缀 URL 路径**（同时支持同端口子域名虚拟主机分流）。
 
-| Service | Original Paths on Port `8080` | Optional Virtual Host (`Host:`) | Internal Bind | Persistent Data (`/data`) |
+## 包含服务
+
+| 服务 | `:8080` 原始路径 | 可选虚拟主机（`Host:`） | 内部监听 / 上游 | 持久化目录（`/data`） |
 | --- | --- | --- | --- | --- |
-| [**atlas-hybrid-canvas**](https://github.com/Hana-ame/atlas-hybrid-canvas) | `/`, `/assets/*`, `/api/*`, `/ws*`, `/room/*`, `/r/*` | default host | `127.0.0.1:8787` | `/data/atlas` |
-| [**elyfn**](https://github.com/Hana-ame/elyfn) | `/catalog`, `/jobs`, `/jobs/*`, `/manage`, `/manage/*`, `PUT/GET /:folder/:file.{js,ts}`, `POST /:folder/:fn` | `fn.*` / `elyfn.*` (incl. `/`) | `127.0.0.1:3000` (or `ELYFN_UPSTREAM`) | `/data/elyfn` |
-| [**git-gateway**](https://github.com/Hana-ame/git-gateway) | `/health`, `/repos`, `/admin`, `/admin/*`, `/<owner>/<repo>`, `/<repo>/todo`, `/<repo>.git/*`, `/<repo>/patches`, `/<repo>/prs/*` | `git.*` / `git-gateway.*` (incl. `/`) | `127.0.0.1:8000` | `/data/git-gateway` |
-| [**pi-runner**](https://github.com/Hana-ame/pi-runner) | `/pi/health`, `/pi/public/:room/:nodeId/run`, `/pi/runs/:runId/stream`, `/pi/admin/*` | `pi.*` / `pi-runner.*` (incl. `/`) | `127.0.0.1:4000` (or `PI_RUNNER_UPSTREAM`) | `/data/pi-runner` |
+| [**atlas-hybrid-canvas**](https://github.com/Hana-ame/atlas-hybrid-canvas) | `/`、`/assets/*`、`/api/*`、`/ws*`、`/room/*`、`/r/*` | 默认主机 | `127.0.0.1:8787` | `/data/atlas` |
+| [**elyfn**](https://github.com/Hana-ame/elyfn) | `/catalog`、`/jobs`、`/jobs/*`、`/manage`、`/manage/*`、`PUT/GET /:folder/:file.{js,ts}`、`POST /:folder/:fn` | `fn.*`、`elyfn.*`（含 `/`） | `127.0.0.1:3000`（或 `ELYFN_UPSTREAM`） | `/data/elyfn` |
+| [**git-gateway**](https://github.com/Hana-ame/git-gateway) | `/health`、`/repos`、`/admin`、`/admin/*`、`/<owner>/<repo>`、`/<repo>/todo`、`/<repo>.git/*`、`/<repo>/patches`、`/<repo>/prs/*` | `git.*`、`git-gateway.*`（含 `/`） | `127.0.0.1:8000` | `/data/git-gateway` |
+| [**pi-runner**](https://github.com/Hana-ame/pi-runner) | `/pi/health`、`/pi/ui/:room/:nodeId`、`/pi/editor/:room/:nodeId`、`/pi/admin-ui`、`/pi/overview`、`/pi/terminal/:room/:nodeId`、`/pi/public/:room/:nodeId/run`、`/pi/runs/:runId/stream`、`/pi/admin/*` | `pi.*`、`pi-runner.*`、`editor.*`（含 `/`） | `127.0.0.1:4000`（或 `PI_RUNNER_UPSTREAM`） | `/data/pi-runner` |
+| [**s3proxy**](https://github.com/Hana-ame/s3proxy) | 仅容器内部使用（不经 `:8080` 暴露） | — | `127.0.0.1:9000`（默认开启） | `/data/s3` |
 
----
+## 快速开始
 
-## Quick Start
+> **构建前置条件**：[`Dockerfile`](Dockerfile) 使用 BuildKit `--mount=type=bind` 聚合阶段将运行层压至 2 层。Docker 23+ 与 Compose v2 默认开启 BuildKit；旧版本 Docker 请先导出 `DOCKER_BUILDKIT=1`。
+
+1. 复制并修改环境变量（务必替换所有 `change-me-*` 占位密钥）：
 
 ```bash
 cp .env.example .env
-# Edit secrets in .env (BLUEPRINT_SAVE_KEY, AGENT_API_KEY, ELYFN_ADMIN_KEY, GIT_GATEWAY_ADMIN_TOKEN, etc.)
+# 编辑 .env：设置 BLUEPRINT_SAVE_KEY、AGENT_API_KEY、ELYFN_ADMIN_KEY、
+# GIT_GATEWAY_ADMIN_TOKEN、PI_ADMIN_KEY、S3_SECRET_KEY，以及可选的 AUTH_SESSION_SECRET / ELYFN_EXEC_KEY
+```
 
+2. 构建并启动单容器全栈：
+
+```bash
 docker compose up -d --build
 ```
 
-Verify all three services through the single exposed port:
+3. 运行冒烟与边界验证（`smoke-test.sh` 不自动读取 `.env`，需先导入变量）：
 
 ```bash
+set -a && source .env && set +a
 ./scripts/smoke-test.sh http://127.0.0.1:8080
+./scripts/run-boundaries.sh 8080
 ```
 
-> **Health probe needs auth.** `GET /catalog` requires
-> `Authorization: Bearer <ELYFN_EXEC_KEY>` (see the path reference below), so the
-> compose healthcheck sends that header — a bare `curl /catalog` answers `401` and
-> makes the container look `unhealthy` while every real endpoint is fine.
->
-> **`extra_hosts` is required on Linux.** `elyfn` and `pi-runner` run on the host
-> and the container reaches them as `host.docker.internal:<port>`. That name is
-> built into Docker Desktop but not into Linux Docker, so `docker-compose.yml`
-> declares `extra_hosts: ["host.docker.internal:host-gateway"]`. Before v1.5.9 the
-> mapping lived only in the two host-mode override files, so recreating the stack
-> from the main compose file silently lost it (`/catalog` → `504`).
->
-> **Never let two `elyfn` processes share port 3000.** An orphaned `nohup` instance
-> keeps the port, `systemd`'s process fails to bind and restarts forever, while
-> `systemctl is-active` still reports `active` — the surviving old process runs old
-> code with a stale `ELYFN_EXEC_KEY`. Check with `ss -ltnp | grep ':3000 '` and
-> compare the PID with `systemctl show atlas-host-elyfn -p MainPID`.
+## 部署形态
 
----
-
-## 功能总览（已测试）
-
-> 下表只列 **CI 实际执行并通过** 的能力；「测试层」对应单元测试、`tests/boundaries.test.mjs`、Playwright UI。
-
-### 1. 统一入口与路由
-
-| 功能 | 已验证行为 | 测试层 |
+| 形态 | 适用场景 | 启动方式 |
 | --- | --- | --- |
-| 单端口两段路径分流 | `/room/*` 与 `/<repo>/...` 共存，`/room` 逃逸被拦截 | boundaries UC-GW-01 |
-| Host 虚拟主机 | `elyfn.localhost` / `git.localhost` 正确分发，`GET /` 不冲突 | boundaries UC-GW-01 |
-| 静态资源与 SPA | 不可变缓存、安全头、HTTPS 协议头透传、未知路由 SPA 兜底 | boundaries UC-GW-02 |
-| 管理页 | `/manage`、`/admin` 直出 HTML 外壳且零密钥泄露，API 仍受保护 | boundaries UC-GW-03 + Playwright |
+| **All-in-One 单容器（默认）** | 本地体验、单机快速部署、CI 验证 | `docker compose up -d --build` |
+| **Hybrid 混合模式（推荐生产）** | 容器跑 `atlas` + `git-gateway` + `s3proxy` + `nginx`，宿主机跑 `elyfn` + `pi-runner` 以直接调用宿主机 12 大 Coding Agent CLI 及 `gh` CLI | 先启动宿主机服务，再叠加 `docker-compose.host-*.yml` |
+| **Isolated 5 容器隔离** | 多管理员或纵深防御：按服务拆分只读容器、独立卷与密钥（含 `atlas`、`elyfn`、`git-gateway`、`pi-runner`、`nginx`，不含 `s3proxy`） | `docker compose build && docker compose -f docker-compose.isolated.yml up -d` |
+| **Native 纯宿主机** | 无 Docker 环境与 CI 原生全栈验证 | [`scripts/ci-host-stack.sh`](scripts/ci-host-stack.sh) |
 
-### 2. Atlas 画布（`atlas-hybrid-canvas`）
+### Hybrid 混合模式（推荐）
 
-| 功能 | 已验证行为 | 测试层 |
+将 `elyfn` 和/或 `pi-runner` 运行在宿主机（支持 Linux / macOS / Windows），Docker 继续通过 `:8080` 统一对外提供零前缀反代：
+
+```bash
+# 1. 启动宿主机服务（按需启动一个或两个）
+# Linux / macOS
+./scripts/start-host-elyfn.sh &
+./scripts/start-host-pi-runner.sh &
+
+# Windows（任选一种，分别在两个终端运行）
+node scripts/start-host-elyfn.mjs
+node scripts/start-host-pi-runner.mjs
+# 或 PowerShell: .\scripts\start-host-elyfn.ps1  /  .\scripts\start-host-pi-runner.ps1
+# 或 CMD:        scripts\start-host-elyfn.cmd     /  scripts\start-host-pi-runner.cmd
+
+# 2. 启动容器（禁用容器内置对应服务并反代到 host.docker.internal）
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.host-elyfn.yml \
+  -f docker-compose.host-pi-runner.yml \
+  up -d
+```
+
+* 启动脚本会自动探测宿主机 `AGY_PATH` / `PI_PATH` / `GH_CLI_PATH`（Windows 下优先 `.exe` 再 `.cmd`）。
+* Linux 下若容器使用 Compose 自定义网桥，建议在 `.env` 中设置 `ELYFN_ADDR=0.0.0.0:3000`、`PI_RUNNER_ADDR=0.0.0.0:4000`（`*_ADDR` 优先级高于 `*_HOST`），确保容器经 `host.docker.internal` 可达。
+* 如需让 `elyfn` Worker 调用带鉴权的宿主机 CLI（如 `gh`），请在 `.env` 显式放行白名单：Linux/macOS 设置 `ELYFN_WORKER_ENV_ALLOW=HOME,GH_CONFIG_DIR`，Windows 设置 `ELYFN_WORKER_ENV_ALLOW=USERPROFILE,APPDATA,LOCALAPPDATA`。
+
+### Linux 宿主机 `systemd` 持久化
+
+生产 Linux / WSL 主机可使用 [`deploy/systemd/`](deploy/systemd/) 中的单元文件（含宿主机服务守护与 2 分钟自愈看护 timer），避免手工 `nohup` 进程重启丢失：
+
+```bash
+./scripts/install-systemd-units.sh --dry   # 仅执行预检
+./scripts/install-systemd-units.sh         # 安装、启用并启动 atlas-stack.target
+```
+
+更多实测数据、排障记录与冷启动验证见 [`docs/deployment-baseline.md`](docs/deployment-baseline.md)。
+
+## 路由总览（零前缀透传）
+
+所有外部流量统一进入容器 `:8080`（配置文件 [`config/nginx.conf`](config/nginx.conf)）：
+
+* **单域名模式（`default_server`）**：适配 `localhost:8080` 或单域名反向代理，按精确路径、前缀（`^~`）、正则、HTTP 方法、`?format=` 与 `Accept` 请求头无损分流。
+* **子域名虚拟主机模式（同端口 `:8080`，完全消除 `GET /` 等路径歧义）**：
+  * `Host: fn.*` 或 `elyfn.*` → 全路径直达 `elyfn`
+  * `Host: git.*` 或 `git-gateway.*` → 全路径直达 `git-gateway`
+  * `Host: pi.*`、`pi-runner.*` 或 `editor.*` → 全路径直达 `pi-runner`
+
+![Atlas Workshop Path Ownership Diagram](docs/path-ownership.svg)
+
+### 单域名路径消歧规则
+
+1. **`GET /`**：单域名下始终由 **Atlas Hybrid Canvas** 提供；访问 `elyfn` 或 `git-gateway` 根路径请使用 `Host: fn.*` / `Host: git.*`。
+2. **两段路径 `GET /<seg1>/<seg2>`（不含 `.js`/`.ts` 后缀）**：
+   * 浏览器请求（`Accept` 含 `text/html` 且未带 `?format=`）→ **Atlas** 房间 `/<seg1>/<seg2>`。
+   * CLI / API / Agent（`Accept: */*`、`application/json`、`text/markdown`）或带 `?format=md` / `?format=json` → **git-gateway** 仓库引导页。
+   * 若 Atlas 房间名与仓库名重合，可在浏览器中使用 `/room/<owner>/<repo>` 显式访问画布。
+3. **两段路径 `POST` / `OPTIONS /<seg1>/<seg2>`**：统一分发到 **elyfn** 函数调用面。
+4. **`git-gateway` 自定义别名（`REPO_ALIASES`）**：子端点（`/<alias>/todo`、`/<alias>/patches`、`/<alias>.git/*`、`/<alias>/prs/*`）在单域名下直接可用；非两段格式的裸路径 `GET /<alias>` 需通过 `Host: git.*` 访问。
+5. **保留前缀**：单域名下 Atlas 房间不能以 `/manage/`、`/admin/`、`/pi/` 开头，且不占用 `/health`、`/catalog`、`/jobs`、`/repos`。
+
+## 完整合法路径参考
+
+### 1. `atlas-hybrid-canvas`（`127.0.0.1:8787`）
+
+#### 前端页面、房间与实时协作
+
+| 方法 / 协议 | 合法路径 | Nginx 匹配条件 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/` | 默认主机（`= /`） | Atlas Hybrid Canvas 前端入口（默认房间 `atlas-main`）。 |
+| `GET` | `/assets/*` | 默认主机（`^~ /assets/`） | Vite 构建的不可变静态资源（1 年缓存 + 安全头）。 |
+| `GET` | `/room/<roomPath>`、`/r/<roomPath>` | 默认主机（`^~ /room/`、`^~ /r/`） | 显式房间路由（如 `/room/team/design`）。 |
+| `GET` | `/<seg1>`（非保留路径）、`/<seg1>/<seg2>`（HTML）、多段非 git 路径 | 默认主机兜底 / 两段 `Accept: text/html` 无 `?format=` | Atlas SPA 房间 URL。 |
+| `WS` | `/ws`、`/ws/<roomPath>` | 默认主机（`^~ /ws`，HTTP `101` Upgrade） | CRDT 实时房间协作（`/ws/<room>?cid=<id>` 或 `?room=`）与 WS RPC 通道。 |
+
+#### REST、Agent、存储、代理与 PDF 接口（`^~ /api/`）
+
+| 方法 | 合法路径 | 鉴权方式 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | 无 | 存活探针（`{ ok, status, uptimeSec, authMode }`）。 |
+| `POST` | `/api/auth/session` | 同源 / CORS `Origin` | 当配置 `AUTH_SESSION_SECRET` 时签发 1 小时 HMAC 会话令牌与 `HttpOnly` Cookie（`atlas_session`）。 |
+| `GET` | `/api/room/stats`、`/api/rooms` | 会话鉴权（启用时） | 查询活跃 WS 房间统计与 `/data/atlas` 持久化房间列表。 |
+| `GET` | `/api/blueprint`、`/api/rooms/<roomPath>/blueprint` | 会话鉴权（启用时） | 读取房间权威蓝图与 `serverRevision`。 |
+| `POST` | `/api/blueprint/publish`、`/api/rooms/<roomPath>/blueprint/publish` | `X-Blueprint-Save-Key`（+ 会话） | 发布房间蓝图基线、写入历史并同步在线 WS 成员。 |
+| `GET` | `/api/history`、`/api/rooms/<roomPath>/history` | 会话鉴权（启用时） | 查询房间版本历史（支持 `?nodeId=` 单组件过滤）。 |
+| `POST` | `/api/rollback`、`/api/rooms/<roomPath>/rollback` | `X-Blueprint-Save-Key` 或 `X-Agent-Api-Key` | 回档至指定 `version` 并向 WS 成员广播。 |
+| `GET` | `/api/agent/schema` | 无 | 面向 AI Agent 的自描述工具 Schema 与内置模板目录。 |
+| `GET` | `/api/agent/state`、`/api/rooms/<roomPath>/agent/state` | `X-Agent-Api-Key`（或 `X-Blueprint-Save-Key`） | 刷盘待处理 WS 编辑并返回紧凑房间状态与 `revision`（`?full=1` 返回完整蓝图）。 |
+| `POST` | `/api/ops`、`/api/rooms/<roomPath>/ops` | `X-Agent-Api-Key`（或 `X-Blueprint-Save-Key`） | 原子批量操作（单次最多 50 条，支持 `expectedRevision` 乐观锁与 `dryRun`）。 |
+| `GET` / `POST` | `/api/storage/status`、`/api/storage/upload`、`/api/storage/files/*`、`/api/storage/fetch-url` | 会话鉴权 / `STORAGE_FETCH_KEY` | 对接内置 `s3proxy` 提供对象上传与访问（`fetch-url` 受 `ENABLE_THIRD_PARTY_PROXY` 总开关控制）。 |
+| `GET` | `/api/proxy/status` | 会话鉴权（启用时） | 查看出站代理开关、白名单与限流状态（`ENABLE_THIRD_PARTY_PROXY` 默认关闭）。 |
+| `POST` | `/api/proxy` | `X-Proxy-Access-Key` / `X-Blueprint-Save-Key` / 会话 | 防 SSRF 出站 HTTP 代理（DNS 固定、拦截私网与元数据 IP）。 |
+| `GET` | `/api/proxy/binary` | 限流 + 防 SSRF | 远程二进制代理（上限 50 MB，开启时可用，默认关闭返回 `403`）。 |
+| `POST` | `/api/pdf/upload`、`/api/pdf/unpack`、`/api/pdf/unpack-upload` | 会话鉴权（启用时） | 上传或拉取 PDF（上限 50 MB）并通过 `pdftoppm` 拆页为 PNG。 |
+| `GET` | `/api/pdf/:id`、`/api/pdf/:id/meta`、`/api/pdf/:id/page/:page` | 会话鉴权（启用时） | 读取原始 PDF、页数元数据或按 `?dpi=150\|220\|300\|400` 渲染指定页。 |
+
+### 2. `elyfn`（`127.0.0.1:3000` 或 `ELYFN_UPSTREAM`）
+
+目录名与函数/文件名仅允许 `[a-zA-Z0-9_-]+`，源码上传支持 `.js` / `.ts`。
+
+| 方法 | 合法路径 | Nginx 匹配条件 | 鉴权头 | 说明 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/` | 仅 `Host: fn.*` / `elyfn.*` | 无 | 引擎状态 JSON。 |
+| `GET` | `/catalog` | `= /catalog`（或 `Host: fn.*`） | `Authorization: Bearer <ELYFN_EXEC_KEY>`（未配置则公开） | 已部署可调用函数只读目录（不含源码）。 |
+| `GET` | `/jobs`、`/jobs/:id` | `= /jobs`、`^~ /jobs/`（或 `Host: fn.*`） | `Authorization: Bearer <ELYFN_EXEC_KEY>`（未配置则公开） | 查询最近异步任务列表或轮询单个后台任务状态与结果。 |
+| `GET` | `/manage`、`/manage/` | `= /manage`、`^~ /manage/`（或 `Host: fn.*`） | 无（仅 HTML 外壳） | 可视化开发控制台（在浏览器中输入 `ELYFN_ADMIN_KEY`）。 |
+| `GET` | `/manage/list` | `^~ /manage/`（或 `Host: fn.*`） | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | 列出 `/data/elyfn` 下所有目录与 `.js` 模块。 |
+| `DELETE` | `/manage/<folder>/<filename>` | `^~ /manage/`（或 `Host: fn.*`） | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | 原子删除对应编译产物与源码并即时下线。 |
+| `PUT` | `/<folder>/<filename>.js`、`.ts` | 正则 `^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(js\|ts)$` | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | 上传 multipart `file`，编译 `.ts` 并在隔离测试池运行 `testCases`，失败自动回滚。 |
+| `GET` | `/<folder>/<filename>.js`、`.ts` | 同上 | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | 下载已存储的 `.js` / `.ts` 源码。 |
+| `POST` | `/<folder>/<filename>`（可带或不带 `.js`/`.ts`） | 正则或两段 `POST` 分流 | `Authorization: Bearer <ELYFN_EXEC_KEY>`（未配置则公开） | 在受内存/超时限制的 `worker_threads` 池中执行 `main(payload)`（支持 `?async=1` / `X-Elyfn-Async: 1`）。 |
+
+### 3. `git-gateway`（`127.0.0.1:8000`）
+
+`<repo_path>` 对应白名单中的 `<owner>/<repo>`（默认规则见 [`config/repos.txt`](config/repos.txt)）或 `REPO_ALIASES` 别名。
+
+| 方法 | 合法路径 | Nginx 匹配条件 | 鉴权头 | 说明 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/` | 仅 `Host: git.*` / `git-gateway.*` | 无 | 网关发现信息 JSON。 |
+| `GET` | `/repos` | `= /repos`（或 `Host: git.*`） | 无 | 白名单仓库与别名只读目录。 |
+| `GET` | `/health` | `= /health`（或 `Host: git.*`） | 无 | 健康状态、GitHub 凭据来源（`gh_hosts_yml` / `gh_cli` / `env`）与规则计数。 |
+| `GET` | `/admin`、`/admin/` | `= /admin`、`^~ /admin/` | 无（仅 HTML 外壳） | Prompt、TODO、仓库发现与 GitHub 鉴权诊断控制台（零密钥泄露）。 |
+| `GET`、`PUT` | `/admin/prompt` | `^~ /admin/`（或 `Host: git.*`） | `Authorization: Bearer <ADMIN_TOKEN>`（或 `X-Admin-Token`） | 读写全局 Agent 引导 Prompt。 |
+| `GET`、`PUT`、`DELETE` | `/admin/<repo_path>/prompt` | `^~ /admin/`（或 `Host: git.*`） | `Authorization: Bearer <ADMIN_TOKEN>` | 读写或删除单仓库 Prompt 覆盖。 |
+| `GET`、`PUT` | `/admin/<repo_path>/todo` | `^~ /admin/`（或 `Host: git.*`） | `Authorization: Bearer <ADMIN_TOKEN>` | 读写仓库持久化 TODO Markdown。 |
+| `GET` | `/<owner>/<repo>` | 两段 `GET` 非 HTML 或带 `?format=`（或 `Host: git.*`） | 无 | 渲染 Agent 引导说明与 TODO 快照（默认 Markdown，支持 `?format=json`）。 |
+| `GET` | `/<repo_path>/todo` | 正则 `^/.+/todo$` | 无 | 读取仓库实时 TODO（Markdown / JSON）。 |
+| `GET`、`POST` | `/<repo_path>(.git)/info/refs`、`git-upload-pack` | 后缀正则 | 无（`git-receive-pack` 恒 `403`） | 只读 Git Smart-HTTP `clone` / `fetch` 代理，严格禁止直接 `git push`。 |
+| `POST` | `/<repo_path>/patches` | 正则 `^/.+/patches$` | 无（需 `nickname` + `base_branch`） | 校验补丁（拦截直接工作流与间接 CI 执行面、路径穿越及符号链接），隔离 worktree 应用并自动创建/复用 GitHub PR。 |
+| `GET` | `/<repo_path>/prs`、`prs/<n>/ci`、`prs/<n>/logs`、`actions/jobs/<job_id>/logs` | 后缀正则 | 无 | 查询 PR 列表、聚合 CI 状态与脱敏后的失败 Job 日志。 |
+
+### 4. `pi-runner`（`127.0.0.1:4000` 或 `PI_RUNNER_UPSTREAM`）
+
+统一接入 12 大 Coding Agent CLI，经由 `:8080` 的 `^~ /pi/` 前缀零前缀透传（同时支持虚拟主机 `Host: pi.*`、`pi-runner.*`、`editor.*`），由 `pi-runner` 自行控制 `PI_FRAME_ANCESTORS` CSP 嵌入策略：
+
+| 方法 | 合法路径 | 鉴权与权限边界 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/pi/health` | 无 | 健康检查与宿主机各 Agent CLI 安装状态探测。 |
+| `GET` | `/pi/ui/:room/:nodeId`（别名 `/pi/session/:room/:nodeId`） | UI 外壳公开 | 单会话独立 Harness HTML 控制台。 |
+| `GET` | `/pi/editor/:room/:nodeId` | UI 外壳公开 | 独立代码编辑器与 Diff 站点（L1 一键唤起本机/SSH VS Code + L2 Monaco Editor & DiffEditor，支持 `?file=` 与 `?tab=diff`）。 |
+| `GET` | `/pi/admin-ui`（别名 `/pi/backends`） | UI 外壳公开 | 12 大 Agent 网关探知、协议切换与在线联调控制台。 |
+| `GET` | `/pi/overview`（别名 `/pi/timeline`、`/pi/traces`） | UI 外壳公开 | 多会话总览与多泳道时间线控制台。 |
+| `GET` | `/pi/terminal/:room/:nodeId` | UI 外壳公开 | 独立 Web 终端透传页（配套 `protocol: "terminal"`）。 |
+| `POST` | `/pi/public/:room/:nodeId/run` | 访客受限模式 | 校验 Atlas 权威底座白名单，工具集锁定只读。 |
+| `GET` | `/pi/runs/:runId/stream` | 按会话鉴权 | 实时 SSE 事件流（Nginx 关闭缓冲，超时 3600s）。 |
+| `*` | `/pi/admin/*` | `PI_ADMIN_KEY`（与 `AGENT_API_KEY` 严格分离） | 管理员高权限接口（含全局多路复用 SSE `/pi/admin/events/stream`、会话控制与文件/Git 操作），内置渐进式 IP 防爆破锁定。 |
+
+### 5. `s3proxy`（`127.0.0.1:9000`，仅容器内部）
+
+默认开启（`ENABLE_S3_STORAGE=true`），首次启动根据 `.env` 自动生成 `/data/s3/config.json`（权限 `0600`），为内部服务提供本地热存储（`/data/s3/hot`）。填写 `S3_COLD_ENDPOINT` 与 `S3_COLD_BUCKET` 后自动启用远程 S3/R2 冷池分层代理。
+
+## 关键配置与运维注意事项
+
+### 环境变量要点（完整模板见 [`.env.example`](.env.example)）
+
+* **Atlas 前端与代理**：
+  * `VITE_BACKEND_WS_URL` 默认 `/ws`，运行时自动解析为 `ws(s)://<current-host>/ws`，同一镜像无需重编即可用于 `localhost`、局域网 IP 或外部 HTTPS 反代；如需指定固定外部 WS 地址，修改后执行 `docker compose up -d --build`。
+  * `VITE_FORCE_BACKEND_PROXY` 默认 `false`，浏览器直连同源 `elyfn` / `git-gateway`；`ENABLE_THIRD_PARTY_PROXY` 默认 `false`（`.env.example` 中 `PROXY_ALLOWED_HOSTS` 默认仅放行 `api.github.com`）。
+  * `AUTH_SESSION_SECRET` 留空时会跳过 WebSocket 会话校验；公网或多人环境务必配置 32 位以上随机密钥。
+* **GitHub 凭据借用（容器内零 `gh` 包）**：`git-gateway` 按以下优先级读取 GitHub 凭据：
+  1. **环境变量 Token**：在 `.env` 设置 `GH_TOKEN` 或 `GITHUB_TOKEN`。
+  2. **宿主机 `gh` OAuth 配置挂载**：`docker-compose.yml` 默认只读挂载 `${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro`（纯 Node 解析 `hosts.yml`；Windows 可设 `GH_HOST_CONFIG_DIR=C:/Users/<you>/AppData/Roaming/GitHub CLI`）。
+  3. **宿主机 `gh` 可执行文件**：通过 `GH_CLI_PATH` 指定。
+* **受限网络 / 代理上网**：若容器内 `git-gateway` 访问 GitHub 超时（`502`），请在 `.env` 配置 `HTTP_PROXY`、`HTTPS_PROXY`、**`NODE_USE_ENV_PROXY=1`**（Node 内置 `fetch` 默认不读代理变量）以及包含容器内网与服务名的 `NO_PROXY`。
+* **内置 Atlas MCP Server（stdio）**：
+
+```bash
+docker exec -i atlas-workshop \
+  env ATLAS_BASE_URL=http://127.0.0.1:8787 \
+      AGENT_API_KEY=<your-agent-api-key> \
+      ATLAS_DEFAULT_ROOM=atlas-main \
+  node /app/atlas/dist-server/mcp-server.mjs
+```
+
+### 生产运维常见陷阱
+
+* **Healthcheck 与 `/catalog` 鉴权**：当配置了 `ELYFN_EXEC_KEY` 时，`GET /catalog` 无鉴权头会返回 `401`。[`docker-compose.yml`](docker-compose.yml) 已在 healthcheck 中使用容器内展开的 `-H "Authorization: Bearer $$ELYFN_EXEC_KEY"`（避免 `docker compose config` 泄露明文密钥），并设置 `start_period: 90s` 覆盖宿主机服务慢启动。
+* **Linux 下的 `host.docker.internal`**：主 [`docker-compose.yml`](docker-compose.yml) 已内置 `extra_hosts: ["host.docker.internal:host-gateway"]`，确保无论单独使用主 compose 还是叠加 `host-*.yml` 重建，容器都能解析宿主机网关。
+* **避免端口 `:3000` 孤儿进程抢占**：切换到 `systemd` 管理宿主机 `elyfn` 时，务必清理旧的手工 `nohup` 进程；否则 `systemd` 新进程抢不到端口会反复重启但状态仍显示 `active`，实际响应的是旧密钥旧代码。可用 `ss -ltnp | grep ':3000 '` 核对真实 PID 与 `systemctl show atlas-host-elyfn -p MainPID`。
+
+## 验证、测试与 CI
+
+### 本地一键验收（[`scripts/verify-all.sh`](scripts/verify-all.sh)）
+
+```bash
+./scripts/verify-all.sh --unit    # 仅运行单元测试
+./scripts/verify-all.sh --quick   # 单元测试 + 运行态新鲜度（18 项）+ 变异校验
+./scripts/verify-all.sh           # 完整 5 阶段：另加 20 项边界测试 + 4 场景冷启动（需宿主机 systemd）
+```
+
+### 测试分层与 CI 矩阵（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）
+
+每次推送 `main`、提交 PR 或手动触发 `workflow_dispatch` 时，基础单元测试与语法检查通过后，CI 会并行运行以下校验：
+
+| Job / 测试层 | 入口 | 覆盖范围 |
 | --- | --- | --- |
-| 多房间隔离 | 房间间数据互不可见，畸形房间路径拦截，管理员发布鉴权 | boundaries UC-ATLAS-01 |
-| Agent ops | 鉴权、乐观锁 409、`dryRun`、单次 50 条上限、沙箱原子回滚、连线样式钳位 | boundaries UC-ATLAS-02 |
-| 历史与回档 | 单组件 `?nodeId=` 精准过滤、管理员回档、版本边界 | boundaries UC-ATLAS-03 |
-| WebSocket | 握手校验 400、二进制帧拒绝、同房广播、跨房隔离 | boundaries UC-ATLAS-04 |
-| SSRF / 方法边界 | SSRF 拦截、405 方法边界、安全代理、PDF 文件头 | boundaries UC-ATLAS-05 |
-| Agent 协作 | schema 自省、模板实例化、注释 URL 拦截、级联删节点/边 | boundaries UC-ATLAS-06 |
-| CRDT | `(rev, cid)` LWW 确定性裁决，新成员全量快照 | boundaries UC-ATLAS-07 |
-| stdio MCP | JSON-RPC 2.0 闭环、乐观锁冲突、`-32601/-32700` | boundaries UC-ATLAS-08（三拓扑均实跑） |
-| 前端交互 | 拖节点、点选、拖画布、滚轮缩放、主题切换、`Ctrl+K` 搜索、导出下载、导入文件选择 | Playwright 13 项 |
+| `test`（单元与语法） | `npm run test:unit`、`node --check`、`bash -n` | Node 18 / 20 / 22 矩阵，覆盖全仓 JS 与 Shell 语法 |
+| `mutation`（安全变异） | `npm run test:mutation`（[`scripts/security-mutations.mjs`](scripts/security-mutations.mjs)） | 将安全与配置防线逐项改回漏洞版本，验证守护测试必红（`survived=0`） |
+| `ui-playwright`（浏览器 UI） | [`tests/ui/canvas.spec.ts`](tests/ui/canvas.spec.ts)、[`tests/ui/http-ws.spec.ts`](tests/ui/http-ws.spec.ts) | Chromium + Playwright 13 项：种子节点加载、拖拽/点选节点、平移缩放、主题切换、`Ctrl+K` 搜索、导出下载、导入文件选择、elyfn 管理页、health/schema、未授权 401 与 WS 握手 |
+| `e2e-all-in-one` | `smoke-test.sh` + 20 项 [`tests/boundaries.test.mjs`](tests/boundaries.test.mjs) | 5 服务 + Nginx 全内置单容器；依次测试 `ENABLE_THIRD_PARTY_PROXY=false`（默认关闭）与 `true`（SSRF 拦截）两态 |
+| `e2e-hybrid` | `smoke-test.sh` + 20 项 boundaries | 容器内置 `atlas` / `git-gateway` / `s3proxy` / `nginx`，宿主机外置 `elyfn`（`:3000`）与 `pi-runner`（`:4000`） |
+| `e2e-native` | [`scripts/ci-host-stack.sh`](scripts/ci-host-stack.sh) + 20 项 boundaries | 无 Docker，宿主机原生构建并启动全部 5 服务 + Nginx，含 stdio MCP 闭环 |
 
-### 3. elyfn 函数服务
+### 已验证能力摘要（20 项 HTTP/WS 边界）
 
-| 功能 | 已验证行为 | 测试层 |
+| 模块 | 用例编号 | 已验证核心边界 |
 | --- | --- | --- |
-| 读写分离 | Admin 管理面 vs 只读目录/调用面严格隔离 | boundaries UC-ELYFN-01 |
-| 上传与回滚 | 扩展名/标识符校验、`testCases` 失败原子回滚、TypeScript 上传编译 | boundaries UC-ELYFN-02 |
-| Worker 隔离 | 环境变量白名单、空体兜底、404、运行时异常不崩服 | boundaries UC-ELYFN-03 |
-| 异步任务 | `?async=1` / `X-Elyfn-Async: 1` 提交、`/jobs/:id` 轮询边界 | boundaries UC-ELYFN-04 |
-| 路由边界 | OPTIONS 分发、空表单 4xx、非法标识符 400、删除即时下线 | boundaries UC-ELYFN-05 |
+| 统一入口与路由 | `UC-GW-01` ~ `03` | 两段路径分流、`/room` 逃逸拦截、虚拟主机分发、静态不可变缓存与安全头、管理页零密钥泄露 |
+| Atlas 画布 | `UC-ATLAS-01` ~ `08` | 多房间隔离、Agent Ops 鉴权/409 乐观锁/50 条上限/原子回滚、单节点历史与管理员回档、WS 握手与跨房隔离、SSRF/PDF 边界、schema/模板/级联删除、CRDT LWW 收敛、stdio MCP JSON-RPC 闭环 |
+| elyfn 函数引擎 | `UC-ELYFN-01` ~ `05` | Admin 与只读调用面隔离、TS 编译与 `testCases` 失败原子回滚、Worker 环境变量白名单隔离、异步任务 `/jobs/:id`、OPTIONS/删除即时下线 |
+| git-gateway | `UC-GIT-01` ~ `04` | 只读 Smart-HTTP clone、HPP 与直接 Push 403、Patch 路径编码/符号链接/越权防投毒、公开页与 `/admin/*` 鉴权、仓库级 Prompt 覆盖与清理 |
 
-### 4. git-gateway
+### 当前未覆盖范围与构建说明
 
-| 功能 | 已验证行为 | 测试层 |
-| --- | --- | --- |
-| 只读 Git | Smart-HTTP clone、HPP 参数污染拦截、直接 Push 403 | boundaries UC-GIT-01 |
-| Patch 防投毒 | 保留昵称 400、明文/八进制路径绕过 403、符号链接二层拦截 403、越权仓库 403 | boundaries UC-GIT-02 |
-| 公开页与鉴权 | 引导页/TODO 公开读、查询越界 400、`/admin/*` 鉴权与恢复清理 | boundaries UC-GIT-03 |
-| Prompt 管理 | 动态覆盖/删除、方法边界 400/404/405 | boundaries UC-GIT-04 |
-
-### 5. 出站代理与 PDF
-
-| 场景 | 已验证行为 | 测试层 |
-| --- | --- | --- |
-| 代理关闭（默认） | `/api/proxy/status.enabled=false`，`/api/proxy/binary` 一律 403 | boundaries（All-in-One 第一遍 / Native / Hybrid） |
-| 代理开启 | `file://` → 400、内嵌凭据 → 400、localhost/元数据 → 403 | boundaries（All-in-One 重启后第二遍） |
-| PDF | 空体/伪文件头 400、合法 PDF 200、缺失 404、两页 unpack、越界页 404 | boundaries UC-ATLAS-05 |
-
-### 6. 部署形态
-
-| 形态 | 已验证内容 |
-| --- | --- |
-| All-in-One Container | 全栈健康、smoke、20 项 boundaries（代理关/开各一遍）、MCP、UI |
-| Hybrid（容器 + 宿主 elyfn/pi-runner） | 宿主服务 `0.0.0.0` 可达、`host.docker.internal` 上游、20 项 boundaries |
-| Native（无 Docker） | 5 服务 + nginx 原生启动、stdio MCP、20 项 boundaries |
-
-### 当前未覆盖
-
-- **S3 功能级**：Atlas E2E 只验配置与 9000 端口，未跑上传/预签名/webhook（在 `s3proxy` 仓库自身测试中）
-- **pi-runner 真实 Agent**：单测使用模拟后端，未接真实 `pi/claude/codex`；pi-runner 的 Web UI 暂无 Playwright
-- **跨浏览器 / 移动端 / a11y / 压测**：目前仅 Chromium、桌面视口
+* **未覆盖项**：`s3proxy` 仅验证配置与 `:9000` 端口监听（对象上传/预签名/webhook 在 `s3proxy` 上游仓库测试）；`pi-runner` 单测使用模拟后端且暂无 Playwright UI 测试；浏览器测试目前仅覆盖桌面端 Chromium。
+* **上游实时缓存失效**：CI Docker 构建前会通过 `git ls-remote` 获取 5 个上游仓库最新 commit SHA 注入 `*_CACHEBUST`，上游无变动时直接命中 Buildx GHA 缓存；手动触发 `workflow_dispatch` 时可勾选 `cachebust` 强制全量重编。
+* **CI 专用变量**：CI 中会设置 `ATLAS_DISABLE_RATE_LIMIT=1` 与 `PROXY_RATE_LIMIT_PER_MIN=100000` 以适配高频边界测试，本地默认不关闭限流。Playwright 仅在 GitHub Actions 中按需安装，本地无需预装浏览器。
 
 ### 每条测试的目的
 
@@ -120,277 +272,41 @@ Verify all three services through the single exposed port:
 
 | 用例 | 目的（防什么回归） |
 | --- | --- |
-| UC-GW-01 | 保证单端口多路径与 Host 虚拟主机分流正确，防止 `/room` 逃逸串到仓库路由。 |
-| UC-GW-02 | 保证静态缓存、安全头、HTTPS 协议头与 SPA 兜底不回归，避免刷新 404 或混合内容。 |
-| UC-GW-03 | 保证管理页只返回 HTML 外壳、不泄露密钥，同时 API 仍受鉴权保护。 |
-| UC-ATLAS-01 | 防止跨房间数据泄露、畸形房间路径与未授权发布。 |
-| UC-ATLAS-02 | 守住 Agent 写操作的鉴权、并发冲突 409、批量上限与失败原子回滚。 |
-| UC-ATLAS-03 | 保证历史按节点精准过滤，且只有管理员能回档。 |
-| UC-ATLAS-04 | 防止非法 WS 握手、二进制帧与跨房广播造成串房或服务崩溃。 |
-| UC-ATLAS-05 | 防止 SSRF、错误 HTTP 方法与恶意 PDF 头绕过安全边界。 |
-| UC-ATLAS-06 | 保证 Agent 自省、模板实例化、注释 URL 校验与级联删除行为一致。 |
-| UC-ATLAS-07 | 保证并发 CRDT 以 `(rev, cid)` 确定性收敛，新成员能拿到全量快照。 |
-| UC-ATLAS-08 | 保证内置 stdio MCP 的 JSON-RPC 闭环与错误码（-32601/-32700）正确。 |
-| UC-ELYFN-01 | 防止只读调用面越权访问 Admin 管理面。 |
-| UC-ELYFN-02 | 防止非法扩展名/标识符与失败上传留下脏数据。 |
-| UC-ELYFN-03 | 防止 Worker 读到宿主敏感环境变量，或异常请求拖垮服务。 |
-| UC-ELYFN-04 | 保证异步任务提交、状态流转与 `/jobs/:id` 轮询边界正确。 |
-| UC-ELYFN-05 | 保证 OPTIONS、空表单、非法标识符、删除下线等路由边界一致。 |
-| UC-GIT-01 | 防止写权限缺失与 HPP 参数污染导致仓库被直接 Push。 |
-| UC-GIT-02 | 防止 patch 通过路径编码、符号链接或越权仓库向 CI 投毒。 |
-| UC-GIT-03 | 保证引导页/TODO 可公开读，但 `/admin` 必须鉴权。 |
-| UC-GIT-04 | 保证仓库级 Prompt 的动态覆盖、删除与方法边界正确。 |
+| `UC-GW-01` | 保证单端口多路径与 Host 虚拟主机分流正确，防止 `/room` 逃逸串到仓库路由。 |
+| `UC-GW-02` | 保证静态缓存、安全头、HTTPS 协议头与 SPA 兜底不回归。 |
+| `UC-GW-03` | 保证管理页只返回外壳、不泄露密钥，同时 API 仍鉴权。 |
+| `UC-ATLAS-01` | 防止跨房间数据泄露、畸形房间路径与未授权发布。 |
+| `UC-ATLAS-02` | 守住 Agent 写操作的鉴权、并发 409、批量上限与失败回滚。 |
+| `UC-ATLAS-03` | 保证历史按节点过滤，且只有管理员能回档。 |
+| `UC-ATLAS-04` | 防止非法 WS 握手、二进制帧与跨房广播导致串房或崩溃。 |
+| `UC-ATLAS-05` | 防止 SSRF、错误方法与恶意 PDF 头绕过安全边界。 |
+| `UC-ATLAS-06` | 保证 Agent 自省、模板、注释 URL 校验与级联删除一致。 |
+| `UC-ATLAS-07` | 保证并发 CRDT 确定性收敛，新成员拿到全量快照。 |
+| `UC-ATLAS-08` | 保证 stdio MCP JSON-RPC 闭环与错误码正确。 |
+| `UC-ELYFN-01` | 防止只读调用面越权访问 Admin 管理面。 |
+| `UC-ELYFN-02` | 防止非法扩展名/标识符与失败上传留下脏数据。 |
+| `UC-ELYFN-03` | 防止 Worker 读取宿主敏感环境或异常拖垮服务。 |
+| `UC-ELYFN-04` | 保证异步任务提交、状态流转与轮询边界正确。 |
+| `UC-ELYFN-05` | 保证 OPTIONS、空表单、非法 ID、删除下线的路由边界一致。 |
+| `UC-GIT-01` | 防止写权限缺失与 HPP 污染导致仓库被直接 Push。 |
+| `UC-GIT-02` | 防止 patch 通过路径编码、符号链接或越权仓库投毒 CI。 |
+| `UC-GIT-03` | 保证公开页可读，但 `/admin` 必须鉴权。 |
+| `UC-GIT-04` | 保证仓库级 Prompt 覆盖、删除与方法边界正确。 |
 
 #### 浏览器 UI / HTTP / WS（Playwright，13 项）
 
 | 用例 | 目的（防什么回归） |
 | --- | --- |
-| loads canvas with seed nodes | 确认画布与种子数据能渲染，作为所有前端交互的基线。 |
-| drags a node and its transform changes | 验证真实鼠标拖拽会改变节点位置，而不是只更新内部状态。 |
-| clicking a node selects it | 验证点击能进入选中态，保证后续编辑/删除有正确目标。 |
-| pans the canvas | 验证拖动画布可平移视口，确保大画布可导航。 |
-| zooms with the mouse wheel | 验证滚轮缩放生效，防止视图控制失效。 |
-| theme toggle reacts to click | 验证主题按钮能切换，保证明暗模式可用。 |
-| Ctrl+K opens the search palette | 验证快捷搜索面板能打开，保证节点/坐标跳转入口可用。 |
-| export blueprint triggers a JSON download | 验证导出会真正触发 JSON 下载，保证蓝图可备份。 |
-| import button opens a file chooser | 验证导入会弹出文件选择器，保证蓝图可恢复。 |
-| elyfn manage page renders | 验证 elyfn 管理页可访问并渲染，保证运维入口可用。 |
-| health and agent schema respond | 验证探活与 Agent 契约接口公开可用。 |
-| agent ops without key is rejected | 验证无密钥的写操作被拒，防止匿名改图。 |
-| websocket handshake opens and closes cleanly | 验证 WS 握手成功，保证实时协作链路可用。 |
-
----
-
-## Routing Overview (Zero Prefix Modification)
-
-All traffic enters container port `8080` (`nginx`, running rootless as UID `1000` / `node`):
-
-* **Single-host mode** (`default_server` — works on `localhost:8080` or single-hostname proxies like Cloud Shell Web Preview):
-  Routes by exact path, prefix (`^~`), regex, HTTP method, `?format=`, and `Accept` header.
-* **Subdomain virtual-host mode** (same port `8080`, zero path collisions including `GET /`):
-  * `Host: fn.*` or `elyfn.*` → **all paths** go directly to `elyfn` (`127.0.0.1:3000`).
-  * `Host: git.*` or `git-gateway.*` → **all paths** go directly to `git-gateway` (`127.0.0.1:8000`).
-
-![Atlas Workshop Path Ownership Diagram](docs/path-ownership.svg)
-
----
-
-## Complete Legal Path Reference
-
-### 1. `atlas-hybrid-canvas` (`127.0.0.1:8787`)
-
-#### Frontend, Rooms & Real-Time Sync
-
-| Method / Protocol | Legal Path Set | Routing Condition (Nginx) | What It Serves |
-| --- | --- | --- | --- |
-| `GET` | `/` | Default host (`= /`) | Atlas Hybrid Canvas web app (`dist/index.html`, default room `atlas-main`). |
-| `GET` | `/assets/*` | Default host (`^~ /assets/`) | Vite-built static JS/CSS chunks. |
-| `GET` | `/room/<roomPath>`, `/r/<roomPath>` | Default host (`^~ /room/`, `^~ /r/`) | Atlas SPA routed to `<roomPath>` (e.g. `/room/team/design`). |
-| `GET` | `/<seg1>` (not `/health`), `/<seg1>/<seg2>` (HTML), `/<seg1>/<seg2>/<seg3>...` (non-git suffix) | Default host fallback / 2-seg `Accept: text/html` without `?format=` | Atlas SPA room URLs (e.g. `/alpha`, `/team/design` opened in a browser). |
-| `WS` | `/ws`, `/ws/<roomPath>` | Default host (`^~ /ws`, HTTP `101` Upgrade) | Real-time CRDT room collaboration (`/ws/<room>?cid=<id>` or `?room=`) and WS RPC tunnel. |
-
-#### REST, Agent, Proxy & PDF APIs (`/api/*`, all under `^~ /api/`)
-
-| Method | Legal Path Set | Auth Header / Cookie | What It Serves |
-| --- | --- | --- | --- |
-| `GET` | `/api/health` | None | Liveness probe (`{ ok, status, uptimeSec, authMode }`). |
-| `POST` | `/api/auth/session` | Same-origin / CORS `Origin` | Issues signed 1h HMAC session token & `HttpOnly` cookie (`atlas_session`) when `AUTH_SESSION_SECRET` is set. |
-| `GET` | `/api/room/stats` | Session auth (if enabled) | Active WS room count, member count, and RPC forward count. |
-| `GET` | `/api/rooms` | Session auth (if enabled) | Lists active WS rooms and persisted room files under `/data/atlas`. |
-| `GET` | `/api/blueprint`, `/api/rooms/<roomPath>/blueprint` | Session auth (if enabled) | Reads authoritative saved room blueprint & `serverRevision`. |
-| `POST` | `/api/blueprint/publish`, `/api/rooms/<roomPath>/blueprint/publish` | `X-Blueprint-Save-Key` (+ session) | Publishes room blueprint baseline, writes history entry, and syncs live WS room peers. |
-| `GET` | `/api/history`, `/api/rooms/<roomPath>/history` | Session auth (if enabled) | Lists saved revision history entries for a room. |
-| `POST` | `/api/rollback`, `/api/rooms/<roomPath>/rollback` | `X-Blueprint-Save-Key` or `X-Agent-Api-Key` | Rolls back a room to a target `version` and broadcasts the restored blueprint to WS peers. |
-| `GET` | `/api/agent/schema` | None | Self-describing JSON tool schemas and built-in widget/annotation template catalog for AI agents. |
-| `GET` | `/api/agent/state`, `/api/rooms/<roomPath>/agent/state` | `X-Agent-Api-Key` (or `X-Blueprint-Save-Key`) | Flushes pending WS edits and returns compact room summary + `revision` (`?full=1` includes full blueprint). |
-| `POST` | `/api/ops`, `/api/rooms/<roomPath>/ops` | `X-Agent-Api-Key` (or `X-Blueprint-Save-Key`) | Atomic batch ops (`create_from_template`, `create_widget`, `update_widget`, `delete_widget`, `create_annotation`, `update_annotation`, `delete_annotation`, `connect_edge`, `delete_edge`) with `expectedRevision` & `dryRun`. |
-| `GET` | `/api/proxy/status` | Session auth (if enabled) | Reports outbound proxy allowlist, rate limit, and whether an upstream secret is configured. |
-| `POST` | `/api/proxy` | `X-Proxy-Access-Key` / `X-Blueprint-Save-Key` / session | SSRF-hardened outbound HTTP proxy (DNS pinning, blocks private/metadata IPs, optional secret injection). |
-| `GET` | `/api/proxy/binary` | Rate-limited (SSRF-hardened) | Proxies remote binary responses (up to 50 MB, `nosniff` content-type sanitization). |
-| `POST` | `/api/pdf/upload` | Session auth (if enabled) | Uploads raw `application/pdf` binary (up to 50 MB) and returns `/api/pdf/<id>`. |
-| `POST` | `/api/pdf/unpack` | Session auth (if enabled) | Fetches a remote PDF URL (SSRF-checked) and unpacks pages via `pdftoppm`. |
-| `POST` | `/api/pdf/unpack-upload` | Session auth (if enabled) | Uploads raw `application/pdf` binary and unpacks pages to PNG via `pdftoppm`. |
-| `GET` | `/api/pdf/:id/meta` | Session auth (if enabled) | Returns unpacked PDF metadata (`totalPages`, etc.). |
-| `GET` | `/api/pdf/:id/page/:page` | Session auth (if enabled) | Renders/serves PNG image for PDF page `:page` (supports `?dpi=150\|220\|300\|400`). |
-| `GET` | `/api/pdf/:id` | Session auth (if enabled) | Serves raw uploaded PDF file. |
-
----
-
-### 2. `elyfn` (`127.0.0.1:3000`)
-
-Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads require `.js` or `.ts` extension).
-
-| Method | Legal Path Set | Routing Condition (Nginx) | Auth Header | What It Serves |
-| --- | --- | --- | --- | --- |
-| `GET` | `/` | `Host: fn.*` or `elyfn.*` only | None | Engine status JSON (`{ "message": "elyfn FaaS Engine is Running" }`). |
-| `GET` | `/catalog` | Exact `= /catalog` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_EXEC_KEY>` (open if unset) | Read-only catalog of deployed callable functions (no source code), used by Atlas `elyfn` card. |
-| `GET` | `/jobs`, `/jobs/:id` | Exact `= /jobs` / `^~ /jobs/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_EXEC_KEY>` (open if unset) | Lists recent async jobs or polls a background job's status (`running`/`completed`/`failed`) and result. |
-| `GET` | `/manage`, `/manage/` | `= /manage`, `^~ /manage/` (or `Host: fn.*`) | None (UI shell only) | Visual Developer Console for uploading/editing/testing JS/TS/agy/pi/gh functions (browser enters `ELYFN_ADMIN_KEY`). |
-| `GET` | `/manage/list` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Lists all deployed function folders and `.js` modules in `/data/elyfn`. |
-| `DELETE` | `/manage/<folder>/<filename>` | `^~ /manage/` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Atomically deletes compiled `.js` and `.ts` source for `<folder>/<filename>`. |
-| `PUT` | `/<folder>/<filename>.js`, `/<folder>/<filename>.ts` | Regex `^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(js\|ts)$` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Uploads multipart `file`, compiles `.ts` via `esbuild`, runs `testCases` in isolated test pool, and atomically activates function. |
-| `GET` | `/<folder>/<filename>.js`, `/<folder>/<filename>.ts` | Regex `^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+\.(js\|ts)$` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_ADMIN_KEY>` | Downloads stored `.js` or `.ts` source file as attachment. |
-| `POST` | `/<folder>/<filename>` (with or without `.js`/`.ts`) | Regex `.js\|.ts` or 2-segment `POST` `$two_seg_upstream` (or `Host: fn.*`) | `Authorization: Bearer <ELYFN_EXEC_KEY>` (open if unset) | Executes exported `main(payload)` in a memory/timeout-bounded Node `worker_threads` pool and returns JSON output. |
-
----
-
-### 3. `git-gateway` (`127.0.0.1:8000`)
-
-`<repo_path>` resolves to either `<owner>/<repo>` (default allowed repos in [config/repos.txt](config/repos.txt)) or a configured `REPO_ALIASES` mapping.
-
-| Method | Legal Path Set | Routing Condition (Nginx) | Auth Header | What It Serves |
-| --- | --- | --- | --- | --- |
-| `GET` | `/` | `Host: git.*` or `git-gateway.*` only | None | Gateway discovery JSON (active rules count, aliases, and endpoint templates). |
-| `GET` | `/repos` | Exact `= /repos` (or `Host: git.*`) | None | Read-only catalog of allowed repositories & aliases, used by Atlas `git-gateway` board card. |
-| `GET` | `/health` | Exact `= /health` (or `Host: git.*`) | None | Gateway health, GitHub token source (`gh_hosts_yml` / `gh_cli` / `env`), `github_token_hint`, `content_store` persistence mode, and rule count. |
-| `GET` | `/admin`, `/admin/` | `= /admin`, `^~ /admin/` (`Accept: text/html`, no `?format=json`) | None (UI shell only) | Visual Admin Console for prompts, repo TODOs, repo discovery, and GitHub auth diagnostics (zero secrets embedded). |
-| `GET`, `PUT` | `/admin/prompt` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Token`) | Reads or updates the persistent global agent onboarding prompt. |
-| `GET`, `PUT`, `DELETE` | `/admin/<repo_path>/prompt` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` | Reads, overrides, or deletes a repository-specific agent prompt. |
-| `GET`, `PUT` | `/admin/<repo_path>/todo` | `^~ /admin/` (or `Host: git.*`) | `Authorization: Bearer <ADMIN_TOKEN>` | Reads or updates a repository's persistent TODO Markdown list. |
-| `GET` | `/<owner>/<repo>` (any `<repo_path>` on `Host: git.*`) | 2-segment `GET` when `Accept` lacks `text/html` or `?format=` is set (or `Host: git.*`) | None | Rendered agent instructions + TODO snapshot (`text/markdown`, or JSON via `?format=json` / `Accept: application/json`). |
-| `GET` | `/<repo_path>/todo` | Suffix regex `^/.+/todo$` (or `Host: git.*`) | None | Live repository TODO list (`text/markdown`, or JSON via `?format=json`). |
-| `GET`, `POST` | `/<repo_path>(.git)/info/refs`, `/<repo_path>(.git)/git-upload-pack` | Suffix regex (or `Host: git.*`) | None (`git-receive-pack` always `403`) | Read-only Git Smart-HTTP `git clone` / `git fetch` proxy (`git push` strictly blocked). |
-| `POST` | `/<repo_path>/patches` | Suffix regex `^/.+/patches$` (or `Host: git.*`) | None (`nickname` + `base_branch` in query/JSON) | Validates patch (blocks `.github/workflows/*` & `.github/actions/*`), applies in isolated worktree, pushes `<nickname>/<base_branch>`, and opens/reuses a GitHub PR. |
-| `GET` | `/<repo_path>/prs` | Suffix regex `^/.+/prs$` (or `Host: git.*`) | None | Lists PRs for the repository (supports `?state=`, `?nickname=`, `?base_branch=`, `?limit=`). |
-| `GET` | `/<repo_path>/prs/<n>/ci` | Suffix regex `^/.+/prs/[0-9]+/ci$` (or `Host: git.*`) | None | Returns aggregated CI/CD status (`passed`/`failed`/`running`/`none`) and failed job list for PR `#<n>`. |
-| `GET` | `/<repo_path>/prs/<n>/logs` | Suffix regex `^/.+/prs/[0-9]+/logs$` (or `Host: git.*`) | None | Streams sanitized failed CI job logs for PR `#<n>` (`?tail=`, `?all=1`, `?format=json`). |
-| `GET` | `/<repo_path>/actions/jobs/<job_id>/logs` | Suffix regex `^/.+/actions/jobs/[0-9]+/logs$` (or `Host: git.*`) | None | Fetches sanitized log output for a specific GitHub Actions job ID. |
-
-### Single-Host Disambiguation Notes
-1. **`GET /`**: Always served by **Atlas Hybrid Canvas** on a single hostname; use `Host: fn.*` or `Host: git.*` to hit `elyfn` or `git-gateway` root `/`.
-2. **2-segment `GET /<seg1>/<seg2>` (without `.js`/`.ts`)**:
-   * Browser page load (`Accept: text/html` and no `?format=` query param) → **Atlas Hybrid Canvas** room `/<seg1>/<seg2>`.
-   * CLI / API / Agent (`Accept: */*`, `application/json`, `text/markdown`) or browser with `?format=md` / `?format=json` → **git-gateway** repo landing page.
-   * To open an Atlas room whose path matches a repository name in a browser, prefix with `/room/` (e.g. `/room/Hana-ame/elyfn`).
-3. **1-segment or 3+-segment `git-gateway` custom aliases (`REPO_ALIASES`)**:
-   * Sub-endpoints (`/<alias>/todo`, `/<alias>/patches`, `/<alias>.git/...`, `/<alias>/prs/...`) work on a single host; the bare `GET /<alias>` landing page requires `Host: git.*` if `<alias>` is not 2 segments (`<owner>/<repo>`).
-4. **Reserved single-host prefixes**: Atlas rooms cannot start with `/manage/` or `/admin/`, and Atlas does not reserve `/health`.
-
----
-
-## Configuration Notes
-
-* **Atlas Frontend Backend Mode (`VITE_BACKEND_WS_URL`) & Direct CORS (`VITE_FORCE_BACKEND_PROXY`)**:
-  * `VITE_BACKEND_WS_URL` defaults to `/ws` (auto-resolving `ws(s)://<current-host>/ws` at runtime), so the same Docker image works across `localhost`, LAN IPs, HTTPS reverse proxies, and Cloud Shell without rebuilding.
-  * `VITE_FORCE_BACKEND_PROXY` defaults to `false` in Docker so Atlas HTTP buttons and `ApiPollerBlock` fetch same-origin paths (such as `elyfn` and `git-gateway`) and CORS-enabled URLs directly from the browser instead of forcing `/api/proxy` (`PROXY_ALLOWED_HOSTS` defaults to `httpbin.org,api.github.com` in `.env.example`; Nginx preserves upstream `X-Forwarded-Proto` for external TLS proxies, and `entrypoint.sh` warns if default `change-me-*` keys are still in use).
-  * When exposing via HTTPS or a non-localhost domain (e.g. reverse proxy or Cloud Shell Web Preview), set `VITE_BACKEND_WS_URL` in `.env` and rebuild:
-    ```bash
-    VITE_BACKEND_WS_URL=wss://your-domain.example/ws docker compose up -d --build
-    ```
-* **`git-gateway` Base URL & Repo Rules**:
-  Leave `GIT_GATEWAY_PUBLIC_URL` empty to auto-infer the scheme & host from request headers (`TRUST_PROXY_HEADERS=true`), or set it explicitly (without any `/git` suffix).
-  Default repo rules are seeded from [config/repos.txt](config/repos.txt) to `/data/git-gateway/repos.txt` on first boot.
-* **GitHub Auth Borrowing for `git-gateway` (Zero `gh` Package Installed in Docker)**:
-  The Docker image intentionally omits `gh` (`apt` GitHub CLI) and resolves GitHub credentials cleanly in priority order:
-  * **Option 1 (Host `gh` `hosts.yml` mount)**: [docker-compose.yml](docker-compose.yml) mounts `${GH_HOST_CONFIG_DIR:-${HOME:-${USERPROFILE:-.}}/.config/gh}:/home/node/.config/gh:ro` (`git-gateway` parses `hosts.yml` in pure Node, reporting `github_token_source: "gh_hosts_yml"`). On Windows where native `gh` stores auth in `%APPDATA%\GitHub CLI`, set `GH_HOST_CONFIG_DIR=C:/Users/<you>/AppData/Roaming/GitHub CLI` in `.env` (or use `GH_TOKEN`).
-  * **Option 2 (Host `gh` binary via `GH_CLI_PATH`)**: Bind/point `GH_CLI_PATH` to host `gh` if needed.
-  * **Option 3 (Token env var)**: Set `GH_TOKEN` or `GITHUB_TOKEN` in `.env`. If none are configured, `/health` reports a clear `github_token_hint` and [scripts/entrypoint.sh](scripts/entrypoint.sh) prints a startup warning.
-* **Optional Host-Deployed `elyfn` Mode (`docker-compose.host-elyfn.yml` + `scripts/start-host-elyfn.*`)**:
-  Run `elyfn` directly on **Linux, macOS, or Windows** while keeping `:8080` single-port Nginx ingress inside Docker — letting uploaded `elyfn` functions invoke host Node.js and host CLIs (`agy`, `pi`, `gh` / `.exe` / `.cmd`) cleanly without baking them into the container:
-  ```bash
-  # Linux / macOS
-  ./scripts/start-host-elyfn.sh        # or: node scripts/start-host-elyfn.mjs
-  # Windows (PS)
-  ./scripts/start-host-elyfn.ps1       # or: node scripts/start-host-elyfn.mjs
-  # Windows (cmd)
-  scripts\start-host-elyfn.cmd
-
-  docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml up -d
-  ```
-  `start-host-elyfn.sh` binds to the Docker bridge IP (`docker0`, or `ELYFN_SOCKET` Unix domain socket); `start-host-elyfn.mjs` binds `docker0` on Linux or `0.0.0.0:3000` on Windows/macOS (for `host.docker.internal:3000`). All variants auto-detect `AGY_PATH` / `PI_PATH` / `GH_CLI_PATH` (preferring `.exe` before `.cmd` on Windows). To allow `elyfn` functions to run authenticated host CLIs (e.g. `gh`), opt in explicitly via `ELYFN_WORKER_ENV_ALLOW=HOME,GH_CONFIG_DIR` on Linux/macOS or `ELYFN_WORKER_ENV_ALLOW=USERPROFILE,APPDATA,LOCALAPPDATA` on Windows (or `ELYFN_FN_*` API keys).
-* **Optional 4-Container Isolated Deployment (`docker-compose.isolated.yml`)**:
-  While default single-container deployment assumes an Admin trust domain (`elyfn` never stores untrusted code and isolates worker env vars via allowlist), multi-admin or defense-in-depth deployments can isolate processes, volumes, secrets, and `~/.config/gh` into 4 read-only containers (`atlas`, `elyfn`, `git-gateway`, `nginx`) reusing the exact same image and zero-prefix routing:
-  ```bash
-  docker compose build
-  docker compose -f docker-compose.isolated.yml up -d
-  ```
-* **Atlas MCP Server (stdio)**:
-  Run the bundled MCP server inside the running container:
-  ```bash
-  docker exec -i atlas-workshop \
-    env ATLAS_BASE_URL=http://127.0.0.1:8787 \
-        AGENT_API_KEY=change-me-agent-key \
-        ATLAS_DEFAULT_ROOM=atlas-main \
-    node /app/atlas/dist-server/mcp-server.mjs
-  ```
-
-
-## 4. `pi-runner`（宿主机 Pi Coding Agent 桥接 + 单会话控制台 + Monaco 编辑器）
-
-* **路由入口**（经由 `:8080` 零前缀透传，同时支持虚拟主机 `Host: pi.*` / `pi-runner.*` / `editor.*`）：
-  * `GET /pi/health`：健康检查与宿主机 `pi` CLI 安装状态探测。
-  * `GET /pi/ui/:room/:nodeId`（别名 `/pi/session/:room/:nodeId`）：单会话独立 Harness HTML 控制台。
-  * `GET /pi/editor/:room/:nodeId`：独立代码编辑器与 Diff 站点（L1 一键唤起本机/SSH VS Code + L2 真 Monaco Editor & DiffEditor，支持 `?file=` 与 `?tab=diff`）。
-  * `POST /pi/public/:room/:nodeId/run`：访客受限模式（校验 Atlas 权威底座白名单，工具集锁死只读）。
-  * `/pi/admin/:room/:nodeId/*`：管理员高权限模式（`PI_ADMIN_KEY` 与 `AGENT_API_KEY` 严格分离，内置验证码式渐进 IP 防爆破锁定）。
-* **推荐混合启动方式**（Docker 跑 `canvas + git-gateway + nginx`，宿主机跑 `host-elyfn + host-pi-runner + pi`）：
-  ```bash
-  # Linux / macOS
-  ./scripts/start-host-elyfn.sh &
-  ./scripts/start-host-pi-runner.sh &
-
-  # Windows（分别开两个窗口，任意一种即可）
-  node scripts/start-host-elyfn.mjs
-  node scripts/start-host-pi-runner.mjs
-  # 或： .\scripts\start-host-elyfn.ps1   /   .\scripts\start-host-pi-runner.ps1
-  # 或： .\scripts\start-host-elyfn.cmd   /   .\scripts\start-host-pi-runner.cmd
-
-  docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml up -d
-  ```
-
-
----
-
-## CI 自动化测试与镜像构建说明
-
-### 测试分层
-
-| 层 | 入口 | 覆盖内容 |
-| --- | --- | --- |
-| 单元 / 语法 | `npm run test:unit`、`node --check`、`bash -n` | Node 18/20/22 矩阵；全部 JS 与 shell 语法 |
-| HTTP / WS 边界 | [`tests/boundaries.test.mjs`](tests/boundaries.test.mjs)（20 项） | 网关路由、Atlas Agent/WS CRDT、elyfn 读写隔离与异步 Job、git-gateway 克隆/防投毒/权限，含真实 WebSocket 握手、二进制帧拒绝、跨房隔离 |
-| 浏览器 UI | [`tests/ui/canvas.spec.ts`](tests/ui/canvas.spec.ts)、[`tests/ui/http-ws.spec.ts`](tests/ui/http-ws.spec.ts) | Playwright 真实鼠标操作：拖节点、点选、拖画布、滚轮缩放、主题切换；HTTP health/schema、未授权 401、WS 握手 |
-| 安全变异 | `scripts/security-mutations.mjs` | 把安全/配置防线逐个改回漏洞版本，测试必须变红 |
-
-### 并行端到端测试矩阵（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）
-
-每次向 `main` 推送代码、提交 PR 或手动触发 `workflow_dispatch` 时，在基础单元测试与语法检查通过后，CI 会**并行**验证以下三种部署形态（均执行 `scripts/smoke-test.sh` 与 20 项 `scripts/run-boundaries.sh`）：
-
-| Job | 部署形态 | 说明 |
-| --- | --- | --- |
-| `ui-playwright` | **独立浏览器 Job** | Chromium + Playwright：拖节点、点选、拖画布、滚轮缩放、主题切换、Ctrl+K 搜索、导出下载、导入文件选择、HTTP/WS 断言（13 项） |
-| `e2e-all-in-one` | **全在一个容器** | `atlas`、`git-gateway`、`s3proxy`、`elyfn`、`pi-runner`、`nginx` 全部内置于单容器；额外跑“代理关闭 / 开启”两态边界 |
-| `e2e-hybrid` | **容器 + 宿主机混合** | 容器内置 `atlas`、`git-gateway`、`s3proxy`、`nginx`，宿主机外置 `elyfn`（`:3000`）与 `pi-runner`（`:4000`） |
-| `e2e-native` | **不在容器（纯宿主机原生）** | 通过 [`scripts/ci-host-stack.sh`](scripts/ci-host-stack.sh) 在宿主机原生构建并启动全部 5 服务 + `nginx`（含 stdio MCP 闭环） |
-
-#### 第三方代理：默认关闭，两态都测
-
-`ENABLE_THIRD_PARTY_PROXY` 默认保持 `false`，CI 不默认打开：
-
-1. 第一遍 boundaries 在**关闭态**运行：断言 `/api/proxy/status.enabled === false`，`/api/proxy/binary` 返回 **403**。
-2. `e2e-all-in-one` 随后 `docker compose down -v`，向 `.env` 追加 `ENABLE_THIRD_PARTY_PROXY=true` 重启，再跑一遍 boundaries：此时才断言 SSRF 细节（`file://` / 内嵌凭据 → 400，localhost / 元数据 → 403）。
-
-#### CI 专用环境变量
-
-以下值只写在 GitHub Actions 的 `.env` 里，不改变本地默认：
-
-| 变量 | CI 值 | 作用 |
-| --- | --- | --- |
-| `PROXY_RATE_LIMIT_PER_MIN` | `100000` | 边界套件高频请求，避免 Atlas 应用层 429 |
-| `ATLAS_DISABLE_RATE_LIMIT` | `1` | 启动时删除 nginx `limit_req`（elyfn 30r/m、git 10r/m），仅测试栈 |
-| `ENABLE_THIRD_PARTY_PROXY` | 先 `false`，重启阶段 `true` | 覆盖代理关闭 / 开启两种行为 |
-| `ELYFN_ADDR` / `PI_RUNNER_ADDR` | `0.0.0.0:3000` / `0.0.0.0:4000` | Hybrid 模式下宿主机服务必须对 host-gateway 可达（`*_ADDR` 优先级高于 `*_HOST`） |
-| `ELYFN_UPSTREAM` / `PI_RUNNER_UPSTREAM` | `host.docker.internal:3000/4000` | 覆盖 `.env.example` 里的 `127.0.0.1`，让容器 nginx 指向宿主机 |
-
-> Playwright 只在 GitHub Actions runner 上 `npm install --no-save @playwright/test` + `npx playwright install --with-deps chromium`，本地/WSL 不需要安装浏览器。
-
-### 注意事项与边界
-
-1. **上游仓库实时拉取策略**：两个 Docker job 在构建前会自动执行 `git ls-remote` 获取 5 个上游仓库的最新 commit SHA 并注入 `*_CACHEBUST`——上游有新提交时实时失效重拉对应阶段，无变动时直接命中 Buildx GHA 缓存。如需绕过缓存强制全量重编，可在 Actions 页面手动触发时勾选 `cachebust`。
-2. **`Dockerfile` 极简层数与 BuildKit 要求**：`Dockerfile` 通过 `rootfs` 聚合阶段（`RUN --mount=type=bind,from=...`）一次性完成文件拷贝、`chmod` 与 `chown -R node:node`，将 `runtime` 新增层数压缩至 **2 层**（1 层系统包 + 1 层 `COPY --from=rootfs /rootfs/ /`），避免了末尾 `chown -R /app` 的写时复制体积膨胀。
-   * **前置条件**：需要启用 BuildKit（Docker 23+ 与 GitHub Actions 默认开启；老版本 Docker 手动构建请加 `DOCKER_BUILDKIT=1`）。
-   * **缓存粒度权衡**：前 5 个上游构建阶段依然各自独立缓存，但任意一个上游有更新都会触发最后 1 层 `rootfs` 重新打包（仅多耗时几秒拷贝，不会重复编译未变动的服务）。
-3. **CI 脚本使用边界**：
-   * `scripts/test-cold-start.sh` 依赖宿主机 `systemd` 单元，仅用于真实 Linux/WSL 服务器，不在 GitHub-hosted runner 上运行。
-   * `scripts/smoke-test.sh` 不自动加载 `.env`，单独执行前需先导出环境变量（`set -a && source .env && set +a`）。
-   * Linux 下混合模式运行宿主机 `elyfn` / `pi-runner` 时，若容器使用 `docker compose` 自定义网桥，请将 `ELYFN_ADDR=0.0.0.0:3000`、`PI_RUNNER_ADDR=0.0.0.0:4000`（`*_ADDR` 优先于 `*_HOST`，也可显式绑定到对应网桥网关），确保 `host.docker.internal` 可达。
+| 种子节点加载 | 确认画布与种子数据能渲染，作为前端交互基线。 |
+| 拖节点 | 验证真实鼠标拖拽会改变节点位置，而非只改内部状态。 |
+| 点选节点 | 验证点击进入选中态，保证后续编辑/删除有正确目标。 |
+| 拖画布 | 验证视口可平移，大画布可导航。 |
+| 滚轮缩放 | 验证视图缩放生效。 |
+| 主题切换 | 验证明暗模式按钮可用。 |
+| `Ctrl+K` 搜索 | 验证快捷搜索面板能打开。 |
+| 导出蓝图 | 验证能真正触发 JSON 下载，蓝图可备份。 |
+| 导入蓝图 | 验证能弹出文件选择器，蓝图可恢复。 |
+| elyfn 管理页 | 验证运维入口可访问并渲染。 |
+| health / schema | 验证探活与 Agent 契约接口公开可用。 |
+| 未授权 ops | 验证无密钥写操作被拒，防止匿名改图。 |
+| WS 握手 | 验证实时协作链路可建立。 |
