@@ -572,77 +572,7 @@ npm run test:mutation                         # 变异校验
 ```
 
 总耗时 1m4s。
-## verify-all.sh 统一入口（全模式验证）
 
-前几轮已积累 5 个验证脚本（单元测试、运行态新鲜度、变异校验、全栈边界测试、
-冷启动全链路），但它们分散在 5 个文件里。后续维护者不知道有哪些检查、该按
-什么顺序跑、哪个失败说明什么。
-
-`scripts/verify-all.sh` 统一收尾入口，按依赖顺序跑全部检查：
-
-```
-npm test                                      # 单元测试
-./scripts/verify-runtime-freshness.sh         # 运行态新鲜度（18 项）
-npm run test:mutation                         # 变异校验
-./scripts/run-boundaries.sh                   # 全栈边界测试（20 项）
-./scripts/test-cold-start.sh                  # 冷启动全链路（4 场景）
-```
-
-三种模式：--quick（跳过冷启动）、--unit（只单元测试）、（默认跑全部）。
-
-### 完整模式实测（2026-11-30）
-
-```
-阶段 1 · 单元测试       ✓ 7 通过 / 0 失败
-阶段 2 · 运行态新鲜度   ✓ 18 项
-阶段 3 · 变异校验       ✓ 全部 killed（survived=0）
-阶段 4 · 全栈边界测试   ✓ 20/20
-阶段 5 · 冷启动全链路   ✓ 9 项
-```
-
-总耗时 1m4s。
-
-## 配置漂移系统性审计（确认无其他漂移副本）
-
-第 48 轮第 5 项修复时发现了「同一修复要改所有副本」的问题
-（isolated 模板漏改 start_period 和 /catalog）。
-本轮系统性审计**所有配置文件对**，确认没有其他漂移副本。
-
-### 审计的配置文件对
-
-| 文件 | 说明 |
-|---|---|
-| `docker-compose.yml` | 主 compose（4 空格缩进） |
-| `docker-compose.isolated.yml` | 隔离多容器 compose |
-| `docker-compose.host-elyfn.yml` | host-elyfn 模式 override |
-| `docker-compose.host-pi-runner.yml` | host-pi-runner 模式 override |
-| `config/nginx.conf` | nginx 单容器配置 |
-| `config/nginx.isolated.conf` | nginx 隔离配置 |
-| `elyfn/docker-compose.yml` | elyfn 单容器（靠 systemd 管，无 healthcheck） |
-| `git-gateway/docker-compose.yml` | git-gateway 单容器（同上） |
-
-### 对比结果
-
-`start_period`:
-  主 compose: 90s ✓
-  isolated compose: 90s ✓
-
-healthcheck test 四端点（`/api/health`、`/health`、`/catalog`、`/pi/health`）:
-  主 compose [workshop]: 全覆盖 ✓
-  isolated compose [nginx]: 全覆盖 ✓
-
-nginx `/pi/` 块 add_header:
-  两份配置一致：无 X-Frame-Options，有 nosniff + Referrer-Policy ✓
-
-nginx 端点结构：
-  两份配置一致：`/pi/`、`/catalog`、`/jobs/` 全在 ✓
-
-elyfn / git-gateway compose：
-  单容器模式，靠 systemd 管，无 healthcheck（by design）✓
-
-### 结论
-
-**没有其他配置漂移副本。** 审计的 6 个配置文件对全部一致。
 ## 配置漂移系统性审计（确认无其他漂移副本）
 
 第 48 轮第 5 项修复时发现了「同一修复要改所有副本」的问题
@@ -775,3 +705,116 @@ const verifyProxyClientToken = (provided) => {
 
 第 7 类是**配置缺失**：`.env` 里有某个必需变量，但值为空。这种缺陷
 靠"是否有这个变量"发现不了，必须靠"变量的值是否为空"发现。
+
+---
+
+## healthcheck 假告警与宿主进程双实例（2026-11-30 实测 · 三个叠加缺陷）
+
+容器长期显示 `unhealthy`，但 `/api/health`、`/health`、`/pi/health` 三个端点
+都返回 200。排查后确认是**三个独立缺陷叠加**，任何一个单独存在都会导致
+同一个症状，所以先看到 401 就去改鉴权是不对的——必须逐个隔离验证。
+
+### 缺陷 A：elyfn 有孤儿进程占用端口，systemd 新进程抢不到
+
+现场：
+
+```
+:3000  →  pid=1511933  启动于一 11-30 17:06:58（key=EvRtHGnZ…）
+systemd MainPID=1979025 启动于 19:09:21（key=0nA639vi…，与 .env 一致）
+```
+
+`1511933` 是早前用 `nohup` 起的**孤儿进程**，`systemd` 管不到它。它先占了
+`0.0.0.0:3000`，于是 systemd 拉起的正常进程绑不上端口、启动即失败，但
+`Restart=always` 让它反复重启，`systemctl is-active` 一直显示 `active`
+——**看起来服务正常，实际跑的是旧代码 + 旧密钥**。
+
+这与文档前面「代码改了没部署」是同一类，但更隐蔽：两个进程同名同端口，
+`systemctl status` 骗你，只有 `ss -ltnp | grep :3000` 看 PID 才能发现。
+
+验证与修复：
+
+```sh
+# 找出真正占端口的进程（不是 systemd 报告的那个）
+ss -ltnp | grep ':3000 '
+# 对比它启动时拿到的密钥与 .env 是否一致
+tr '\0' '\n' < /proc/<PID>/environ | grep ELYFN_EXEC_KEY
+```
+
+修复：`systemctl stop` → `kill <孤儿PID>` → 确认端口释放 → `systemctl start`，
+新进程的 `ELYFN_EXEC_KEY` 才与 `.env` 一致。
+
+### 缺陷 B：healthcheck 访问 `/catalog` 不带鉴权头，恒 401
+
+`elyfn` 对 `GET /catalog` 强制校验 `EXEC_KEY`（`app.js` 中
+`config.EXEC_KEY && !safeTokenEqual(token, ...)`），未配置才公开。
+而 `docker-compose.yml` 的 healthcheck 是：
+
+```sh
+curl -fsS http://127.0.0.1:8080/catalog >/dev/null   # ← 无 Authorization
+```
+
+实测无 token 恒 `401`，`curl -f` 因此失败，四端点 `&&` 串联直接判 unhealthy。
+**这是监控自身的缺陷，不是服务故障**：三个真端点全是 200。
+
+修复（注意用单引号 + `$$` 让变量在**容器内**展开，不在 compose 层展开）：
+
+```yaml
+test:
+  - CMD-SHELL
+  - 'curl -fsS http://127.0.0.1:8080/api/health >/dev/null
+     && curl -fsS http://127.0.0.1:8080/health >/dev/null
+     && curl -fsS -H "Authorization: Bearer $$ELYFN_EXEC_KEY" http://127.0.0.1:8080/catalog >/dev/null
+     && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null'
+```
+
+**不能写 `$${ELYFN_EXEC_KEY:-$ELYFN_ADMIN_KEY}`**：`docker compose config`
+会把 key 展开成明文打进输出，`docker inspect` 同样能看到，等于把密钥
+写进容器元数据。实测这两种写法都会泄露明文。
+
+### 缺陷 C：主 compose 缺 `extra_hosts`，容器解析不了 `host.docker.internal`
+
+elyfn / pi-runner 跑在宿主机，容器靠 `host.docker.internal` 访问。
+这个特殊 DNS 名 **Docker Desktop 自带，Linux 上不存在**，必须显式注入：
+
+```yaml
+extra_hosts:
+  - "host.docker.internal:host-gateway"
+```
+
+原先这份映射**只写在两个 override 文件里**：
+
+- `docker-compose.host-elyfn.yml`
+- `docker-compose.host-pi-runner.yml`
+
+主 `docker-compose.yml` 缺失。于是换一种重建方式（用主 compose）就丢掉
+了该映射，nginx 的 `host.docker.internal:3000` 解析失败 → `/catalog` 504 →
+healthcheck 超时（`Health check exceeded timeout (10s)`）。
+
+实测证据（同一时刻）：
+
+```
+宿主机  curl 127.0.0.1:3000/catalog        → 200（服务活着）
+容器    curl host.docker.internal:3000     → 000 超时 5s（DNS 解析失败）
+容器    curl 172.19.0.1:3000/catalog       → 401（服务在线，报鉴权错）
+```
+
+`172.19.0.1` 能通而 `host.docker.internal` 不通，唯一差别就是 DNS 解析，
+一次实验即可定位，不需要猜网络策略。
+
+修复后：
+
+```
+/api/health 200 · /health 200 · /catalog 200 · /pi/health 200
+容器: Up (healthy)
+```
+
+### 这是第 8 类缺陷：配置漂移的「反向」形态
+
+前面第 7 类是**变量存在但值为空**。第 8 类是它的镜像：
+**能力存在但只存在于某一份配置副本里**。主文件看起来完整、
+`docker compose config` 也校验通过——因为缺失的是 override 才有的键，
+主文件里它压根不是「必填项」，校验器不会报。
+
+判据：任何「多份 compose 通过 override 组合」的项目，必须反向检查
+**每个 override 里的键，主文件是否也有等价默认**。否则一旦不加载
+override，能力会静默消失。

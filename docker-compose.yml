@@ -36,11 +36,17 @@ services:
     #   开机时 docker 可能先于宿主机 systemd 服务就绪，15s 不足以覆盖
     #   elyfn(约 10s) + pi-runner(约 8s) 的启动时间，会导致刚开机就被
     #   标记 unhealthy。90s 覆盖最坏情况，且不影响稳态检测。
+    #
+    # /catalog 必须带 Authorization: Bearer $ELYFN_EXEC_KEY。
+    #   elyfn 对 GET /catalog 强制 EXEC_KEY（未配置才公开），无 token 一律 401。
+    #   旧 healthcheck 直接 curl 无鉴权 → 恒 401 → 容器永久 unhealthy，
+    #   而三个端点其实都活着。这是「监控说故障、服务其实正常」的假告警。
+    #   用 `sh -c` 展开容器内已注入的 ELYFN_EXEC_KEY/ELYFN_ADMIN_KEY。
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS http://127.0.0.1:8080/catalog >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null",
+          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS -H "Authorization: Bearer $$ELYFN_EXEC_KEY" http://127.0.0.1:8080/catalog >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null',
         ]
       interval: 30s
       timeout: 10s
@@ -50,6 +56,21 @@ services:
       - workshop_data:/data
       # Reuse host `gh auth login` credentials inside git-gateway (override via GH_HOST_CONFIG_DIR)
       - ${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
+
+    # 容器访问宿主机 elyfn(:3000) / pi-runner(:4000) 的入口。
+    #
+    # 这两个服务跑在宿主机上（为了直接用宿主机 CLI），容器必须能按名字
+    # 解析到宿主机网关。`host.docker.internal` 在 Docker Desktop 上自带，
+    # 但在 Linux 上**不存在**，必须用 extra_hosts 的 host-gateway 特殊值注入。
+    #
+    # 这个映射此前只写在 docker-compose.host-elyfn.yml /
+    # docker-compose.host-pi-runner.yml 两个 override 里，主文件缺失。
+    # 后果：用主 compose 重建容器后，nginx 的 `host.docker.internal:3000`
+    # 解析失败 → /catalog 504 → healthcheck 超时 → 容器永久 unhealthy，
+    # 而宿主机上 elyfn/pi-runner 其实都活着（实测 172.19.0.1:3000 返回 401=服务在线）。
+    # 这正是「换一种重建方式就悄悄丢能力」的配置漂移。
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
 volumes:
   workshop_data:

@@ -26,6 +26,24 @@ Verify all three services through the single exposed port:
 ./scripts/smoke-test.sh http://127.0.0.1:8080
 ```
 
+> **Health probe needs auth.** `GET /catalog` requires
+> `Authorization: Bearer <ELYFN_EXEC_KEY>` (see the path reference below), so the
+> compose healthcheck sends that header — a bare `curl /catalog` answers `401` and
+> makes the container look `unhealthy` while every real endpoint is fine.
+>
+> **`extra_hosts` is required on Linux.** `elyfn` and `pi-runner` run on the host
+> and the container reaches them as `host.docker.internal:<port>`. That name is
+> built into Docker Desktop but not into Linux Docker, so `docker-compose.yml`
+> declares `extra_hosts: ["host.docker.internal:host-gateway"]`. Before v1.5.9 the
+> mapping lived only in the two host-mode override files, so recreating the stack
+> from the main compose file silently lost it (`/catalog` → `504`).
+>
+> **Never let two `elyfn` processes share port 3000.** An orphaned `nohup` instance
+> keeps the port, `systemd`'s process fails to bind and restarts forever, while
+> `systemctl is-active` still reports `active` — the surviving old process runs old
+> code with a stale `ELYFN_EXEC_KEY`. Check with `ss -ltnp | grep ':3000 '` and
+> compare the PID with `systemctl show atlas-host-elyfn -p MainPID`.
+
 ---
 
 ## Routing Overview (Zero Prefix Modification)
