@@ -1,4 +1,4 @@
-# Optional 4-container isolated deployment reusing the same atlas-workshop image.
+# Optional 6-container isolated deployment (5 services + nginx) reusing the same atlas-workshop image.
 # Isolates filesystem, volumes, ~/.config/gh, and environment secrets per service
 # while preserving the exact single-port (8080), zero-prefix Nginx routing.
 #
@@ -15,6 +15,7 @@ services:
         ELYFN_REF: ${ELYFN_REF:-master}
         GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-main}
         PI_RUNNER_REF: ${PI_RUNNER_REF:-main}
+        S3PROXY_REF: ${S3PROXY_REF:-main}
         VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-/ws}
         VITE_FORCE_BACKEND_PROXY: ${VITE_FORCE_BACKEND_PROXY:-false}
         VITE_ENABLE_WEBRTC_P2P: ${VITE_ENABLE_WEBRTC_P2P:-false}
@@ -44,6 +45,12 @@ services:
       PROXY_API_KEY_HEADER: "${PROXY_API_KEY_HEADER:-Authorization}"
       PROXY_ACCESS_KEY: "${PROXY_ACCESS_KEY:-}"
       PROXY_RATE_LIMIT_PER_MIN: "${PROXY_RATE_LIMIT_PER_MIN:-30}"
+      ENABLE_S3_STORAGE: "${ENABLE_S3_STORAGE:-true}"
+      S3_ENDPOINT: "http://s3proxy:${S3_PORT:-9000}"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+      S3_BUCKET: "${S3_BUCKET:-atlas}"
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-atlas-local}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:?S3_SECRET_KEY must be set (no default allowed in isolated mode)}"
     volumes:
       - atlas_data:/data/atlas
     tmpfs:
@@ -126,6 +133,7 @@ services:
       NODE_ENV: production
       PI_RUNNER_HOST: "${PI_RUNNER_HOST:-0.0.0.0}"
       PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
+      S3_PORT: "${S3_PORT:-9000}"
       PI_RUNNER_DATA_DIR: /data/pi-runner
       ATLAS_BASE_URL: "http://atlas:${ATLAS_PORT:-8787}"
       ATLAS_AGENT_API_KEY: "${AGENT_API_KEY:?AGENT_API_KEY must be set (no default allowed in isolated mode)}"
@@ -141,6 +149,68 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
 
+  s3proxy:
+    image: atlas-workshop:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /data/s3/state /data/s3/hot
+        if [ ! -f /data/s3/config.json ]; then
+          node -e '
+            const fs = require("fs");
+            const pools = [{ name: "local-hot", backend: "local", path: "/data/s3/hot" }];
+            const cold = [];
+            if (process.env.S3_COLD_ENDPOINT && process.env.S3_COLD_BUCKET) {
+              pools.push({
+                name: "remote-cold",
+                backend: "s3",
+                endpoint: process.env.S3_COLD_ENDPOINT,
+                region: process.env.S3_COLD_REGION || "auto",
+                bucket: process.env.S3_COLD_BUCKET,
+                ak: process.env.S3_COLD_ACCESS_KEY || "",
+                sk: process.env.S3_COLD_SECRET_KEY || ""
+              });
+              cold.push("remote-cold");
+            }
+            const pubBuckets = (process.env.S3_PUBLIC_READ_BUCKETS || "").split(",").map(s => s.trim()).filter(Boolean);
+            const webhooks = process.env.S3_WEBHOOK_URL ? [{ url: process.env.S3_WEBHOOK_URL, events: ["ObjectCreated:*", "ObjectRemoved:*"], secret: process.env.S3_WEBHOOK_SECRET || "" }] : [];
+            const cfg = {
+              listen: `0.0.0.0:$${process.env.S3_PORT || "9000"}`,
+              region: process.env.S3_REGION || "us-east-1",
+              state_dir: "/data/s3/state",
+              client_creds: [{ ak: process.env.S3_ACCESS_KEY || "atlas-local", sk: process.env.S3_SECRET_KEY }],
+              pools,
+              public_read_buckets: pubBuckets,
+              webhooks,
+              tiering: { hot: ["local-hot"], cold, scan_interval: "1h", max_hot_bytes: 0, promote_on_access: true }
+            };
+            fs.writeFileSync("/data/s3/config.json", JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
+          '
+        fi
+        exec /usr/local/bin/s3-proxy -config /data/s3/config.json
+    environment:
+      S3_PORT: "${S3_PORT:-9000}"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-atlas-local}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:?S3_SECRET_KEY must be set (no default allowed in isolated mode)}"
+      S3_COLD_ENDPOINT: "${S3_COLD_ENDPOINT:-}"
+      S3_COLD_REGION: "${S3_COLD_REGION:-auto}"
+      S3_COLD_BUCKET: "${S3_COLD_BUCKET:-}"
+      S3_COLD_ACCESS_KEY: "${S3_COLD_ACCESS_KEY:-}"
+      S3_COLD_SECRET_KEY: "${S3_COLD_SECRET_KEY:-}"
+      S3_PUBLIC_READ_BUCKETS: "${S3_PUBLIC_READ_BUCKETS:-}"
+      S3_WEBHOOK_URL: "${S3_WEBHOOK_URL:-}"
+      S3_WEBHOOK_SECRET: "${S3_WEBHOOK_SECRET:-}"
+    volumes:
+      - s3_data:/data/s3
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+
   nginx:
     image: atlas-workshop:latest
     restart: unless-stopped
@@ -152,6 +222,7 @@ services:
       - elyfn
       - git-gateway
       - pi-runner
+      - s3proxy
     ports:
       - "${HOST_BIND_ADDR:-${HOST_IP:-0.0.0.0}:${HOST_PORT:-8080}}:8080"
     environment:
@@ -168,6 +239,7 @@ services:
             -e "s|elyfn:3000|elyfn:$${ELYFN_PORT:-3000}|g" \
             -e "s|git-gateway:8000|git-gateway:$${GATEWAY_PORT:-8000}|g" \
             -e "s|pi-runner:4000|pi-runner:$${PI_RUNNER_PORT:-4000}|g" \
+            -e "s|s3proxy:9000|s3proxy:$${S3_PORT:-9000}|g" \
             /etc/nginx/nginx.conf > /tmp/nginx.conf
         exec /usr/sbin/nginx -c /tmp/nginx.conf -g "daemon off;"
     volumes:
@@ -178,7 +250,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS -H 'Host: fn.localhost' http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null",
+          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS -H 'Host: fn.localhost' http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && curl -sS -o /dev/null -w '%{http_code}' -H 'Host: s3.localhost' http://127.0.0.1:8080/ | grep -qE '^[234]'",
         ]
       interval: 30s
       timeout: 5s
@@ -190,3 +262,4 @@ volumes:
   elyfn_data:
   gitgw_data:
   pi_runner_data:
+  s3_data:

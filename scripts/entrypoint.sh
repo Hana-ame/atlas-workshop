@@ -57,9 +57,16 @@ split_addr() {
 
 
 # ── s3proxy local storage (default ON, cold proxy OFF unless S3_COLD_ENDPOINT is set) ──
+# S3_ADDR 覆盖内置 s3proxy 的监听地址；S3_UPSTREAM 把 nginx 指向外部 s3proxy。
+[ -n "${S3_ADDR:-}" ] && split_addr "${S3_ADDR}" S3_HOST S3_PORT
+export S3_HOST="${S3_HOST:-127.0.0.1}"
+export S3_PORT="${S3_PORT:-9000}"
+S3_UPSTREAM="${S3_UPSTREAM:-${S3_HOST}:${S3_PORT}}"
+S3_UPSTREAM="${S3_UPSTREAM#http://}"; S3_UPSTREAM="${S3_UPSTREAM%/}"
+export S3_UPSTREAM
 export ENABLE_S3_STORAGE="${ENABLE_S3_STORAGE:-true}"
 export ENABLE_THIRD_PARTY_PROXY="${ENABLE_THIRD_PARTY_PROXY:-false}"
-export S3_ENDPOINT="${S3_ENDPOINT:-http://127.0.0.1:9000}"
+export S3_ENDPOINT="${S3_ENDPOINT:-http://${S3_UPSTREAM}}"
 export S3_REGION="${S3_REGION:-us-east-1}"
 export S3_BUCKET="${S3_BUCKET:-atlas}"
 export S3_ACCESS_KEY="${S3_ACCESS_KEY:-atlas-local}"
@@ -157,7 +164,7 @@ export DISABLE_BUNDLED_PI_RUNNER PI_RUNNER_UPSTREAM
 export PI_RUNNER_DATA_DIR="${PI_RUNNER_DATA_DIR:-/data/pi-runner}"
 export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://${ATLAS_UPSTREAM}}"
 
-sed   -e "s|__ATLAS_UPSTREAM__|${ATLAS_UPSTREAM}|g"   -e "s|__ELYFN_UPSTREAM__|${ELYFN_UPSTREAM}|g"   -e "s|__GIT_GATEWAY_UPSTREAM__|${GIT_GATEWAY_UPSTREAM}|g"   -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_UPSTREAM}|g"   /etc/nginx/nginx.conf > /tmp/nginx.conf
+sed   -e "s|__ATLAS_UPSTREAM__|${ATLAS_UPSTREAM}|g"   -e "s|__ELYFN_UPSTREAM__|${ELYFN_UPSTREAM}|g"   -e "s|__GIT_GATEWAY_UPSTREAM__|${GIT_GATEWAY_UPSTREAM}|g"   -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_UPSTREAM}|g"   -e "s|__S3_UPSTREAM__|${S3_UPSTREAM}|g"   /etc/nginx/nginx.conf > /tmp/nginx.conf
   if [ "${ATLAS_DISABLE_RATE_LIMIT:-0}" = "1" ]; then
     sed -i '/limit_req /d' /tmp/nginx.conf
     echo "[INFO] nginx rate limits disabled for this run" >&2

@@ -82,10 +82,22 @@ ARG S3PROXY_REPO=https://github.com/Hana-ame/s3proxy.git
 ARG S3PROXY_REF=main
 ARG S3PROXY_CACHEBUST=latest
 
+# GOPROXY: 默认直连 proxy.golang.org 在受限网络下会 dial tcp i/o timeout；
+# modernc.org/{sqlite,libc} 等大模块跨网传输偶发 `tls: bad record MAC`。
+# 故用国内镜像优先 + 官方回退，并对下载做 5 次重试。海外 CI 可
+# --build-arg GOPROXY=https://proxy.golang.org,direct 覆盖。
+ARG GOPROXY=https://goproxy.cn,https://goproxy.io,https://proxy.golang.org,direct
+
 WORKDIR /src/s3proxy
 RUN apk add --no-cache git ca-certificates \
     && (git clone --depth 1 --branch "${S3PROXY_REF}" "${S3PROXY_REPO}" . \
-         || (git clone "${S3PROXY_REPO}" . && git checkout "${S3PROXY_REF}")) \
+        || (git clone "${S3PROXY_REPO}" . && git checkout "${S3PROXY_REF}")) \
+    && for i in 1 2 3 4 5; do \
+         echo "go mod download attempt $$i"; \
+         GOPROXY="${GOPROXY}" go mod download && break; \
+         [ "$$i" = "5" ] && exit 1; \
+         sleep 3; \
+       done \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-proxy ./cmd/s3-proxy \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-admin ./cmd/s3-admin
 

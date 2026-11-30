@@ -46,7 +46,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS -H "Authorization: Bearer $$ELYFN_EXEC_KEY" http://127.0.0.1:8080/catalog >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null',
+          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS -H "Authorization: Bearer $$ELYFN_EXEC_KEY" http://127.0.0.1:8080/catalog >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && ( [ "$${ENABLE_S3_STORAGE:-true}" != "true" ] && [ "$${ENABLE_S3_STORAGE:-true}" != "1" ] || curl -sS -o /dev/null -w "%{http_code}" -H "Host: s3.localhost" http://127.0.0.1:8080/ | grep -qE "^[234]" )',
         ]
       interval: 30s
       timeout: 10s
