@@ -77,6 +77,34 @@ test.describe('Canvas UI · real click & drag', () => {
     await expect(btn).not.toHaveAttribute('aria-label', before ?? '');
   });
 
+
+  test('Ctrl+K opens the search palette', async ({ page }) => {
+    await openCanvas(page);
+    await page.keyboard.press('Control+k');
+    await expect(page.locator('input[placeholder*="搜节点"]')).toBeVisible({ timeout: 5_000 });
+  });
+
+  test('history drawer opens from the toolbar', async ({ page }) => {
+    await openCanvas(page);
+    await page.locator('button[title*="历史"]').first().click();
+    await expect(page.getByText('版本历史与回档')).toBeVisible({ timeout: 5_000 });
+  });
+
+  test('export blueprint triggers a JSON download', async ({ page }) => {
+    await openCanvas(page);
+    const downloadPromise = page.waitForEvent('download', { timeout: 10_000 });
+    await page.locator('button[title*="导出"]').first().click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/json/i);
+  });
+
+  test('import button opens a file chooser', async ({ page }) => {
+    await openCanvas(page);
+    const chooserPromise = page.waitForEvent('filechooser', { timeout: 5_000 });
+    await page.locator('button[title*="导入"]').first().click();
+    expect(await chooserPromise).toBeTruthy();
+  });
+
   test('elyfn manage page renders', async ({ page }) => {
     await page.goto('/manage');
     await expect(page.locator('body')).toContainText(/elyfn/i);
