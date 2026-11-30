@@ -160,6 +160,16 @@ jobs:
           set +a
           ./scripts/smoke-test.sh http://127.0.0.1:8080
 
+      - name: Install Playwright (CI only)
+        run: |
+          npm install --no-save --no-audit --no-fund @playwright/test@1.49.1
+          npx playwright install --with-deps chromium
+
+      - name: UI click & drag tests
+        env:
+          BASE_URL: http://127.0.0.1:8080
+        run: npx playwright test
+
       - name: Run full boundary tests
         run: |
           ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
