@@ -373,7 +373,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const health = await httpReq('/health');
       assert.equal(health.status, 200);
       assert.equal(health.json?.ok, true);
-      assert.ok(['gh_hosts_yml', 'gh_cli', 'env', 'arg', 'none'].includes(health.json?.github_token_source));
+      assert.ok(['gh_hosts_yml', 'gh_cli', 'env', 'arg', 'env/arg', 'none'].includes(health.json?.github_token_source));
     });
   });
 
