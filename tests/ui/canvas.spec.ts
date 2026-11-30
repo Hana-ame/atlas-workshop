@@ -100,7 +100,7 @@ test.describe('Canvas UI · real click & drag', () => {
   });
 
   test('elyfn manage page renders', async ({ page }) => {
-    await page.goto('/manage');
-    await expect(page.locator('body')).toContainText(/elyfn/i);
+    await page.goto('/fn/manage');
+    await expect(page.locator('body')).toContainText(/elyfn|pi-runner|functions/i);
   });
 });

@@ -4,8 +4,8 @@
 [Unit]
 Description=Atlas workshop container (ensure healthy after host services)
 Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
-After=atlas-host-elyfn.service atlas-host-pi-runner.service docker.service
-Wants=atlas-host-elyfn.service atlas-host-pi-runner.service docker.service
+After=atlas-host-pi-runner.service docker.service
+Wants=atlas-host-pi-runner.service docker.service
 Requires=docker.service
 PartOf=atlas-stack.target
 

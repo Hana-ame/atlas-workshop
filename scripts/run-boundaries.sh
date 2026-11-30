@@ -19,9 +19,16 @@ env_get() {
 
 BLUEPRINT_SAVE_KEY="${BLUEPRINT_SAVE_KEY:-$(env_get BLUEPRINT_SAVE_KEY)}"
 AGENT_API_KEY="${AGENT_API_KEY:-$(env_get AGENT_API_KEY)}"
-ELYFN_ADMIN_KEY="${ELYFN_ADMIN_KEY:-$(env_get ELYFN_ADMIN_KEY)}"
-ELYFN_EXEC_KEY="${ELYFN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}"
+PI_ADMIN_KEY="${PI_ADMIN_KEY:-$(env_get PI_ADMIN_KEY)}"
+PI_FN_ADMIN_KEY="${PI_FN_ADMIN_KEY:-$(env_get PI_FN_ADMIN_KEY)}"
+ELYFN_ADMIN_KEY="${ELYFN_ADMIN_KEY:-${PI_FN_ADMIN_KEY:-${PI_ADMIN_KEY:-$(env_get ELYFN_ADMIN_KEY)}}}"
+PI_FN_EXEC_KEY="${PI_FN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}"
+ELYFN_EXEC_KEY="${ELYFN_EXEC_KEY:-${PI_FN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}}"
 GIT_GATEWAY_ADMIN_TOKEN="${GIT_GATEWAY_ADMIN_TOKEN:-$(env_get GIT_GATEWAY_ADMIN_TOKEN)}"
+GIT_OWNER_VAL="${GIT_OWNER:-$(env_get GIT_OWNER)}"
+GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
+S3_BUCKET_VAL="${S3_BUCKET:-$(env_get S3_BUCKET)}"
+S3_BUCKET_VAL="${S3_BUCKET_VAL:-atlas}"
 HOST_PORT_ENV="${HOST_PORT:-$(env_get HOST_PORT)}"
 
 # ---------- 解析基础 URL ----------
@@ -35,7 +42,7 @@ else
   BASE_URL=""
   probe_ports=()
   [ -n "${HOST_PORT_ENV}" ] && probe_ports+=("${HOST_PORT_ENV}")
-  probe_ports+=(8080 8787 3000 9000)
+  probe_ports+=(8080 8787 4000 9000)
   for port in "${probe_ports[@]}"; do
     code=$(curl -s -o /dev/null -w '%{http_code}' -m 2 "http://127.0.0.1:$port/api/health" 2>/dev/null)
     if [ "$code" = "200" ]; then
@@ -52,7 +59,7 @@ else
   fi
 fi
 
-# ---------- 预检：四个服务都要健康 ----------
+# ---------- 预检：各服务都要健康 ----------
 echo "[boundaries] 预检各服务健康状态…"
 fail=0
 check() {
@@ -68,15 +75,10 @@ check() {
   fi
 }
 
-auth_hdr=()
-if [ -n "${ELYFN_EXEC_KEY}" ]; then
-  auth_hdr=(-H "Authorization: Bearer ${ELYFN_EXEC_KEY}")
-fi
-
-check "atlas      " "$BASE_URL/api/health"
-check "git-gateway" "$BASE_URL/health"
-check "elyfn      " "$BASE_URL/catalog" "${auth_hdr[@]}"
-check "pi-runner  " "$BASE_URL/pi/health"
+check "atlas       " "$BASE_URL/api/health"
+check "git-gateway " "$BASE_URL/${GIT_OWNER_VAL}/health"
+check "pi-runner   " "$BASE_URL/pi/health"
+check "pi-runner fn" "$BASE_URL/fn/health"
 
 if [ "$fail" -ne 0 ]; then
   echo "[boundaries] ✗ 有服务不健康，测试会被 before 钩子整体取消，先修服务。" >&2
@@ -86,7 +88,7 @@ fi
 # ---------- 代理预检 ----------
 proxy_probe=$(
   curl -s -o /dev/null -w '%{http_code}' -m 30 \
-    "$BASE_URL/Hana-ame/git-gateway.git/info/refs?service=git-upload-pack" 2>/dev/null
+    "$BASE_URL/${GIT_OWNER_VAL}/git-gateway.git/info/refs?service=git-upload-pack" 2>/dev/null
 )
 if [ "$proxy_probe" = "200" ] || [ "$proxy_probe" = "403" ]; then
   echo "  ✓ git-gateway 能连上游 GitHub（HTTP $proxy_probe）"
@@ -100,11 +102,11 @@ fi
 # ---------- 凭据预检 ----------
 if [ -n "$GIT_GATEWAY_ADMIN_TOKEN" ]; then
   code=$(curl -s -o /dev/null -w '%{http_code}' -m 5 \
-    -H "Authorization: Bearer $GIT_GATEWAY_ADMIN_TOKEN" "$BASE_URL/admin/prompt" 2>/dev/null)
+    -H "Authorization: Bearer $GIT_GATEWAY_ADMIN_TOKEN" "$BASE_URL/${GIT_OWNER_VAL}/admin/prompt" 2>/dev/null)
   if [ "$code" = "200" ]; then
     echo "  ✓ GIT_GATEWAY_ADMIN_TOKEN 有效"
   else
-    echo "  ✗ GIT_GATEWAY_ADMIN_TOKEN 无效（/admin/prompt → HTTP $code）" >&2
+    echo "  ✗ GIT_GATEWAY_ADMIN_TOKEN 无效（/${GIT_OWNER_VAL}/admin/prompt → HTTP $code）" >&2
     exit 1
   fi
 else
@@ -116,7 +118,12 @@ echo "[boundaries] 开始跑边界用例…"
 ATLAS_BASE_URL="$BASE_URL" \
 BLUEPRINT_SAVE_KEY="$BLUEPRINT_SAVE_KEY" \
 AGENT_API_KEY="$AGENT_API_KEY" \
+PI_ADMIN_KEY="$PI_ADMIN_KEY" \
+PI_FN_ADMIN_KEY="$PI_FN_ADMIN_KEY" \
+PI_FN_EXEC_KEY="$PI_FN_EXEC_KEY" \
 ELYFN_ADMIN_KEY="$ELYFN_ADMIN_KEY" \
 ELYFN_EXEC_KEY="$ELYFN_EXEC_KEY" \
 GIT_GATEWAY_ADMIN_TOKEN="$GIT_GATEWAY_ADMIN_TOKEN" \
+GIT_OWNER="$GIT_OWNER_VAL" \
+S3_BUCKET="$S3_BUCKET_VAL" \
 node --test tests/boundaries.test.mjs

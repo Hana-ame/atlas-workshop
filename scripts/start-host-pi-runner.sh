@@ -72,7 +72,11 @@ export PI_RUNNER_PORT="${PI_RUNNER_PORT:-4000}"
 export PI_RUNNER_ADDR="${PI_RUNNER_HOST}:${PI_RUNNER_PORT}"
 export PI_RUNNER_DATA_DIR="${HOST_PI_RUNNER_DATA_DIR:-${WORKSHOP_DIR}/data/host-pi-runner}"
 export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT:-8080}}"
-mkdir -p "${PI_RUNNER_DATA_DIR}"
+export PI_FN_BASE_DIR="${PI_FN_BASE_DIR:-${PI_RUNNER_DATA_DIR}/functions}"
+mkdir -p "${PI_RUNNER_DATA_DIR}" "${PI_FN_BASE_DIR}"
+if [ -x "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" ]; then
+  "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" "${WORKSHOP_DIR}/elyfn-functions" "${PI_FN_BASE_DIR}"
+fi
 
 echo "[host-pi-runner] dir:       ${PI_RUNNER_DIR}"
 echo "[host-pi-runner] data:      ${PI_RUNNER_DATA_DIR}"
@@ -85,7 +89,7 @@ if command -v "${PI_PATH}" >/dev/null 2>&1; then
 else
   echo "[WARN] 宿主机未检测到 pi CLI (${PI_PATH})！" >&2
   echo "       请单独安装：npm install -g --ignore-scripts @earendil-works/pi-coding-agent" >&2
-  echo "       或在 Atlas 画布 PiAgentBlock 中点击「调用 elyfn 安装」执行安装。" >&2
+  echo "       或在 Atlas 画布 PiAgentBlock 中通过内置函数执行安装。" >&2
 fi
 
 if [ -z "${PI_ADMIN_KEY:-}" ] || [[ "${PI_ADMIN_KEY:-}" == change-me-* ]]; then

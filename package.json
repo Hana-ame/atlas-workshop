@@ -8,7 +8,6 @@
   "type": "commonjs",
   "scripts": {
     "test": "node --test tests/hostLauncher.test.mjs",
-    "host-elyfn": "node scripts/start-host-elyfn.mjs",
     "host-pi-runner": "node scripts/start-host-pi-runner.mjs",
     "test:unit": "node --test tests/hostLauncher.test.mjs",
     "test:boundaries": "node --test tests/boundaries.test.mjs",

@@ -1,6 +1,6 @@
-# Optional 6-container isolated deployment (5 services + nginx) reusing the same atlas-workshop image.
+# Optional 5-container isolated deployment (4 services + nginx) reusing the same atlas-workshop image.
 # Isolates filesystem, volumes, ~/.config/gh, and environment secrets per service
-# while preserving the exact single-port (8080), zero-prefix Nginx routing.
+# while preserving the exact single-port (8080), deterministic zero-prefix Nginx routing.
 #
 # Usage:
 #   docker compose build   # or: docker compose -f docker-compose.yml -f docker-compose.isolated.yml ...
@@ -12,7 +12,6 @@ services:
       context: .
       args:
         ATLAS_REF: ${ATLAS_REF:-main}
-        ELYFN_REF: ${ELYFN_REF:-master}
         GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-main}
         PI_RUNNER_REF: ${PI_RUNNER_REF:-main}
         S3PROXY_REF: ${S3PROXY_REF:-main}
@@ -37,6 +36,8 @@ services:
       # refuses to start instead of booting with publicly-known credentials.
       BLUEPRINT_SAVE_KEY: "${BLUEPRINT_SAVE_KEY:?BLUEPRINT_SAVE_KEY must be set (no default allowed in isolated mode)}"
       AGENT_API_KEY: "${AGENT_API_KEY:?AGENT_API_KEY must be set (no default allowed in isolated mode)}"
+      ATLAS_ACCESS_PASSWORD: "${ATLAS_ACCESS_PASSWORD:-}"
+      ATLAS_ALLOW_ANONYMOUS_SESSION: "${ATLAS_ALLOW_ANONYMOUS_SESSION:-}"
       AUTH_SESSION_SECRET: "${AUTH_SESSION_SECRET:-}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
       PROXY_UPSTREAM_BASE_URL: "${PROXY_UPSTREAM_BASE_URL:-}"
@@ -60,38 +61,6 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
 
-  elyfn:
-    image: atlas-workshop:latest
-    restart: unless-stopped
-    read_only: true
-    cap_drop: ["ALL"]
-    security_opt: ["no-new-privileges:true"]
-    entrypoint: ["/bin/sh", "-c", "/usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions /data/elyfn && exec node /app/elyfn/index.js"]
-    environment:
-      NODE_ENV: production
-      ELYFN_HOST: "${ELYFN_HOST:-0.0.0.0}"
-      ELYFN_PORT: "${ELYFN_PORT:-3000}"
-      ELYFN_BASE_DIR: /data/elyfn
-      ELYFN_ADMIN_KEY: "${ELYFN_ADMIN_KEY:?ELYFN_ADMIN_KEY must be set (no default allowed in isolated mode)}"
-      ELYFN_EXEC_KEY: "${ELYFN_EXEC_KEY:-}"
-      ELYFN_CORS_ORIGIN: "${ELYFN_CORS_ORIGIN:-*}"
-      ELYFN_WORKER_ENV_ALLOW: "${ELYFN_WORKER_ENV_ALLOW:-}"
-      ELYFN_FN_ATLAS_URL: "${ELYFN_FN_ATLAS_URL:-http://nginx:8080}"
-      ELYFN_FN_GIT_GATEWAY_URL: "${ELYFN_FN_GIT_GATEWAY_URL:-http://nginx:8080}"
-      ELYFN_FN_PI_RUNNER_URL: "${ELYFN_FN_PI_RUNNER_URL:-http://pi-runner:4000}"
-      ELYFN_FN_PI_ADMIN_KEY: "${ELYFN_FN_PI_ADMIN_KEY:-}"
-      ELYFN_MAX_CONCURRENCY: "${ELYFN_MAX_CONCURRENCY:-8}"
-      ELYFN_MAX_TEST_CONCURRENCY: "${ELYFN_MAX_TEST_CONCURRENCY:-2}"
-      ELYFN_MAX_WORKER_MEM_MB: "${ELYFN_MAX_WORKER_MEM_MB:-64}"
-      ELYFN_TIMEOUT_MS: "${ELYFN_TIMEOUT_MS:-5000}"
-      ELYFN_ASYNC_TIMEOUT_MS: "${ELYFN_ASYNC_TIMEOUT_MS:-300000}"
-      ELYFN_JOB_TTL_MS: "${ELYFN_JOB_TTL_MS:-1800000}"
-      ELYFN_MAX_JOBS: "${ELYFN_MAX_JOBS:-200}"
-    volumes:
-      - elyfn_data:/data/elyfn
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=256m
-
   git-gateway:
     image: atlas-workshop:latest
     restart: unless-stopped
@@ -102,7 +71,7 @@ services:
       - /bin/sh
       - -c
       - |
-        mkdir -p /data/git-gateway/content
+        mkdir -p /data/git-gateway/content /data/git-gateway/bare-cache
         if [ ! -f /data/git-gateway/repos.txt ] && [ -f /app/defaults/repos.txt ]; then
           cp /app/defaults/repos.txt /data/git-gateway/repos.txt
         fi
@@ -113,7 +82,10 @@ services:
       NODE_ENV: production
       GATEWAY_HOST: "${GATEWAY_HOST:-0.0.0.0}"
       GATEWAY_PORT: "${GATEWAY_PORT:-8000}"
+      GIT_OWNER: "${GIT_OWNER:-Hana-ame}"
       CONTENT_DIR: /data/git-gateway/content
+      CACHE_DIR: /data/git-gateway/bare-cache
+      MAX_CACHED_REPOS: "${MAX_CACHED_REPOS:-20}"
       REPO_RULES_FILE: /data/git-gateway/repos.txt
       TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
       GH_CONFIG_DIR: /home/node/.config/gh
@@ -138,12 +110,23 @@ services:
     read_only: true
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
-    entrypoint: ["node", "/app/pi-runner/index.js"]
+    entrypoint: ["/bin/sh", "-c", "/usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions /data/pi-runner/functions && exec node /app/pi-runner/index.js"]
     environment:
       NODE_ENV: production
       PI_RUNNER_HOST: "${PI_RUNNER_HOST:-0.0.0.0}"
       PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
       PI_RUNNER_DATA_DIR: /data/pi-runner
+      PI_FN_BASE_DIR: /data/pi-runner/functions
+      PI_FN_ADMIN_KEY: "${PI_FN_ADMIN_KEY:-${PI_ADMIN_KEY:-}}"
+      PI_FN_EXEC_KEY: "${PI_FN_EXEC_KEY:-}"
+      PI_FN_CORS_ORIGIN: "${PI_FN_CORS_ORIGIN:-*}"
+      PI_FN_ATLAS_URL: "${PI_FN_ATLAS_URL:-http://nginx:8080}"
+      PI_FN_GIT_GATEWAY_URL: "${PI_FN_GIT_GATEWAY_URL:-http://nginx:8080}"
+      PI_FN_PI_RUNNER_URL: "${PI_FN_PI_RUNNER_URL:-http://127.0.0.1:4000}"
+      PI_FN_PI_ADMIN_KEY: "${PI_FN_PI_ADMIN_KEY:-}"
+      PI_FN_MAX_CONCURRENCY: "${PI_FN_MAX_CONCURRENCY:-8}"
+      PI_FN_TIMEOUT_MS: "${PI_FN_TIMEOUT_MS:-5000}"
+      PI_FN_ASYNC_TIMEOUT_MS: "${PI_FN_ASYNC_TIMEOUT_MS:-300000}"
       ATLAS_BASE_URL: "http://atlas:${ATLAS_PORT:-8787}"
       ATLAS_AGENT_API_KEY: "${AGENT_API_KEY:?AGENT_API_KEY must be set (no default allowed in isolated mode)}"
       PI_ADMIN_KEY: "${PI_ADMIN_KEY:?PI_ADMIN_KEY must be set (no default allowed in isolated mode)}"
@@ -155,6 +138,8 @@ services:
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
     volumes:
       - pi_runner_data:/data/pi-runner
     tmpfs:
@@ -237,7 +222,6 @@ services:
     security_opt: ["no-new-privileges:true"]
     depends_on:
       - atlas
-      - elyfn
       - git-gateway
       - pi-runner
       - s3proxy
@@ -245,10 +229,11 @@ services:
       - "${HOST_BIND_ADDR:-${HOST_IP:-0.0.0.0}:${HOST_PORT:-8080}}:8080"
     environment:
       ATLAS_PORT: "${ATLAS_PORT:-8787}"
-      ELYFN_PORT: "${ELYFN_PORT:-3000}"
       GATEWAY_PORT: "${GATEWAY_PORT:-8000}"
       PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
       S3_PORT: "${S3_PORT:-9000}"
+      GIT_OWNER: "${GIT_OWNER:-Hana-ame}"
+      S3_BUCKET: "${S3_BUCKET:-atlas}"
     entrypoint:
       - /bin/sh
       - -c
@@ -262,17 +247,47 @@ services:
               ;;
           esac
         }
+        is_reserved_prefix() {
+          lower_val=$$(printf '%s' "$$1" | tr 'A-Z' 'a-z')
+          case "$${lower_val}" in
+            api|ws|room|r|assets|pi|fn) return 0 ;;
+            *) return 1 ;;
+          esac
+        }
         validate_port ATLAS_PORT "$${ATLAS_PORT:-8787}"
-        validate_port ELYFN_PORT "$${ELYFN_PORT:-3000}"
         validate_port GATEWAY_PORT "$${GATEWAY_PORT:-8000}"
         validate_port PI_RUNNER_PORT "$${PI_RUNNER_PORT:-4000}"
         validate_port S3_PORT "$${S3_PORT:-9000}"
+        GIT_OWNER="$${GIT_OWNER:-Hana-ame}"
+        S3_BUCKET="$${S3_BUCKET:-atlas}"
+        if ! printf '%s\n' "$${GIT_OWNER}" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$$'; then
+          echo "[ERROR] Invalid GIT_OWNER: '$${GIT_OWNER}'" >&2
+          exit 1
+        fi
+        if is_reserved_prefix "$${GIT_OWNER}"; then
+          echo "[ERROR] GIT_OWNER '$${GIT_OWNER}' conflicts with reserved system prefix" >&2
+          exit 1
+        fi
+        if ! printf '%s\n' "$${S3_BUCKET}" | grep -Eq '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$$'; then
+          echo "[ERROR] Invalid S3_BUCKET: '$${S3_BUCKET}'" >&2
+          exit 1
+        fi
+        if is_reserved_prefix "$${S3_BUCKET}"; then
+          echo "[ERROR] S3_BUCKET '$${S3_BUCKET}' conflicts with reserved system prefix" >&2
+          exit 1
+        fi
+        owner_lower=$$(printf '%s' "$${GIT_OWNER}" | tr 'A-Z' 'a-z')
+        if [ "$${S3_BUCKET}" = "$${owner_lower}" ]; then
+          echo "[ERROR] S3_BUCKET '$${S3_BUCKET}' conflicts with GIT_OWNER '$${GIT_OWNER}'" >&2
+          exit 1
+        fi
         mkdir -p /tmp/nginx_client_temp /tmp/nginx_proxy_temp /tmp/nginx_fastcgi_temp /tmp/nginx_uwsgi_temp /tmp/nginx_scgi_temp
         sed -e "s|atlas:8787|atlas:$${ATLAS_PORT:-8787}|g" \
-            -e "s|elyfn:3000|elyfn:$${ELYFN_PORT:-3000}|g" \
             -e "s|git-gateway:8000|git-gateway:$${GATEWAY_PORT:-8000}|g" \
             -e "s|pi-runner:4000|pi-runner:$${PI_RUNNER_PORT:-4000}|g" \
             -e "s|s3proxy:9000|s3proxy:$${S3_PORT:-9000}|g" \
+            -e "s|__GIT_OWNER__|$${GIT_OWNER}|g" \
+            -e "s|__S3_BUCKET__|$${S3_BUCKET}|g" \
             /etc/nginx/nginx.conf > /tmp/nginx.conf
         exec /usr/sbin/nginx -c /tmp/nginx.conf -g "daemon off;"
     volumes:
@@ -283,7 +298,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS -H 'Host: fn.localhost' http://127.0.0.1:8080/ >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && curl -sS -o /dev/null -w '%{http_code}' -H 'Host: s3.localhost' http://127.0.0.1:8080/ | grep -qE '^[234]'",
+          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS "http://127.0.0.1:8080/$${GIT_OWNER:-Hana-ame}/health" >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && curl -fsS http://127.0.0.1:8080/fn/health >/dev/null && curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/$${S3_BUCKET:-atlas}/" | grep -qE "^[234]"',
         ]
       interval: 30s
       timeout: 5s
@@ -292,7 +307,6 @@ services:
 
 volumes:
   atlas_data:
-  elyfn_data:
   gitgw_data:
   pi_runner_data:
   s3_data:

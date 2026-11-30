@@ -98,31 +98,30 @@ jobs:
       - name: Prepare .env
         run: |
           cp .env.example .env
-          # Fail-closed secrets: replace every change-me-* placeholder in place.
-          # ci-host-stack.sh honours the FIRST definition of a key, so editing in
-          # place is required; appending a later override would be ignored there.
           sed -i \
             -e 's|^BLUEPRINT_SAVE_KEY=.*|BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30|' \
             -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
             -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
             -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
-            -e 's|^ELYFN_ADMIN_KEY=.*|ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30|' \
             -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^ELYFN_FN_PI_ADMIN_KEY=.*|ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^PI_FN_ADMIN_KEY=.*|PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^PI_FN_PI_ADMIN_KEY=.*|PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
             .env
           mkdir -p "${HOME}/.config/gh"
           cat >> .env <<EOF
-          DISABLE_BUNDLED_ELYFN=false
+          START_PI_RUNNER=true
           DISABLE_BUNDLED_PI_RUNNER=false
           ENABLE_S3_STORAGE=true
+          GIT_OWNER=Hana-ame
+          S3_BUCKET=atlas
           ATLAS_DISABLE_RATE_LIMIT=1
           BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
           AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
           GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
           S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
-          ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30
           PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
 
@@ -150,7 +149,7 @@ jobs:
         run: docker compose down -v
 
   # ── 3A. 模式一（并行）：全在一个容器模式（All-in-One Container） ──────────
-  # canvas + git-gateway + s3proxy + elyfn + pi-runner + nginx 全部在容器内运行
+  # canvas + git-gateway + s3proxy + pi-runner(含函数引擎) + nginx 全部在容器内运行
   e2e-all-in-one:
     name: E2E · All-in-One Container
     runs-on: ubuntu-latest
@@ -184,13 +183,11 @@ jobs:
             echo "$sha"
           }
           atlas_sha=$(resolve_sha "https://github.com/Hana-ame/atlas-hybrid-canvas.git" "main")
-          elyfn_sha=$(resolve_sha "https://github.com/Hana-ame/elyfn.git" "master")
           gitgw_sha=$(resolve_sha "https://github.com/Hana-ame/git-gateway.git" "main")
           pi_sha=$(resolve_sha "https://github.com/Hana-ame/pi-runner.git" "main")
           s3_sha=$(resolve_sha "https://github.com/Hana-ame/s3proxy.git" "main")
           {
             echo "atlas=${atlas_sha}"
-            echo "elyfn=${elyfn_sha}"
             echo "git_gateway=${gitgw_sha}"
             echo "pi_runner=${pi_sha}"
             echo "s3proxy=${s3_sha}"
@@ -209,7 +206,6 @@ jobs:
           cache-to: type=gha,mode=max,scope=atlas-workshop
           build-args: |
             ATLAS_CACHEBUST=${{ steps.upstream.outputs.atlas }}
-            ELYFN_CACHEBUST=${{ steps.upstream.outputs.elyfn }}
             GIT_GATEWAY_CACHEBUST=${{ steps.upstream.outputs.git_gateway }}
             PI_RUNNER_CACHEBUST=${{ steps.upstream.outputs.pi_runner }}
             S3PROXY_CACHEBUST=${{ steps.upstream.outputs.s3proxy }}
@@ -222,24 +218,26 @@ jobs:
             -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
             -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
             -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
-            -e 's|^ELYFN_ADMIN_KEY=.*|ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30|' \
             -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^ELYFN_FN_PI_ADMIN_KEY=.*|ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^PI_FN_ADMIN_KEY=.*|PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^PI_FN_PI_ADMIN_KEY=.*|PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
             .env
           mkdir -p "${HOME}/.config/gh"
           cat >> .env <<EOF
-          DISABLE_BUNDLED_ELYFN=false
+          START_PI_RUNNER=true
           DISABLE_BUNDLED_PI_RUNNER=false
           ENABLE_S3_STORAGE=true
+          GIT_OWNER=Hana-ame
+          S3_BUCKET=atlas
           PROXY_RATE_LIMIT_PER_MIN=100000
           ATLAS_DISABLE_RATE_LIMIT=1
           BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
           AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
           GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
           S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
-          ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30
           PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
 
@@ -299,9 +297,9 @@ jobs:
         if: always()
         run: docker compose down -v
 
-  # ── 3B. 模式二（并行）：混合模式（容器内置 canvas/gitproxy/s3proxy，外置 elyfn/pi-runner）
+  # ── 3B. 模式二（并行）：混合模式（容器内置 canvas/gitproxy/s3proxy，外置 pi-runner）
   e2e-hybrid:
-    name: E2E · Hybrid (Host elyfn + pi-runner)
+    name: E2E · Hybrid (Host pi-runner)
     runs-on: ubuntu-latest
     needs: [test]
     timeout-minutes: 25
@@ -333,13 +331,11 @@ jobs:
             echo "$sha"
           }
           atlas_sha=$(resolve_sha "https://github.com/Hana-ame/atlas-hybrid-canvas.git" "main")
-          elyfn_sha=$(resolve_sha "https://github.com/Hana-ame/elyfn.git" "master")
           gitgw_sha=$(resolve_sha "https://github.com/Hana-ame/git-gateway.git" "main")
           pi_sha=$(resolve_sha "https://github.com/Hana-ame/pi-runner.git" "main")
           s3_sha=$(resolve_sha "https://github.com/Hana-ame/s3proxy.git" "main")
           {
             echo "atlas=${atlas_sha}"
-            echo "elyfn=${elyfn_sha}"
             echo "git_gateway=${gitgw_sha}"
             echo "pi_runner=${pi_sha}"
             echo "s3proxy=${s3_sha}"
@@ -358,20 +354,18 @@ jobs:
           cache-to: type=gha,mode=max,scope=atlas-workshop
           build-args: |
             ATLAS_CACHEBUST=${{ steps.upstream.outputs.atlas }}
-            ELYFN_CACHEBUST=${{ steps.upstream.outputs.elyfn }}
             GIT_GATEWAY_CACHEBUST=${{ steps.upstream.outputs.git_gateway }}
             PI_RUNNER_CACHEBUST=${{ steps.upstream.outputs.pi_runner }}
             S3PROXY_CACHEBUST=${{ steps.upstream.outputs.s3proxy }}
 
-      - name: Extract elyfn & pi-runner from image for host execution
+      - name: Extract pi-runner from image for host execution
         run: |
           mkdir -p /tmp/host-services
           cid=$(docker create atlas-workshop:latest)
-          docker cp "${cid}:/app/elyfn" /tmp/host-services/elyfn
           docker cp "${cid}:/app/pi-runner" /tmp/host-services/pi-runner
           docker rm -f "${cid}" >/dev/null
 
-      - name: Prepare .env (external host elyfn + pi-runner)
+      - name: Prepare .env (external host pi-runner)
         run: |
           cp .env.example .env
           sed -i \
@@ -379,55 +373,49 @@ jobs:
             -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
             -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
             -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
-            -e 's|^ELYFN_ADMIN_KEY=.*|ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30|' \
             -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^ELYFN_FN_PI_ADMIN_KEY=.*|ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^PI_FN_ADMIN_KEY=.*|PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^PI_FN_PI_ADMIN_KEY=.*|PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
             .env
           mkdir -p "${HOME}/.config/gh"
           cat >> .env <<EOF
-          DISABLE_BUNDLED_ELYFN=true
+          START_PI_RUNNER=false
           DISABLE_BUNDLED_PI_RUNNER=true
           ENABLE_S3_STORAGE=true
+          GIT_OWNER=Hana-ame
+          S3_BUCKET=atlas
           PROXY_RATE_LIMIT_PER_MIN=100000
           ATLAS_DISABLE_RATE_LIMIT=1
-          ELYFN_HOST=0.0.0.0
-          ELYFN_PORT=3000
-          ELYFN_ADDR=0.0.0.0:3000
           PI_RUNNER_ADDR=0.0.0.0:4000
-          ELYFN_UPSTREAM=host.docker.internal:3000
           PI_RUNNER_UPSTREAM=host.docker.internal:4000
           PI_RUNNER_HOST=0.0.0.0
           PI_RUNNER_PORT=4000
-          ELYFN_DIR=/tmp/host-services/elyfn
           PI_RUNNER_DIR=/tmp/host-services/pi-runner
           BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
           AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
           ATLAS_AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
           GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
           S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
-          ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30
           PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
 
-      - name: Start host elyfn & pi-runner
+      - name: Start host pi-runner
         run: |
-          nohup node scripts/start-host-elyfn.mjs >/tmp/host-elyfn.log 2>&1 &
-          echo $! >/tmp/host-elyfn.pid
           nohup node scripts/start-host-pi-runner.mjs >/tmp/host-pi-runner.log 2>&1 &
           echo $! >/tmp/host-pi-runner.pid
 
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/catalog >/dev/null 2>&1 \
-              && curl -fsS http://127.0.0.1:4000/pi/health >/dev/null 2>&1; then
-              echo "Host elyfn (:3000) and pi-runner (:4000) are ready."
+            if curl -fsS http://127.0.0.1:4000/pi/health >/dev/null 2>&1 \
+              && curl -fsS http://127.0.0.1:4000/fn/health >/dev/null 2>&1; then
+              echo "Host pi-runner (:4000) is ready."
               exit 0
             fi
             sleep 1
           done
-          echo "Host elyfn/pi-runner failed to start in time!" >&2
-          cat /tmp/host-elyfn.log || true
+          echo "Host pi-runner failed to start in time!" >&2
           cat /tmp/host-pi-runner.log || true
           exit 1
 
@@ -435,16 +423,12 @@ jobs:
         run: |
           docker compose \
             -f docker-compose.yml \
-            -f docker-compose.host-elyfn.yml \
             -f docker-compose.host-pi-runner.yml \
-            up -d --no-build --wait --wait-timeout 180
+            up -d --no-build --no-deps --wait --wait-timeout 180 workshop
 
-      - name: Verify hybrid topology (s3-proxy in container, elyfn/pi-runner on host)
+      - name: Verify hybrid topology (s3-proxy in container, pi-runner on host)
         run: |
-          # Verify host processes are alive
-          kill -0 "$(cat /tmp/host-elyfn.pid)"
           kill -0 "$(cat /tmp/host-pi-runner.pid)"
-          # Verify container has s3-proxy listening on :9000, and NO bundled elyfn/pi-runner on :3000/:4000
           docker exec atlas-workshop node -e '
             const net = require("net");
             const check = (port, expectOpen) => new Promise((resolve, reject) => {
@@ -452,8 +436,8 @@ jobs:
               s.on("connect", () => { s.end(); expectOpen ? resolve() : reject(new Error(`port ${port} unexpectedly open in container`)); });
               s.on("error", () => { expectOpen ? reject(new Error(`port ${port} not open in container`)) : resolve(); });
             });
-            Promise.all([check(9000, true), check(3000, false), check(4000, false)])
-              .then(() => console.log("Hybrid topology verified: s3-proxy in container, elyfn/pi-runner external."))
+            Promise.all([check(9000, true), check(4000, false)])
+              .then(() => console.log("Hybrid topology verified: s3-proxy in container, pi-runner external."))
               .catch((e) => { console.error(e.message); process.exit(1); });
           '
 
@@ -466,7 +450,7 @@ jobs:
 
       - name: Extract stdio MCP bundle from the built image
         run: |
-          cid=$(docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml ps -q workshop)
+          cid=$(docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml ps -q workshop)
           mkdir -p /tmp/atlas-mcp
           docker cp "$cid:/app/atlas/dist-server" /tmp/atlas-mcp/dist-server
           docker cp "$cid:/app/atlas/node_modules" /tmp/atlas-mcp/node_modules
@@ -482,27 +466,22 @@ jobs:
       - name: Dump host & container logs on failure
         if: failure()
         run: |
-          echo "===== host-elyfn.log ====="
-          tail -n 150 /tmp/host-elyfn.log || true
           echo "===== host-pi-runner.log ====="
           tail -n 150 /tmp/host-pi-runner.log || true
           echo "===== docker compose logs ====="
-          docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml ps -a
-          docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml logs --no-color --tail=200
+          docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml ps -a
+          docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml logs --no-color --tail=200
 
       - name: Tear down stack and host services
         if: always()
         run: |
           docker compose \
             -f docker-compose.yml \
-            -f docker-compose.host-elyfn.yml \
             -f docker-compose.host-pi-runner.yml \
             down -v || true
-          for pidfile in /tmp/host-elyfn.pid /tmp/host-pi-runner.pid; do
-            if [ -f "${pidfile}" ]; then
-              kill -TERM "$(cat "${pidfile}")" 2>/dev/null || true
-            fi
-          done
+          if [ -f /tmp/host-pi-runner.pid ]; then
+            kill -TERM "$(cat /tmp/host-pi-runner.pid)" 2>/dev/null || true
+          fi
 
   # ── 3C. 模式三（并行）：不在容器模式（纯宿主机原生运行，无 Docker） ───────
   e2e-native:
@@ -540,28 +519,27 @@ jobs:
             -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
             -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
             -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
-            -e 's|^ELYFN_ADMIN_KEY=.*|ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30|' \
             -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^ELYFN_FN_PI_ADMIN_KEY=.*|ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^PI_FN_ADMIN_KEY=.*|PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
+            -e 's|^PI_FN_PI_ADMIN_KEY=.*|PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
             .env
           mkdir -p "${HOME}/.config/gh"
           cat >> .env <<EOF
+          GIT_OWNER=Hana-ame
+          S3_BUCKET=atlas
           BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
           AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
           GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
           S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
-          ELYFN_ADMIN_KEY=ci-elyfn-admin-2f8b5a1e9c4d7a30
           PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          ELYFN_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
+          PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
 
       - name: Build and start full stack natively on host
         run: |
           chmod +x scripts/ci-host-stack.sh
-          # Both variables must be exported: a bare `VAR=value` line is a no-op
-          # for child processes, so the proxy limiter stayed at its 30/min
-          # default and boundary tests tripped 429s.
           export PROXY_RATE_LIMIT_PER_MIN=100000
           export ATLAS_DISABLE_RATE_LIMIT=1
           ./scripts/ci-host-stack.sh start

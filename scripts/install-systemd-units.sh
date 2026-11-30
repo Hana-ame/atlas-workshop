@@ -29,7 +29,8 @@ HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
 HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
 BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE_URL="${BASE_URL%/}"
-ELYFN_EXEC_KEY_VAL="${ELYFN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}"
+FN_EXEC_KEY_VAL="${PI_FN_EXEC_KEY:-${ELYFN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}}"
+FN_EXEC_KEY_VAL="${FN_EXEC_KEY_VAL:-$(env_get ELYFN_EXEC_KEY)}"
 
 echo "=== 安装 systemd 单元 ==="
 echo "  仓库: ${REPO}"
@@ -63,7 +64,7 @@ else
   exit 1
 fi
 
-for s in scripts/start-host-elyfn.mjs scripts/start-host-pi-runner.mjs scripts/ensure-container-healthy.sh; do
+for s in scripts/start-host-pi-runner.mjs scripts/ensure-container-healthy.sh; do
   if [ -f "$s" ]; then
     echo "  ✓ $s"
   else
@@ -133,12 +134,12 @@ sudo systemctl daemon-reload || exit 1
 echo "  ✓ daemon-reload"
 
 # 先停掉可能存在的同端口手工进程，否则 systemd 启动会 EADDRINUSE
-for port in 3000 4000; do
+for port in 4000; do
   pids=$(ss -ltnp 2>/dev/null | grep ":$port " | grep -oP 'pid=\K[0-9]+' | sort -u)
   for pid in $pids; do
     cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
     case "$cmd" in
-      *elyfn*|*pi-runner*)
+      *pi-runner*)
         echo "  停掉占用 :$port 的手工进程 pid=$pid"
         kill "$pid" 2>/dev/null
         ;;
@@ -152,8 +153,6 @@ sleep 3
 
 # ---------- 启用并启动 ----------
 echo "[启动]"
-sudo systemctl enable --now atlas-host-elyfn.service || { echo "  ✗ elyfn 启动失败"; sudo journalctl -u atlas-host-elyfn -n 15 --no-pager; exit 1; }
-echo "  ✓ atlas-host-elyfn"
 sudo systemctl enable --now atlas-host-pi-runner.service || { echo "  ✗ pi-runner 启动失败"; sudo journalctl -u atlas-host-pi-runner -n 15 --no-pager; exit 1; }
 echo "  ✓ atlas-host-pi-runner"
 sudo systemctl enable --now atlas-stack-compose.service || {
@@ -176,7 +175,7 @@ echo
 echo "[验收]"
 sleep 12
 ok=1
-for u in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose atlas-stack-health.timer; do
+for u in atlas-host-pi-runner atlas-stack-compose atlas-stack-health.timer; do
   act=$(systemctl is-active "$u" 2>/dev/null)
   en=$(systemctl is-enabled "$u" 2>/dev/null)
   if [ "$act" = "active" ] && [ "$en" = "enabled" ]; then
@@ -196,15 +195,15 @@ else
 fi
 
 auth_hdr=()
-if [ -n "${ELYFN_EXEC_KEY_VAL}" ]; then
-  auth_hdr=(-H "Authorization: Bearer ${ELYFN_EXEC_KEY_VAL}")
+if [ -n "${FN_EXEC_KEY_VAL}" ]; then
+  auth_hdr=(-H "Authorization: Bearer ${FN_EXEC_KEY_VAL}")
 fi
 
-code=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "${auth_hdr[@]}" "${BASE_URL}/catalog" 2>/dev/null)
+code=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "${auth_hdr[@]}" "${BASE_URL}/fn/catalog" 2>/dev/null)
 if [ "$code" = "200" ]; then
-  echo "  ✓ /catalog → 200"
+  echo "  ✓ /fn/catalog → 200"
 else
-  echo "  ✗ /catalog → $code"
+  echo "  ✗ /fn/catalog → $code"
   ok=0
 fi
 
@@ -219,7 +218,7 @@ fi
 echo
 if [ "$ok" -eq 1 ]; then
   echo "✓ 安装完成。服务已开机自启，崩溃自动重启。"
-  echo "  查看日志: journalctl -u atlas-host-elyfn -f"
+  echo "  查看日志: journalctl -u atlas-host-pi-runner -f"
   echo "  体检:     ./scripts/verify-runtime-freshness.sh"
 else
   echo "✗ 安装后验收未通过，见上面的错误。"

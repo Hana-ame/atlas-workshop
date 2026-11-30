@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/start-host-pi-runner.mjs — Cross-platform host-deployed `pi-runner` launcher (Linux, macOS, Windows)
-// Runs `pi-runner` natively on the host so Admin sessions can use host-installed `@earendil-works/pi-coding-agent`
-// while Docker nginx (:8080/pi/* -> PI_RUNNER_UPSTREAM) proxies cleanly without binary mounts.
+// Runs `pi-runner` (with embedded function runtime) natively on the host so Admin sessions and functions
+// can use host-installed CLIs (`pi` / `gh` / `agy`) while Docker nginx (:8080 -> PI_RUNNER_UPSTREAM) proxies cleanly.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,8 +14,9 @@ import {
   getEnvCaseInsensitive,
   loadDotEnvDefaults,
   probeDocker0WithIpCli,
+  seedElyfnDefaults,
   splitHostPort,
-} from './start-host-elyfn.mjs';
+} from './lib/host-launcher-utils.mjs';
 
 function probePiVersionSync(piBin, platform = process.platform) {
   const opts = { encoding: 'utf-8', timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'] };
@@ -59,6 +60,9 @@ export function resolveHostPiRunnerPlan({
   const dataDir =
     getEnvCaseInsensitive(env, 'HOST_PI_RUNNER_DATA_DIR') ||
     pathApi.join(resolvedWorkshop, 'data', 'host-pi-runner');
+  const fnBaseDir =
+    getEnvCaseInsensitive(env, 'PI_FN_BASE_DIR') ||
+    pathApi.join(dataDir, 'functions');
   const hostPort = String(getEnvCaseInsensitive(env, 'HOST_PORT') || '8080');
   const atlasBaseUrl =
     String(getEnvCaseInsensitive(env, 'ATLAS_BASE_URL') || '').trim() || `http://127.0.0.1:${hostPort}`;
@@ -76,12 +80,14 @@ export function resolveHostPiRunnerPlan({
     PI_RUNNER_PORT: port,
     PI_RUNNER_ADDR: `${bindHost}:${port}`,
     PI_RUNNER_DATA_DIR: dataDir,
+    PI_FN_BASE_DIR: fnBaseDir,
     ATLAS_BASE_URL: atlasBaseUrl,
   };
 
   return {
     piRunnerDir,
     dataDir,
+    fnBaseDir,
     listenDesc: `http://${bindHost}:${port}`,
     atlasBaseUrl,
     piPath: detectedPi,
@@ -111,10 +117,16 @@ export function startHostPiRunner() {
   }
 
   fs.mkdirSync(plan.dataDir, { recursive: true });
+  fs.mkdirSync(plan.fnBaseDir, { recursive: true });
+  const seeded = seedElyfnDefaults(path.join(workshopDir, 'elyfn-functions'), plan.fnBaseDir);
+  for (const item of seeded) {
+    console.log(`[seed-elyfn] seeded default function: ${item}`);
+  }
 
   console.log(`[host-pi-runner] platform: ${process.platform} (${os.arch()})`);
   console.log(`[host-pi-runner] dir:      ${plan.piRunnerDir}`);
   console.log(`[host-pi-runner] data:     ${plan.dataDir}`);
+  console.log(`[host-pi-runner] fn-dir:   ${plan.fnBaseDir}`);
   console.log(`[host-pi-runner] listen:   ${plan.listenDesc}`);
   console.log(`[host-pi-runner] atlas:    ${plan.atlasBaseUrl}`);
   console.log(`[host-pi-runner] node:     ${process.version} (${process.execPath})`);
@@ -125,7 +137,7 @@ export function startHostPiRunner() {
   } else {
     console.warn(`[WARN] 宿主机未检测到 pi CLI (${plan.piPath})！`);
     console.warn('       请单独安装：npm install -g --ignore-scripts @earendil-works/pi-coding-agent');
-    console.warn('       或在 Atlas 画布 PiAgentBlock 中点击「调用 elyfn 安装」执行安装。');
+    console.warn('       或在 Atlas 画布 PiAgentBlock 中通过内置函数执行安装。');
   }
 
   for (const w of plan.warnings) {

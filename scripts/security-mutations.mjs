@@ -124,7 +124,7 @@ const MUTANTS = [
     id: 'isolated-required-secrets',
     security: '隔离模板弱密钥默认回退（漏配 .env 时用公开口令启动）',
     description:
-      '把 8 处 ${VAR:?msg} 必填校验退回 ${VAR:-change-me-*} 弱默认值',
+      '把 7 处 ${VAR:?msg} 必填校验退回 ${VAR:-change-me-*} 弱默认值',
     kind: 'static',
     file: 'docker-compose.isolated.yml',
     mutate: (src) =>
@@ -138,8 +138,8 @@ const MUTANTS = [
         return { ok: false, reason: 'docker-compose.isolated.yml 里仍有 change-me-* 弱默认值' };
       }
       const required = (src.match(/:\?/g) || []).length;
-      if (required < 8) {
-        return { ok: false, reason: `只找到 ${required} 处必填校验，期望 8 处` };
+      if (required < 7) {
+        return { ok: false, reason: `只找到 ${required} 处必填校验，期望 7 处` };
       }
       // 同时验证：真的缺密钥时 docker compose 会拒绝解析
       const res = spawnSync(

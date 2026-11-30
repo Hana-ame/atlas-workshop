@@ -21,7 +21,8 @@ HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
 HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
 BASE="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE="${BASE%/}"
-ELYFN_EXEC_KEY_VAL="${ELYFN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}"
+GIT_OWNER_VAL="${GIT_OWNER:-$(env_get GIT_OWNER)}"
+GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
 
 fail=0
 
@@ -43,17 +44,9 @@ wait_healthy() {
 
 check_endpoints() {
   local n=0
-  local auth_hdr=()
-  if [ -n "${ELYFN_EXEC_KEY_VAL}" ]; then
-    auth_hdr=(-H "Authorization: Bearer ${ELYFN_EXEC_KEY_VAL}")
-  fi
-  for p in /api/health /health /catalog /pi/health; do
+  for p in /api/health "/${GIT_OWNER_VAL}/health" /fn/health /pi/health; do
     local c
-    if [ "$p" = "/catalog" ] && [ "${#auth_hdr[@]}" -gt 0 ]; then
-      c=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "${auth_hdr[@]}" "$BASE$p" 2>/dev/null)
-    else
-      c=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "$BASE$p" 2>/dev/null)
-    fi
+    c=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "$BASE$p" 2>/dev/null)
     [ "$c" = "200" ] && n=$((n + 1))
   done
   echo "$n"
@@ -61,11 +54,11 @@ check_endpoints() {
 
 stop_all() {
   sudo systemctl stop atlas-stack-compose >/dev/null 2>&1 || true
-  sudo systemctl stop atlas-host-elyfn atlas-host-pi-runner >/dev/null 2>&1 || true
+  sudo systemctl stop atlas-host-pi-runner >/dev/null 2>&1 || true
 }
 
 ensure_systemd_units() {
-  for u in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose; do
+  for u in atlas-host-pi-runner atlas-stack-compose; do
     if ! systemctl cat "$u.service" >/dev/null 2>&1; then
       echo "[cold-start] ✗ 缺少 systemd 单元 $u，先跑 ./scripts/install-systemd-units.sh"
       exit 1
@@ -88,17 +81,16 @@ log "场景 A：普通全停 → systemctl start atlas-stack.target"
 stop_all
 docker stop atlas-workshop >/dev/null 2>&1 || true
 sleep 3
-if [ "$(systemctl is-active atlas-host-elyfn 2>/dev/null)" = "active" ]; then
+if [ "$(systemctl is-active atlas-host-pi-runner 2>/dev/null)" = "active" ]; then
   bad "宿主服务停止失败"
 fi
 
 start_ts=$(date +%s)
 sudo systemctl start atlas-stack.target >/dev/null 2>&1
-if [ "$(systemctl is-active atlas-host-elyfn 2>/dev/null)" = "active" ] \
-   && [ "$(systemctl is-active atlas-host-pi-runner 2>/dev/null)" = "active" ]; then
-  ok "宿主服务已恢复"
+if [ "$(systemctl is-active atlas-host-pi-runner 2>/dev/null)" = "active" ]; then
+  ok "宿主 pi-runner 服务已恢复"
 else
-  bad "宿主服务未恢复"
+  bad "宿主 pi-runner 服务未恢复"
 fi
 
 if wait_healthy 180; then

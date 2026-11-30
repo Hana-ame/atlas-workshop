@@ -8,9 +8,8 @@ import {
   detectDockerBridgeIp,
   findHostExecutable,
   parseDotEnv,
-  resolveHostElyfnPlan,
   seedElyfnDefaults,
-} from '../scripts/start-host-elyfn.mjs';
+} from '../scripts/lib/host-launcher-utils.mjs';
 import { resolveHostPiRunnerPlan } from '../scripts/start-host-pi-runner.mjs';
 
 const require = createRequire(import.meta.url);
@@ -19,14 +18,14 @@ test('parseDotEnv() handles CRLF, quotes, inline comments, and ignores invalid k
   const parsed = parseDotEnv(
     [
       '# comment line',
-      'ELYFN_ADMIN_KEY="secret#123" # comment',
+      'PI_FN_ADMIN_KEY="secret#123" # comment',
       "AGY_PATH='C:\\Program Files\\Agy\\agy.exe'",
       'PI_PATH=C:\\Users\\alice\\AppData\\Roaming\\npm\\pi.cmd   # trailing comment',
       'bad-key=ignored',
       '',
     ].join('\r\n')
   );
-  assert.equal(parsed.ELYFN_ADMIN_KEY, 'secret#123');
+  assert.equal(parsed.PI_FN_ADMIN_KEY, 'secret#123');
   assert.equal(parsed.AGY_PATH, 'C:\\Program Files\\Agy\\agy.exe');
   assert.equal(parsed.PI_PATH, 'C:\\Users\\alice\\AppData\\Roaming\\npm\\pi.cmd');
   assert.equal(parsed['bad-key'], undefined);
@@ -74,45 +73,6 @@ test('detectDockerBridgeIp() returns docker0 IPv4 on Linux and 0.0.0.0 on Window
   assert.equal(detectDockerBridgeIp(fakeIfs, 'darwin'), '0.0.0.0');
 });
 
-test('resolveHostElyfnPlan() binds 0.0.0.0 and emits helpful Windows GitHub CLI + socket warnings cleanly', () => {
-  const existing = new Set([
-    'C:\\Program Files\\GitHub CLI\\gh.exe',
-    'C:\\Users\\alice\\AppData\\Roaming\\npm\\pi.cmd',
-    'C:\\Users\\alice\\AppData\\Roaming\\GitHub CLI\\hosts.yml',
-  ]);
-  const plan = resolveHostElyfnPlan({
-    workshopDir: 'C:\\dev\\atlas-workshop',
-    platform: 'win32',
-    env: {
-      Path: 'C:\\Windows\\System32',
-      APPDATA: 'C:\\Users\\alice\\AppData\\Roaming',
-      ELYFN_ADMIN_KEY: 'change-me-elyfn-admin-key',
-      ELYFN_SOCKET: '\\\\.\\pipe\\elyfn',
-    },
-    existsFn: (p) => existing.has(p),
-    isExecutableFn: (p) => existing.has(p),
-  });
-  assert.equal(plan.ghCliPath, 'C:\\Program Files\\GitHub CLI\\gh.exe');
-  assert.equal(plan.piPath, 'C:\\Users\\alice\\AppData\\Roaming\\npm\\pi.cmd');
-  assert.equal(plan.elyfnDir, 'C:\\dev\\elyfn');
-  assert.equal(plan.warnings.some((w) => /Unix domain socket/i.test(w)), true);
-  assert.equal(plan.warnings.some((w) => /GH_HOST_CONFIG_DIR/i.test(w)), true);
-  assert.equal(plan.warnings.some((w) => /ELYFN_ADMIN_KEY/i.test(w)), true);
-
-  // TCP default on win32 -> 0.0.0.0:3000
-  const tcpPlan = resolveHostElyfnPlan({
-    workshopDir: path.posix.resolve('/home/alice/atlas-workshop'),
-    platform: 'win32',
-    env: {
-      Path: '',
-      ELYFN_ADMIN_KEY: 'strong-secret',
-    },
-    existsFn: () => false,
-    isExecutableFn: () => false,
-  });
-  assert.equal(tcpPlan.listenDesc, 'http://0.0.0.0:3000');
-});
-
 test('seedElyfnDefaults() copies missing .js modules non-destructively across OS platforms', async () => {
   const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'atlas-seed-test-'));
   const srcDir = path.join(tmpRoot, 'src');
@@ -153,6 +113,7 @@ test('resolveHostPiRunnerPlan() detects Windows pi.cmd + binds 0.0.0.0:4000 clea
   assert.equal(plan.piRunnerDir, 'C:\\dev\\pi-runner');
   assert.equal(plan.piPath, 'C:\\Users\\alice\\AppData\\Roaming\\npm\\pi.cmd');
   assert.equal(plan.listenDesc, 'http://0.0.0.0:4000');
+  assert.equal(plan.fnBaseDir, 'C:\\dev\\atlas-workshop\\data\\host-pi-runner\\functions');
   assert.equal(plan.warnings.some((w) => /PI_ADMIN_KEY/.test(w)), true);
 });
 

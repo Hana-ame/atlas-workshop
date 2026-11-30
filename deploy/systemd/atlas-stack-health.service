@@ -4,7 +4,7 @@
 [Unit]
 Description=Atlas workshop container health check (periodic)
 Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
-After=atlas-host-elyfn.service atlas-host-pi-runner.service docker.service
+After=atlas-host-pi-runner.service docker.service
 
 [Service]
 Type=oneshot

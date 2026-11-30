@@ -66,8 +66,11 @@ if (WS_SKIP_REASON) console.warn(`[boundaries.test] ${WS_SKIP_REASON}`);
 const BASE_URL = (process.env.ATLAS_BASE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
 const BLUEPRINT_SAVE_KEY = process.env.BLUEPRINT_SAVE_KEY || '';
 const AGENT_API_KEY = process.env.AGENT_API_KEY || '';
-const ELYFN_ADMIN_KEY = process.env.ELYFN_ADMIN_KEY || '';
+const ELYFN_ADMIN_KEY = process.env.PI_FN_ADMIN_KEY || process.env.ELYFN_ADMIN_KEY || process.env.PI_ADMIN_KEY || '';
 const GIT_GATEWAY_ADMIN_TOKEN = process.env.GIT_GATEWAY_ADMIN_TOKEN || '';
+const GIT_OWNER = process.env.GIT_OWNER || 'Hana-ame';
+const S3_BUCKET = process.env.S3_BUCKET || 'atlas';
+const TEST_REPO = `${GIT_OWNER}/pi-runner`;
 
 const TARGET_URL = new URL(BASE_URL);
 const ELYFN_TEST_FOLDER = '_btest';
@@ -232,55 +235,64 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
   before(async () => {
     const health = await httpReq('/api/health');
     assert.equal(health.status, 200, 'Atlas service must be healthy on :8080');
-    const gwHealth = await httpReq('/health');
-    assert.equal(gwHealth.status, 200, 'git-gateway service must be healthy on :8080');
-    const catalog = await httpReq('/catalog');
-    assert.equal(catalog.status, 200, 'elyfn service must be healthy on :8080');
+    const gwHealth = await httpReq(`/${GIT_OWNER}/health`);
+    assert.equal(gwHealth.status, 200, `git-gateway service (/${GIT_OWNER}/health) must be healthy on :8080`);
+    const fnHealth = await httpReq('/fn/health');
+    assert.equal(fnHealth.status, 200, 'pi-runner function engine (/fn/health) must be healthy on :8080');
+    const catalog = await httpReq('/fn/catalog');
+    assert.equal(catalog.status, 200, 'pi-runner function engine (/fn/catalog) must be healthy on :8080');
   });
 
   // =========================================================================
   // Group 1: Nginx 单端口零前缀混合路由网关
   // =========================================================================
   describe('Group 1 · Nginx 单端口零前缀路由边界', () => {
-    it('UC-GW-01 单端口两段路径智能分流、/room 逃逸与 Host 虚拟主机分发', async () => {
+    it('UC-GW-01 单端口确定性零前缀单实例路由、/room 逃逸与 Host 虚拟主机分发', async () => {
       // 1. Root HTML SPA + security header check
       const rootHtml = await httpReq('/', { headers: { Accept: 'text/html' } });
       assert.equal(rootHtml.status, 200);
       assert.match(rootHtml.headers['content-type'] || '', /text\/html/i);
 
-      // 2. Two-segment GET with Accept: text/html -> Atlas SPA room
-      const twoSegHtml = await httpReq('/Hana-ame/elyfn', { headers: { Accept: 'text/html' } });
-      assert.equal(twoSegHtml.status, 200);
-      assert.match(twoSegHtml.headers['content-type'] || '', /text\/html/i);
+      // 2. Non-reserved 2-segment path always falls back to Atlas SPA (no Accept sniffing)
+      const spaRoom = await httpReq('/team/design', { headers: { Accept: 'text/html' } });
+      assert.equal(spaRoom.status, 200);
+      assert.match(spaRoom.headers['content-type'] || '', /text\/html/i);
 
-      // 3. Same two-segment GET with Accept: application/json -> git-gateway Agent JSON
-      const twoSegJson = await httpReq('/Hana-ame/elyfn', { headers: { Accept: 'application/json' } });
-      assert.equal(twoSegJson.status, 200);
-      assert.equal(twoSegJson.json?.ok, true);
-      assert.equal(twoSegJson.json?.repo, 'Hana-ame/elyfn');
+      // 3. Single-owner git-gateway namespace /<GIT_OWNER>/<repo> deterministically routes to git-gateway
+      const repoJson = await httpReq(`/${TEST_REPO}`, { headers: { Accept: 'application/json' } });
+      assert.equal(repoJson.status, 200);
+      assert.equal(repoJson.json?.ok, true);
+      assert.equal(repoJson.json?.repo, TEST_REPO);
 
-      // 4. ?format=markdown overrides Accept: text/html -> git-gateway Markdown
-      const formatOverride = await httpReq('/Hana-ame/elyfn?format=markdown', {
+      // 4. ?format=markdown on /<GIT_OWNER>/<repo> -> git-gateway Markdown
+      const formatOverride = await httpReq(`/${TEST_REPO}?format=markdown`, {
         headers: { Accept: 'text/html,application/xhtml+xml' },
       });
       assert.equal(formatOverride.status, 200);
       assert.match(formatOverride.headers['content-type'] || '', /text\/markdown/i);
 
       // 5. /room/ escape prefix forces Atlas SPA even with Accept: application/json
-      const roomEscape = await httpReq('/room/Hana-ame/elyfn', { headers: { Accept: 'application/json' } });
+      const roomEscape = await httpReq(`/room/${TEST_REPO}`, { headers: { Accept: 'application/json' } });
       assert.equal(roomEscape.status, 200);
       assert.match(roomEscape.headers['content-type'] || '', /text\/html/i);
 
-      // 6. Two-segment POST routes to elyfn (:3000) rather than SPA or git-gateway
-      const twoSegPost = await httpReq('/nonexistent_ns/nonexistent_fn', {
+      // 6. Autonomous /fn/* namespace routes POST invocations to pi-runner function engine
+      const fnPost = await httpReq('/fn/nonexistent_ns/nonexistent_fn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       });
-      assert.equal(twoSegPost.status, 404);
-      assert.match(twoSegPost.json?.error || '', /Function not found/i);
+      assert.equal(fnPost.status, 404);
+      assert.match(fnPost.json?.error || '', /Function not found/i);
 
-      // 7. Virtual host routing: fn.* -> elyfn root, git.* -> git-gateway root
+      // 7. Single-bucket S3 namespace /<S3_BUCKET>/ routes to s3proxy (non-SPA status 2xx/3xx/4xx)
+      const s3BucketRes = await httpReq(`/${S3_BUCKET}/`);
+      assert.ok(s3BucketRes.status >= 200 && s3BucketRes.status < 500, `expected 2xx-4xx on /${S3_BUCKET}/, got ${s3BucketRes.status}`);
+      assert.doesNotMatch(s3BucketRes.headers['content-type'] || '', /text\/html/i);
+
+      // 8. Virtual host routing: fn.* -> /fn/ on pi-runner, git.* -> git-gateway root
+      const fnVhostRoot = await httpReq('/', { hostHeader: 'fn.localhost:8080' });
+      assert.equal(fnVhostRoot.status, 200);
       const fnVhost = await httpReq('/catalog', { hostHeader: 'fn.localhost:8080' });
       assert.equal(fnVhost.status, 200);
       assert.equal(fnVhost.json?.success, true);
@@ -332,7 +344,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // always overwrites it with the real $scheme (http here). Assert the
       // outer Host still reaches git-gateway while the forged https scheme
       // cannot flip generated links to https.
-      const proxiedRepos = await httpReq('/repos', {
+      const proxiedRepos = await httpReq(`/${GIT_OWNER}/repos`, {
         hostHeader: 'preview.example.com',
         headers: { 'X-Forwarded-Proto': 'https' },
       });
@@ -349,18 +361,18 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.match(spaFallback.headers['content-type'] || '', /text\/html/i);
     });
 
-    it('UC-GW-03 开发者管理页 (/manage & /admin) 直出 HTML 外壳且零密钥泄露、API 仍受保护', async () => {
-      for (const p of ['/manage', '/manage/']) {
+    it('UC-GW-03 开发者管理页 (/fn/manage & /<GIT_OWNER>/admin) 直出 HTML 外壳且零密钥泄露、API 仍受保护', async () => {
+      for (const p of ['/fn/manage', '/fn/manage/']) {
         const res = await httpReq(p, { headers: { Accept: 'text/html' } });
         assert.equal(res.status, 200, `${p} expected 200`);
         assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
-        assert.match(res.text, /elyfn/);
+        assert.match(res.text, /elyfn|pi-runner|functions/i);
         if (ELYFN_ADMIN_KEY) {
           assert.equal(res.text.includes(ELYFN_ADMIN_KEY), false, `${p} must never bake admin secret`);
         }
       }
 
-      for (const p of ['/admin', '/admin/']) {
+      for (const p of [`/${GIT_OWNER}/admin`, `/${GIT_OWNER}/admin/`]) {
         const res = await httpReq(p, { headers: { Accept: 'text/html' } });
         assert.equal(res.status, 200, `${p} expected 200`);
         assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
@@ -370,14 +382,14 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         }
       }
 
-      // JSON/API callers on /admin & /manage/list still enforce auth without HTML interference
-      const adminJsonDenied = await httpReq('/admin/', { headers: { Accept: 'application/json' } });
+      // JSON/API callers on /<GIT_OWNER>/admin & /fn/manage/list still enforce auth without HTML interference
+      const adminJsonDenied = await httpReq(`/${GIT_OWNER}/admin/`, { headers: { Accept: 'application/json' } });
       assert.equal(adminJsonDenied.status, 401);
-      const manageListDenied = await httpReq('/manage/list', { headers: { Accept: 'application/json' } });
+      const manageListDenied = await httpReq('/fn/manage/list', { headers: { Accept: 'application/json' } });
       assert.equal(manageListDenied.status, 403);
 
-      // /health exposes borrowed GitHub token metadata cleanly
-      const health = await httpReq('/health');
+      // /<GIT_OWNER>/health exposes borrowed GitHub token metadata cleanly
+      const health = await httpReq(`/${GIT_OWNER}/health`);
       assert.equal(health.status, 200);
       assert.equal(health.json?.ok, true);
       assert.ok(['gh_hosts_yml', 'gh_cli', 'env', 'arg', 'env/arg', 'none'].includes(health.json?.github_token_source));
@@ -1188,7 +1200,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
     after(async () => {
       for (const fname of deployedCleanupNames) {
-        await httpReq(`/manage/${ELYFN_TEST_FOLDER}/${fname}`, {
+        await httpReq(`/fn/manage/${ELYFN_TEST_FOLDER}/${fname}`, {
           method: 'DELETE',
           headers: elyfnAdminHeaders,
         }).catch(() => {});
@@ -1202,23 +1214,23 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       `;
 
       // 1. Anonymous visitor, mis-headered X-Admin-Key, & wrong Bearer rejected from management/upload/delete/source-read
-      const anonList = await httpReq('/manage/list');
+      const anonList = await httpReq('/fn/manage/list');
       assert.equal(anonList.status, 403);
 
-      const anonUpload = await httpReq(`/${ELYFN_TEST_FOLDER}/clean.js`, {
+      const anonUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         body: buildUploadForm(cleanCode, 'clean.js'),
       });
       assert.equal(anonUpload.status, 403);
 
-      const nonBearerHeader = await httpReq(`/${ELYFN_TEST_FOLDER}/clean.js`, {
+      const nonBearerHeader = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         headers: { 'X-Admin-Key': ELYFN_ADMIN_KEY },
         body: buildUploadForm(cleanCode, 'clean.js'),
       });
       assert.equal(nonBearerHeader.status, 403, 'elyfn must require Authorization: Bearer, not arbitrary header');
 
-      const wrongKeyUpload = await httpReq(`/${ELYFN_TEST_FOLDER}/clean.js`, {
+      const wrongKeyUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         headers: { Authorization: 'Bearer wrong-admin-key-probe' },
         body: buildUploadForm(cleanCode, 'clean.js'),
@@ -1226,7 +1238,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(wrongKeyUpload.status, 403);
 
       // 2. Admin uploads successfully -> 201
-      const adminUpload = await httpReq(`/${ELYFN_TEST_FOLDER}/clean.js`, {
+      const adminUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         headers: elyfnAdminHeaders,
         body: buildUploadForm(cleanCode, 'clean.js'),
@@ -1235,23 +1247,23 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(adminUpload.json?.success, true);
 
       // 3. Admin /manage/list -> 200; public /catalog -> 200 contains endpoint without source code
-      const adminList = await httpReq('/manage/list', { headers: elyfnAdminHeaders });
+      const adminList = await httpReq('/fn/manage/list', { headers: elyfnAdminHeaders });
       assert.equal(adminList.status, 200);
       assert.ok(adminList.json?.functions?.[ELYFN_TEST_FOLDER]?.includes('clean.js'));
 
-      const catRes = await httpReq('/catalog');
+      const catRes = await httpReq('/fn/catalog');
       assert.equal(catRes.status, 200);
       assert.ok(catRes.json?.functions?.[ELYFN_TEST_FOLDER]?.includes('clean'));
 
       // 4. Visitor CANNOT download source GET /:folder/:fn.js (403) or DELETE /manage/... (403)
-      const anonSource = await httpReq(`/${ELYFN_TEST_FOLDER}/clean.js`);
+      const anonSource = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`);
       assert.equal(anonSource.status, 403);
 
-      const anonDelete = await httpReq(`/manage/${ELYFN_TEST_FOLDER}/clean.js`, { method: 'DELETE' });
+      const anonDelete = await httpReq(`/fn/manage/${ELYFN_TEST_FOLDER}/clean.js`, { method: 'DELETE' });
       assert.equal(anonDelete.status, 403);
 
       // 5. Visitor CAN execute POST /:folder/:fn -> 200
-      const execOk = await httpReq(`/${ELYFN_TEST_FOLDER}/clean`, {
+      const execOk = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ msg: 'visitor-call' }),
@@ -1275,7 +1287,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         exports.main = async () => ({ echo: 'CORRUPTED-V2' });
         exports.testCases = [{ input: {}, expected: { echo: 'mismatch-expected' } }];
       `;
-      const failedUpdate = await httpReq(`/${ELYFN_TEST_FOLDER}/clean.js`, {
+      const failedUpdate = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         headers: elyfnAdminHeaders,
         body: buildUploadForm(badUpdateCode, 'clean.js'),
@@ -1283,7 +1295,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(failedUpdate.status, 400);
       assert.equal(failedUpdate.json?.error, 'Test cases failed');
 
-      const verifyStillV1 = await httpReq(`/${ELYFN_TEST_FOLDER}/clean`, {
+      const verifyStillV1 = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ msg: 'after-failed-reload' }),
@@ -1299,7 +1311,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         });
         exports.testCases = [{ input: { a: 7, b: 8 }, expected: { sum: 15 } }];
       `;
-      const tsUpload = await httpReq(`/${ELYFN_TEST_FOLDER}/typed.ts`, {
+      const tsUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/typed.ts`, {
         method: 'PUT',
         headers: elyfnAdminHeaders,
         body: buildUploadForm(tsCode, 'typed.ts'),
@@ -1307,7 +1319,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(tsUpload.status, 201);
       assert.equal(tsUpload.json?.compiledFromTs, true);
 
-      const tsExec = await httpReq(`/${ELYFN_TEST_FOLDER}/typed`, {
+      const tsExec = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/typed`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ a: 19, b: 23 }),
@@ -1336,7 +1348,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
           },
         }];
       `;
-      const upEnv = await httpReq(`/${ELYFN_TEST_FOLDER}/envcheck.js`, {
+      const upEnv = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/envcheck.js`, {
         method: 'PUT',
         headers: elyfnAdminHeaders,
         body: buildUploadForm(cleanEnvFn, 'envcheck.js'),
@@ -1344,7 +1356,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(upEnv.status, 201);
 
       // Call with completely empty body -> must not crash
-      const emptyCall = await httpReq(`/${ELYFN_TEST_FOLDER}/envcheck`, { method: 'POST' });
+      const emptyCall = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/envcheck`, { method: 'POST' });
       assert.equal(emptyCall.status, 200);
       assert.equal(emptyCall.json?.leakedAdminKey, false);
       assert.equal(emptyCall.json?.leakedSaveKey, false);
@@ -1352,7 +1364,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(emptyCall.json?.leakedGitToken, false);
 
       // Missing function -> 404
-      const missingFn = await httpReq(`/${ELYFN_TEST_FOLDER}/definitely_missing`, {
+      const missingFn = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/definitely_missing`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
@@ -1367,14 +1379,14 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         };
         exports.testCases = [{ input: {}, expected: { ok: true } }];
       `;
-      const upBoom = await httpReq(`/${ELYFN_TEST_FOLDER}/boom.js`, {
+      const upBoom = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/boom.js`, {
         method: 'PUT',
         headers: elyfnAdminHeaders,
         body: buildUploadForm(boomCode, 'boom.js'),
       });
       assert.equal(upBoom.status, 201);
 
-      const syncBoom = await httpReq(`/${ELYFN_TEST_FOLDER}/boom`, {
+      const syncBoom = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/boom`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ boom: true }),
@@ -1382,7 +1394,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(syncBoom.status, 500);
 
       // Confirm elyfn remains healthy immediately after worker failure
-      const stillAlive = await httpReq('/catalog');
+      const stillAlive = await httpReq('/fn/catalog');
       assert.equal(stillAlive.status, 200);
     });
 
@@ -1402,14 +1414,14 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         exports.testCases = [];
       `;
 
-      const upOk = await httpReq(`/${ELYFN_TEST_FOLDER}/slowok.js`, {
+      const upOk = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/slowok.js`, {
         method: 'PUT',
         headers: elyfnAdminHeaders,
         body: buildUploadForm(slowOkCode, 'slowok.js'),
       });
       assert.equal(upOk.status, 201);
 
-      const upFail = await httpReq(`/${ELYFN_TEST_FOLDER}/slowfail.js`, {
+      const upFail = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/slowfail.js`, {
         method: 'PUT',
         headers: elyfnAdminHeaders,
         body: buildUploadForm(slowFailCode, 'slowfail.js'),
@@ -1418,7 +1430,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       // 1. ?async=1 returns fast 202 and completes asynchronously
       const t0 = Date.now();
-      const asyncStart = await httpReq(`/${ELYFN_TEST_FOLDER}/slowok?async=1`, {
+      const asyncStart = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/slowok?async=1`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ delayMs: 220, label: 'q1' }),
@@ -1431,7 +1443,8 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       let jobState = null;
       for (let i = 0; i < 40; i++) {
-        const poll = await httpReq(asyncStart.json.statusUrl);
+        const statusPath = asyncStart.json.statusUrl.startsWith('/fn/') ? asyncStart.json.statusUrl : `/fn${asyncStart.json.statusUrl}`;
+        const poll = await httpReq(statusPath);
         assert.equal(poll.status, 200);
         if (poll.json?.status === 'completed' || poll.json?.status === 'failed') {
           jobState = poll.json;
@@ -1443,7 +1456,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.deepEqual(jobState?.result, { done: true, label: 'q1' });
 
       // 2. X-Elyfn-Async: 1 header also triggers 202
-      const hdrAsync = await httpReq(`/${ELYFN_TEST_FOLDER}/slowok`, {
+      const hdrAsync = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/slowok`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Elyfn-Async': '1' },
         body: JSON.stringify({ delayMs: 60, label: 'hdr' }),
@@ -1451,7 +1464,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(hdrAsync.status, 202);
 
       // 3. Async worker failure settles into status='failed'
-      const failStart = await httpReq(`/${ELYFN_TEST_FOLDER}/slowfail?async=1`, {
+      const failStart = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/slowfail?async=1`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
@@ -1459,7 +1472,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(failStart.status, 202);
       let failState = null;
       for (let i = 0; i < 40; i++) {
-        const poll = await httpReq(`/jobs/${failStart.json.jobId}`);
+        const poll = await httpReq(`/fn/jobs/${failStart.json.jobId}`);
         if (poll.json?.status === 'failed' || poll.json?.status === 'completed') {
           failState = poll.json;
           break;
@@ -1469,37 +1482,37 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(failState?.status, 'failed');
 
       // 4. Missing function with ?async=1 -> 404 immediately; unknown /jobs/:id -> 404
-      const asyncMissingFn = await httpReq(`/${ELYFN_TEST_FOLDER}/no_such_fn?async=1`, {
+      const asyncMissingFn = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/no_such_fn?async=1`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       });
       assert.equal(asyncMissingFn.status, 404);
 
-      const unknownJob = await httpReq('/jobs/non-existent-job-99999');
+      const unknownJob = await httpReq('/fn/jobs/non-existent-job-99999');
       assert.equal(unknownJob.status, 404);
 
       // 5. GET /jobs lists recent tracked jobs. Since the auth hardening the
       // job LIST is ADMIN_KEY-only (single-job GET /jobs/:id stays EXEC-scoped).
-      const jobsList = await httpReq('/jobs', { headers: elyfnAdminHeaders });
+      const jobsList = await httpReq('/fn/jobs', { headers: elyfnAdminHeaders });
       assert.equal(jobsList.status, 200);
       assert.equal(jobsList.json?.ok, true);
       assert.ok(Array.isArray(jobsList.json?.jobs));
     });
 
     it('UC-ELYFN-05 OPTIONS 路由分发、空表单(4xx)、非法标识符拦截(400) 与删除即时下线闭环', async () => {
-      // 1. OPTIONS on 2-segment path routes through Nginx $two_seg_upstream to elyfn (404 Endpoint Not Found, not git-gateway 405), and vhost GET / greets
-      const optPreflight = await httpReq(`/${ELYFN_TEST_FOLDER}/ephemeral`, { method: 'OPTIONS' });
+      // 1. OPTIONS under /fn/* routes directly to pi-runner function engine (404 Endpoint Not Found), and vhost GET / greets
+      const optPreflight = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/ephemeral`, { method: 'OPTIONS' });
       assert.equal(optPreflight.status, 404);
       assert.match(optPreflight.json?.error || '', /Endpoint Not Found/i);
 
       const fnRoot = await httpReq('/', { hostHeader: 'fn.localhost:8080' });
       assert.equal(fnRoot.status, 200);
-      assert.match(fnRoot.json?.message || '', /elyfn/i);
+      assert.match(fnRoot.json?.message || fnRoot.text || '', /elyfn|pi-runner|ok/i);
 
       // 2. Upload with empty FormData (missing 'file') rejected 4xx (400/422)
       const emptyForm = new FormData();
-      const emptyUpload = await httpReq(`/${ELYFN_TEST_FOLDER}/empty.js`, {
+      const emptyUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/empty.js`, {
         method: 'PUT',
         headers: elyfnAdminHeaders,
         body: emptyForm,
@@ -1507,7 +1520,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.ok(emptyUpload.status >= 400 && emptyUpload.status < 500, `expected 4xx on empty form, got ${emptyUpload.status}`);
 
       // 3. Invalid folder identifier (containing '.') rejected cleanly with 400
-      const badManageFolder = await httpReq('/manage/bad.folder/fn.js', {
+      const badManageFolder = await httpReq('/fn/manage/bad.folder/fn.js', {
         method: 'DELETE',
         headers: elyfnAdminHeaders,
       });
@@ -1515,14 +1528,14 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       // 4. Full ephemeral lifecycle: deploy (201) -> invoke (200) -> delete (200) -> repeat delete (404) -> invoke (404) & absent from /catalog
       const ephCode = `exports.main = async () => ({ alive: true }); exports.testCases = [{ input: {}, expected: { alive: true } }];`;
-      const upEph = await httpReq(`/${ELYFN_TEST_FOLDER}/ephemeral.js`, {
+      const upEph = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/ephemeral.js`, {
         method: 'PUT',
         headers: elyfnAdminHeaders,
         body: buildUploadForm(ephCode, 'ephemeral.js'),
       });
       assert.equal(upEph.status, 201);
 
-      const callBeforeDel = await httpReq(`/${ELYFN_TEST_FOLDER}/ephemeral`, {
+      const callBeforeDel = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/ephemeral`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
@@ -1530,26 +1543,26 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(callBeforeDel.status, 200);
       assert.equal(callBeforeDel.json?.alive, true);
 
-      const delOk = await httpReq(`/manage/${ELYFN_TEST_FOLDER}/ephemeral.js`, {
+      const delOk = await httpReq(`/fn/manage/${ELYFN_TEST_FOLDER}/ephemeral.js`, {
         method: 'DELETE',
         headers: elyfnAdminHeaders,
       });
       assert.equal(delOk.status, 200);
 
-      const delMissing = await httpReq(`/manage/${ELYFN_TEST_FOLDER}/ephemeral.js`, {
+      const delMissing = await httpReq(`/fn/manage/${ELYFN_TEST_FOLDER}/ephemeral.js`, {
         method: 'DELETE',
         headers: elyfnAdminHeaders,
       });
       assert.equal(delMissing.status, 404);
 
-      const callAfterDel = await httpReq(`/${ELYFN_TEST_FOLDER}/ephemeral`, {
+      const callAfterDel = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/ephemeral`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       });
       assert.equal(callAfterDel.status, 404);
 
-      const catAfterDel = await httpReq('/catalog');
+      const catAfterDel = await httpReq('/fn/catalog');
       assert.equal(catAfterDel.json?.functions?.[ELYFN_TEST_FOLDER]?.includes('ephemeral') ?? false, false);
     });
   });
@@ -1560,35 +1573,35 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
   describe('Group 4 · git-gateway 只读克隆、防 CI 投毒与管理权限边界', () => {
     it('UC-GIT-01 只读 Git Smart-HTTP 克隆、HPP 参数污染拦截与直接 Push 封禁(403)', async () => {
       // 1. /repos catalog exposes only allowlisted repos
-      const reposRes = await httpReq('/repos');
+      const reposRes = await httpReq(`/${GIT_OWNER}/repos`);
       assert.equal(reposRes.status, 200);
       const ids = reposRes.json.repos.map((r) => r.id);
-      assert.ok(ids.includes('Hana-ame/elyfn'));
-      assert.ok(ids.includes('Hana-ame/git-gateway'));
-      assert.ok(ids.includes('Hana-ame/atlas-hybrid-canvas'));
+      assert.ok(ids.includes(TEST_REPO));
+      assert.ok(ids.includes(`${GIT_OWNER}/git-gateway`));
+      assert.ok(ids.includes(`${GIT_OWNER}/atlas-hybrid-canvas`));
 
       // 2. Disallowed repo blocked cleanly with 403
-      const blockedRepo = await httpReq('/someone/private-secret-repo.git/info/refs?service=git-upload-pack');
+      const blockedRepo = await httpReq(`/${GIT_OWNER}/private-secret-repo.git/info/refs?service=git-upload-pack`);
       assert.equal(blockedRepo.status, 403);
 
       // 3. Direct git-receive-pack & HTTP Parameter Pollution (HPP) blocked with 403
-      const directRecv = await httpReq('/Hana-ame/elyfn.git/info/refs?service=git-receive-pack');
+      const directRecv = await httpReq(`/${TEST_REPO}.git/info/refs?service=git-receive-pack`);
       assert.equal(directRecv.status, 403);
 
-      const postRecv = await httpReq('/Hana-ame/elyfn.git/git-receive-pack', { method: 'POST', body: '' });
+      const postRecv = await httpReq(`/${TEST_REPO}.git/git-receive-pack`, { method: 'POST', body: '' });
       assert.equal(postRecv.status, 403);
 
-      const hppPollution = await httpReq('/Hana-ame/elyfn.git/info/refs?service=git-upload-pack&service=git-receive-pack');
+      const hppPollution = await httpReq(`/${TEST_REPO}.git/info/refs?service=git-upload-pack&service=git-receive-pack`);
       assert.equal(hppPollution.status, 403);
 
-      const dupService = await httpReq('/Hana-ame/elyfn.git/info/refs?service=git-upload-pack&service=git-upload-pack');
+      const dupService = await httpReq(`/${TEST_REPO}.git/info/refs?service=git-upload-pack&service=git-upload-pack`);
       assert.equal(dupService.status, 403);
 
       // 4. Real git clone --depth=1 succeeds via gateway, and real git push from clone is blocked (403)
       const tmpCloneRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'atlas-git-boundary-'));
       const cloneDir = path.join(tmpCloneRoot, 'repo');
       try {
-        await execFileAsync('git', ['clone', '--depth=1', `${BASE_URL}/Hana-ame/git-gateway.git`, cloneDir], {
+        await execFileAsync('git', ['clone', '--depth=1', `${BASE_URL}/${GIT_OWNER}/git-gateway.git`, cloneDir], {
           timeout: 30000,
         });
         assert.equal(fs.existsSync(path.join(cloneDir, 'package.json')), true);
@@ -1613,7 +1626,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
     it('UC-GIT-02 Patch 防 CI 投毒：保留昵称(400)、明文/八进制路径绕过(403)、符号链接二层拦截(403)与越权仓库(403)', async () => {
       // Total POST /*/patches calls in this suite = 5 (within Nginx git_patch_zone burst=5)
       // 1. Disallowed repo patch submission -> 403
-      const badRepoPatch = await httpReq('/unknown-owner/unknown-repo/patches', {
+      const badRepoPatch = await httpReq(`/${GIT_OWNER}/unknown-repo/patches`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1626,7 +1639,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(badRepoPatch.status, 403);
 
       // 2. Reserved nickname ('main') -> 400 invalid submission
-      const reservedNick = await httpReq('/Hana-ame/git-gateway/patches', {
+      const reservedNick = await httpReq(`/${GIT_OWNER}/git-gateway/patches`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1649,7 +1662,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         '+on: push',
         '',
       ].join('\n');
-      const poisonPlain = await httpReq('/Hana-ame/git-gateway/patches', {
+      const poisonPlain = await httpReq(`/${GIT_OWNER}/git-gateway/patches`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1671,7 +1684,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         '+runs: bad',
         '',
       ].join('\n');
-      const poisonOctal = await httpReq('/Hana-ame/git-gateway/patches', {
+      const poisonOctal = await httpReq(`/${GIT_OWNER}/git-gateway/patches`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1696,7 +1709,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         '',
       ].join('\n');
       const poisonSymlink = await httpReq(
-        '/Hana-ame/git-gateway/patches',
+        `/${GIT_OWNER}/git-gateway/patches`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1715,10 +1728,10 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
     it('UC-GIT-03 引导页/TODO 公开读、查询参数越界(400) 与 /admin/* 鉴权及恢复清理', async () => {
       // 1. Visitor / wrong token denied on /admin/prompt & /admin/<repo>/todo -> 401
-      const anonAdminPrompt = await httpReq('/admin/prompt');
+      const anonAdminPrompt = await httpReq(`/${GIT_OWNER}/admin/prompt`);
       assert.equal(anonAdminPrompt.status, 401);
 
-      const badTokenTodo = await httpReq('/admin/Hana-ame/elyfn/todo', {
+      const badTokenTodo = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/todo`, {
         method: 'PUT',
         headers: {
           Authorization: 'Bearer wrong-git-admin-token',
@@ -1729,28 +1742,28 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(badTokenTodo.status, 401);
 
       // 2. Query parameter validation boundaries: non-integer -> 400; out-of-range integer -> clamped cleanly (200)
-      const nanPrLimit = await httpReq('/Hana-ame/elyfn/prs?limit=abc');
+      const nanPrLimit = await httpReq(`/${TEST_REPO}/prs?limit=abc`);
       assert.equal(nanPrLimit.status, 400);
 
-      const zeroPrLimit = await httpReq('/Hana-ame/elyfn/prs?limit=0');
+      const zeroPrLimit = await httpReq(`/${TEST_REPO}/prs?limit=0`);
       assert.equal(zeroPrLimit.status, 200);
       assert.equal(zeroPrLimit.json?.ok, true);
 
-      const hugePrLimit = await httpReq('/Hana-ame/elyfn/prs?limit=999');
+      const hugePrLimit = await httpReq(`/${TEST_REPO}/prs?limit=999`);
       assert.equal(hugePrLimit.status, 200);
       assert.equal(hugePrLimit.json?.ok, true);
 
-      const badTail = await httpReq('/Hana-ame/elyfn/prs/1/logs?tail=not-a-number');
+      const badTail = await httpReq(`/${TEST_REPO}/prs/1/logs?tail=not-a-number`);
       assert.equal(badTail.status, 400);
 
       // 3. Admin disallowed repo rejected with 403
-      const adminDisallowed = await httpReq('/admin/unknown/repo/todo', {
+      const adminDisallowed = await httpReq(`/${GIT_OWNER}/admin/unknown/repo/todo`, {
         headers: { Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}` },
       });
       assert.equal(adminDisallowed.status, 403);
 
       // 4. Admin reads original TODO -> writes marker -> verifies public read -> restores original cleanly
-      const origRes = await httpReq('/admin/Hana-ame/elyfn/todo', {
+      const origRes = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/todo`, {
         headers: { Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}` },
       });
       assert.equal(origRes.status, 200);
@@ -1758,7 +1771,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       try {
         const marker = `- [ ] boundary-suite probe ${Date.now()}`;
-        const putRes = await httpReq('/admin/Hana-ame/elyfn/todo', {
+        const putRes = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/todo`, {
           method: 'PUT',
           headers: {
             Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}`,
@@ -1768,11 +1781,11 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         });
         assert.equal(putRes.status, 200);
 
-        const publicTodo = await httpReq('/Hana-ame/elyfn/todo?format=json');
+        const publicTodo = await httpReq(`/${TEST_REPO}/todo?format=json`);
         assert.equal(publicTodo.status, 200);
         assert.match(publicTodo.json?.content || '', /boundary-suite probe/);
       } finally {
-        await httpReq('/admin/Hana-ame/elyfn/todo', {
+        await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/todo`, {
           method: 'PUT',
           headers: {
             Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}`,
@@ -1787,51 +1800,51 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const gwAdminHeaders = { Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}` };
 
       // 1. Method & path boundaries on /admin/*
-      const delTodoBlocked = await httpReq('/admin/Hana-ame/elyfn/todo', {
+      const delTodoBlocked = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/todo`, {
         method: 'DELETE',
         headers: gwAdminHeaders,
       });
       assert.equal(delTodoBlocked.status, 405);
 
-      const emptyGlobalPrompt = await httpReq('/admin/prompt', {
+      const emptyGlobalPrompt = await httpReq(`/${GIT_OWNER}/admin/prompt`, {
         method: 'PUT',
         headers: { ...gwAdminHeaders, 'Content-Type': 'text/plain; charset=utf-8' },
         body: '   ',
       });
       assert.equal(emptyGlobalPrompt.status, 400);
 
-      const badAdminSuffix = await httpReq('/admin/Hana-ame/elyfn/unknown', {
+      const badAdminSuffix = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/unknown`, {
         headers: gwAdminHeaders,
       });
       assert.equal(badAdminSuffix.status, 404);
 
       // 2. Repo prompt override round-trip: save original -> set custom marker -> verify landing page -> restore/delete
-      const origPromptRes = await httpReq('/admin/Hana-ame/elyfn/prompt', { headers: gwAdminHeaders });
+      const origPromptRes = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/prompt`, { headers: gwAdminHeaders });
       assert.equal(origPromptRes.status, 200);
       const hadRepoOverride = origPromptRes.json?.scope === 'repo';
       const origPromptContent = origPromptRes.json?.content || '';
       const marker = `BOUNDARY_CUSTOM_PROMPT_${Date.now()}`;
 
       try {
-        const setPromptRes = await httpReq('/admin/Hana-ame/elyfn/prompt', {
+        const setPromptRes = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/prompt`, {
           method: 'PUT',
           headers: { ...gwAdminHeaders, 'Content-Type': 'text/plain; charset=utf-8' },
           body: `Follow rule ${marker} for {{OWNER}}/{{REPO}}`,
         });
         assert.equal(setPromptRes.status, 200);
 
-        const landingMd = await httpReq('/Hana-ame/elyfn?format=markdown');
+        const landingMd = await httpReq(`/${TEST_REPO}?format=markdown`);
         assert.equal(landingMd.status, 200);
         assert.ok(landingMd.text.includes(marker));
       } finally {
         if (hadRepoOverride) {
-          await httpReq('/admin/Hana-ame/elyfn/prompt', {
+          await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/prompt`, {
             method: 'PUT',
             headers: { ...gwAdminHeaders, 'Content-Type': 'text/plain; charset=utf-8' },
             body: origPromptContent,
           });
         } else {
-          await httpReq('/admin/Hana-ame/elyfn/prompt', {
+          await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/prompt`, {
             method: 'DELETE',
             headers: gwAdminHeaders,
           });
@@ -1839,7 +1852,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       }
 
       if (!hadRepoOverride) {
-        const landingAfter = await httpReq('/Hana-ame/elyfn?format=markdown');
+        const landingAfter = await httpReq(`/${TEST_REPO}?format=markdown`);
         assert.equal(landingAfter.status, 200);
         assert.equal(landingAfter.text.includes(marker), false);
       }

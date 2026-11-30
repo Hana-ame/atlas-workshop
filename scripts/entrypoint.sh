@@ -4,9 +4,9 @@ set -eu
 # Persistent volume directories
 mkdir -p \
   /data/atlas \
-  /data/elyfn \
   /data/git-gateway/content \
-  /data/pi-runner \
+  /data/git-gateway/bare-cache \
+  /data/pi-runner/functions \
   /data/s3/state \
   /data/s3/hot \
   /tmp/nginx_client_temp \
@@ -20,17 +20,8 @@ if [ ! -f /data/git-gateway/repos.txt ] && [ -f /app/defaults/repos.txt ]; then
   cp /app/defaults/repos.txt /data/git-gateway/repos.txt
 fi
 
-# Determine whether bundled elyfn / pi-runner should run inside this container.
-# Supports both START_ELYFN/START_PI_RUNNER (3-container architecture) and
-# legacy DISABLE_BUNDLED_ELYFN/DISABLE_BUNDLED_PI_RUNNER flags.
-if [ "${START_ELYFN:-}" = "false" ] || [ "${START_ELYFN:-}" = "0" ] || [ "${DISABLE_BUNDLED_ELYFN:-false}" = "true" ] || [ "${DISABLE_BUNDLED_ELYFN:-false}" = "1" ]; then
-  START_ELYFN="false"
-  DISABLE_BUNDLED_ELYFN="true"
-else
-  START_ELYFN="true"
-  DISABLE_BUNDLED_ELYFN="false"
-fi
-
+# Determine whether bundled pi-runner (which also hosts the embedded function engine)
+# should run inside this container. Supports both START_PI_RUNNER and legacy DISABLE_BUNDLED_PI_RUNNER.
 if [ "${START_PI_RUNNER:-}" = "false" ] || [ "${START_PI_RUNNER:-}" = "0" ] || [ "${DISABLE_BUNDLED_PI_RUNNER:-false}" = "true" ] || [ "${DISABLE_BUNDLED_PI_RUNNER:-false}" = "1" ]; then
   START_PI_RUNNER="false"
   DISABLE_BUNDLED_PI_RUNNER="true"
@@ -38,11 +29,13 @@ else
   START_PI_RUNNER="true"
   DISABLE_BUNDLED_PI_RUNNER="false"
 fi
-export START_ELYFN START_PI_RUNNER DISABLE_BUNDLED_ELYFN DISABLE_BUNDLED_PI_RUNNER
+export START_PI_RUNNER DISABLE_BUNDLED_PI_RUNNER
 
-# Seed default elyfn Pi helper functions into /data/elyfn only when bundled elyfn is enabled
-if [ "${START_ELYFN}" = "true" ] && [ -x /usr/local/bin/seed-elyfn-defaults.sh ]; then
-  /usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions "${ELYFN_BASE_DIR:-/data/elyfn}"
+export PI_FN_BASE_DIR="${PI_FN_BASE_DIR:-/data/pi-runner/functions}"
+
+# Seed default Pi helper functions into PI_FN_BASE_DIR only when bundled pi-runner is enabled
+if [ "${START_PI_RUNNER}" = "true" ] && [ -x /usr/local/bin/seed-elyfn-defaults.sh ]; then
+  /usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions "${PI_FN_BASE_DIR}"
 fi
 
 # ── Security check: fail-closed on empty or change-me-* placeholder secrets ──
@@ -70,9 +63,6 @@ check_secret "AGENT_API_KEY" "${AGENT_API_KEY:-}"
 check_secret "GIT_GATEWAY_ADMIN_TOKEN" "${GIT_GATEWAY_ADMIN_TOKEN:-}"
 if [ "${ENABLE_S3_STORAGE}" = "true" ] || [ "${ENABLE_S3_STORAGE}" = "1" ]; then
   check_secret "S3_SECRET_KEY" "${S3_SECRET_KEY:-}"
-fi
-if [ "${START_ELYFN}" = "true" ]; then
-  check_secret "ELYFN_ADMIN_KEY" "${ELYFN_ADMIN_KEY:-}"
 fi
 if [ "${START_PI_RUNNER}" = "true" ]; then
   check_secret "PI_ADMIN_KEY" "${PI_ADMIN_KEY:-}"
@@ -120,7 +110,7 @@ validate_upstream() {
   esac
 }
 
-# Helper: split `ip:port` (or `[ipv6]:port`) into host & port vars
+# Helper: split `ip:port` (or `[ipv6]:port`) into host & port vars (strict POSIX sh)
 split_addr() {
   raw="$1"
   host_var="$2"
@@ -132,6 +122,45 @@ split_addr() {
   h="${h#[}"; h="${h%]}"
   if [ -n "$h" ] && [ -n "$p" ] && [ "$h" != "$raw" ]; then
     export "${host_var}=${h}" "${port_var}=${p}"
+  fi
+}
+
+# Helper: validate GIT_OWNER and S3_BUCKET before sed substitution into nginx.conf
+is_reserved_prefix() {
+  lower_val=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+  case "${lower_val}" in
+    api|ws|room|r|assets|pi|fn) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+validate_git_owner() {
+  val="$1"
+  if ! printf '%s\n' "${val}" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$'; then
+    echo "[ERROR] Invalid GIT_OWNER: '${val}' (must match ^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$)" >&2
+    exit 1
+  fi
+  if is_reserved_prefix "${val}"; then
+    echo "[ERROR] GIT_OWNER '${val}' conflicts with reserved system prefix (api|ws|room|r|assets|pi|fn)" >&2
+    exit 1
+  fi
+}
+
+validate_s3_bucket() {
+  val="$1"
+  owner="$2"
+  if ! printf '%s\n' "${val}" | grep -Eq '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'; then
+    echo "[ERROR] Invalid S3_BUCKET: '${val}' (must match ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$)" >&2
+    exit 1
+  fi
+  if is_reserved_prefix "${val}"; then
+    echo "[ERROR] S3_BUCKET '${val}' conflicts with reserved system prefix (api|ws|room|r|assets|pi|fn)" >&2
+    exit 1
+  fi
+  owner_lower=$(printf '%s' "${owner}" | tr 'A-Z' 'a-z')
+  if [ "${val}" = "${owner_lower}" ]; then
+    echo "[ERROR] S3_BUCKET '${val}' conflicts with GIT_OWNER '${owner}'" >&2
+    exit 1
   fi
 }
 
@@ -202,23 +231,26 @@ ATLAS_UPSTREAM="${ATLAS_UPSTREAM#http://}"; ATLAS_UPSTREAM="${ATLAS_UPSTREAM%/}"
 validate_upstream "ATLAS_UPSTREAM" "${ATLAS_UPSTREAM}"
 export ATLAS_UPSTREAM
 
-# ── elyfn internal & upstream settings ────────────────────────────────────
-[ -n "${ELYFN_ADDR:-}" ] && split_addr "${ELYFN_ADDR}" ELYFN_HOST ELYFN_PORT
-export ELYFN_HOST="${ELYFN_HOST:-127.0.0.1}"
-export ELYFN_PORT="${ELYFN_PORT:-3000}"
-export ELYFN_BASE_DIR="${ELYFN_BASE_DIR:-/data/elyfn}"
-
-if [ "${START_ELYFN}" = "false" ]; then
-  ELYFN_UPSTREAM="${ELYFN_UPSTREAM:-elyfn:${ELYFN_PORT}}"
-else
-  ELYFN_UPSTREAM="${ELYFN_UPSTREAM:-${ELYFN_HOST}:${ELYFN_PORT}}"
-fi
-ELYFN_UPSTREAM="${ELYFN_UPSTREAM#http://}"
-ELYFN_UPSTREAM="${ELYFN_UPSTREAM%/}"
-validate_upstream "ELYFN_UPSTREAM" "${ELYFN_UPSTREAM}"
-export ELYFN_UPSTREAM
-
 # ── git-gateway (gitproxy) internal & upstream settings ───────────────────
+export REPO_RULES_FILE="${REPO_RULES_FILE:-/data/git-gateway/repos.txt}"
+if [ -z "${GIT_OWNER:-}" ]; then
+  rules_src=""
+  if [ -f "${REPO_RULES_FILE}" ]; then
+    rules_src="${REPO_RULES_FILE}"
+  elif [ -f /app/defaults/repos.txt ]; then
+    rules_src="/app/defaults/repos.txt"
+  fi
+  if [ -n "${rules_src}" ]; then
+    first_rule=$(grep -E '^[[:space:]]*[^#[:space:]]+/' "${rules_src}" 2>/dev/null | head -n 1 | sed 's/^[[:space:]]*//; s/^!//' || true)
+    if [ -n "${first_rule}" ]; then
+      GIT_OWNER="${first_rule%%/*}"
+    fi
+  fi
+fi
+export GIT_OWNER="${GIT_OWNER:-Hana-ame}"
+validate_git_owner "${GIT_OWNER}"
+validate_s3_bucket "${S3_BUCKET}" "${GIT_OWNER}"
+
 [ -n "${GIT_GATEWAY_ADDR:-}" ] && split_addr "${GIT_GATEWAY_ADDR}" GATEWAY_HOST GATEWAY_PORT
 [ -n "${GATEWAY_ADDR:-}" ] && split_addr "${GATEWAY_ADDR}" GATEWAY_HOST GATEWAY_PORT
 export GATEWAY_HOST="${GATEWAY_HOST:-127.0.0.1}"
@@ -246,10 +278,11 @@ export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://${ATLAS_UPSTREAM}}"
 
 sed \
   -e "s|__ATLAS_UPSTREAM__|${ATLAS_UPSTREAM}|g" \
-  -e "s|__ELYFN_UPSTREAM__|${ELYFN_UPSTREAM}|g" \
   -e "s|__GIT_GATEWAY_UPSTREAM__|${GIT_GATEWAY_UPSTREAM}|g" \
   -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_UPSTREAM}|g" \
   -e "s|__S3_UPSTREAM__|${S3_UPSTREAM}|g" \
+  -e "s|__GIT_OWNER__|${GIT_OWNER}|g" \
+  -e "s|__S3_BUCKET__|${S3_BUCKET}|g" \
   /etc/nginx/nginx.conf > /tmp/nginx.conf
 
 if [ "${ATLAS_DISABLE_RATE_LIMIT:-0}" = "1" ]; then
@@ -257,20 +290,14 @@ if [ "${ATLAS_DISABLE_RATE_LIMIT:-0}" = "1" ]; then
   echo "[INFO] nginx rate limits disabled for this run" >&2
 fi
 
-if [ "${START_ELYFN}" = "false" ]; then
-  echo "[INFO] External elyfn mode active: nginx routes elyfn traffic -> ${ELYFN_UPSTREAM}" >&2
-else
-  echo "[INFO] Bundled container elyfn mode active (${ELYFN_HOST}:${ELYFN_PORT})." >&2
-fi
-
 if [ "${START_PI_RUNNER}" = "false" ]; then
-  echo "[INFO] External pi-runner mode active: nginx routes pi-runner traffic -> ${PI_RUNNER_UPSTREAM}" >&2
+  echo "[INFO] External pi-runner mode active: nginx routes pi-runner & function traffic -> ${PI_RUNNER_UPSTREAM}" >&2
 else
   echo "[INFO] Bundled container pi-runner mode active (${PI_RUNNER_HOST}:${PI_RUNNER_PORT})." >&2
 fi
 
 export CONTENT_DIR="${CONTENT_DIR:-/data/git-gateway/content}"
-export REPO_RULES_FILE="${REPO_RULES_FILE:-/data/git-gateway/repos.txt}"
+export CACHE_DIR="${CACHE_DIR:-/data/git-gateway/bare-cache}"
 export TRUST_PROXY_HEADERS="${TRUST_PROXY_HEADERS:-true}"
 export GH_CONFIG_DIR="${GH_CONFIG_DIR:-/home/node/.config/gh}"
 

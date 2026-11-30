@@ -2,7 +2,7 @@
 
 ARG NODE_BASE_IMAGE=node:22-bookworm-slim
 
-# ── Shared Git Base for Node.js Builders (avoids repeating apt-get 4x) ───────
+# ── Shared Git Base for Node.js Builders ─────────────────────────────────────
 FROM ${NODE_BASE_IMAGE} AS git-base
 
 RUN apt-get update \
@@ -39,20 +39,7 @@ RUN (git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     && npm prune --omit=dev \
     && npm cache clean --force
 
-# ── Build Stage 2: elyfn ─────────────────────────────────────────────────────
-FROM git-base AS elyfn-builder
-
-ARG ELYFN_REPO=https://github.com/Hana-ame/elyfn.git
-ARG ELYFN_REF=master
-ARG ELYFN_CACHEBUST=latest
-
-WORKDIR /src/elyfn
-RUN (git clone --depth 1 --branch "${ELYFN_REF}" "${ELYFN_REPO}" . \
-      || (git clone "${ELYFN_REPO}" . && git checkout "${ELYFN_REF}")) \
-    && npm install --omit=dev --no-audit --no-fund \
-    && npm cache clean --force
-
-# ── Build Stage 3: git-gateway (Zero-Dependency Node.js, ZERO Python!) ───────
+# ── Build Stage 2: git-gateway (Zero-Dependency Node.js, ZERO Python!) ───────
 FROM git-base AS git-gateway-builder
 
 ARG GIT_GATEWAY_REPO=https://github.com/Hana-ame/git-gateway.git
@@ -63,7 +50,7 @@ WORKDIR /src/git-gateway
 RUN git clone --depth 1 --branch "${GIT_GATEWAY_REF}" "${GIT_GATEWAY_REPO}" . \
     || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GIT_GATEWAY_REF}")
 
-# ── Build Stage 4: pi-runner (Zero-Dependency Node.js Pi RPC Bridge) ─────────
+# ── Build Stage 3: pi-runner (Node.js Pi RPC Bridge + Embedded Function Engine) ─
 FROM git-base AS pi-runner-builder
 
 ARG PI_RUNNER_REPO=https://github.com/Hana-ame/pi-runner.git
@@ -71,10 +58,12 @@ ARG PI_RUNNER_REF=main
 ARG PI_RUNNER_CACHEBUST=latest
 
 WORKDIR /src/pi-runner
-RUN git clone --depth 1 --branch "${PI_RUNNER_REF}" "${PI_RUNNER_REPO}" . \
-    || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_RUNNER_REF}")
+RUN (git clone --depth 1 --branch "${PI_RUNNER_REF}" "${PI_RUNNER_REPO}" . \
+      || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_RUNNER_REF}")) \
+    && (npm install --omit=dev --no-audit --no-fund || true) \
+    && (npm cache clean --force || true)
 
-# ── Build Stage 5: s3proxy (Zero-CGO Go S3 Storage Engine) ───────────────────
+# ── Build Stage 4: s3proxy (Zero-CGO Go S3 Storage Engine) ───────────────────
 FROM golang:1.26-alpine AS s3proxy-builder
 ENV GOTOOLCHAIN=auto
 
@@ -101,11 +90,10 @@ RUN apk add --no-cache git ca-certificates \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-proxy ./cmd/s3-proxy \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-admin ./cmd/s3-admin
 
-# ── Stage 6: Assemble Final Rootfs Overlay (squashes 30+ COPY + chown layers) ─
+# ── Stage 5: Assemble Final Rootfs Overlay (squashes 30+ COPY + chown layers) ─
 FROM ${NODE_BASE_IMAGE} AS rootfs
 
 RUN --mount=type=bind,from=atlas-builder,source=/src/atlas,target=/mnt/atlas \
-    --mount=type=bind,from=elyfn-builder,source=/src/elyfn,target=/mnt/elyfn \
     --mount=type=bind,from=git-gateway-builder,source=/src/git-gateway,target=/mnt/git-gateway \
     --mount=type=bind,from=pi-runner-builder,source=/src/pi-runner,target=/mnt/pi-runner \
     --mount=type=bind,from=s3proxy-builder,source=/out,target=/mnt/s3proxy \
@@ -113,23 +101,23 @@ RUN --mount=type=bind,from=atlas-builder,source=/src/atlas,target=/mnt/atlas \
     set -eu \
     && mkdir -p \
          /rootfs/app/atlas \
-         /rootfs/app/elyfn \
          /rootfs/app/git-gateway \
          /rootfs/app/pi-runner \
          /rootfs/app/defaults \
          /rootfs/etc/nginx \
          /rootfs/usr/local/bin \
          /rootfs/data/atlas \
-         /rootfs/data/elyfn \
          /rootfs/data/git-gateway/content \
-         /rootfs/data/pi-runner \
+         /rootfs/data/git-gateway/bare-cache \
+         /rootfs/data/pi-runner/functions \
          /rootfs/data/s3/state \
          /rootfs/data/s3/hot \
          /rootfs/home/node/.config/gh \
     && cp -a /mnt/atlas/package.json /mnt/atlas/node_modules /mnt/atlas/dist /mnt/atlas/dist-server /rootfs/app/atlas/ \
-    && cp -a /mnt/elyfn/package.json /mnt/elyfn/node_modules /mnt/elyfn/index.js /mnt/elyfn/server.js /mnt/elyfn/app.js /mnt/elyfn/adapter.js /mnt/elyfn/config.js /mnt/elyfn/handlers /mnt/elyfn/utils /mnt/elyfn/examples /rootfs/app/elyfn/ \
     && cp -a /mnt/git-gateway/package.json /mnt/git-gateway/index.js /mnt/git-gateway/src /mnt/git-gateway/repos.txt /rootfs/app/git-gateway/ \
     && cp -a /mnt/pi-runner/package.json /mnt/pi-runner/index.js /mnt/pi-runner/src /rootfs/app/pi-runner/ \
+    && if [ -d /mnt/pi-runner/public ]; then cp -a /mnt/pi-runner/public /rootfs/app/pi-runner/; fi \
+    && if [ -d /mnt/pi-runner/node_modules ]; then cp -a /mnt/pi-runner/node_modules /rootfs/app/pi-runner/; fi \
     && cp -a /mnt/s3proxy/s3-proxy /mnt/s3proxy/s3-admin /rootfs/usr/local/bin/ \
     && cp -a /mnt/ctx/config/nginx.conf /rootfs/etc/nginx/nginx.conf \
     && cp -a /mnt/ctx/config/repos.txt /rootfs/app/defaults/repos.txt \
@@ -176,8 +164,8 @@ VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/api/health >/dev/null \
-     && curl -fsS -H "Host: fn.localhost" http://127.0.0.1:8080/ >/dev/null \
-     && curl -fsS http://127.0.0.1:8080/health >/dev/null \
-     && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null
+     && curl -fsS "http://127.0.0.1:8080/${GIT_OWNER:-Hana-ame}/health" >/dev/null \
+     && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null \
+     && curl -fsS http://127.0.0.1:8080/fn/health >/dev/null
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

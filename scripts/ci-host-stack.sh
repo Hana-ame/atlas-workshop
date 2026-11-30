@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci-host-stack.sh — Pure host-native (no Docker) launcher for CI E2E testing.
-# Builds and runs all 5 services (s3proxy, atlas-hybrid-canvas, elyfn, git-gateway,
-# pi-runner) behind native nginx on port 8080 without starting any container.
+# Builds and runs all 4 services (s3proxy, atlas-hybrid-canvas, git-gateway,
+# pi-runner with embedded function engine) behind native nginx on port 8080 without starting any container.
 #
 # Usage:
 #   ./scripts/ci-host-stack.sh start   # clone, build, seed, start all services & wait healthy
@@ -72,14 +72,19 @@ load_env() {
   export ATLAS_DATA_DIR="${DATA_DIR}/atlas"
   export TRUST_PROXY="${TRUST_PROXY:-true}"
 
-  export ELYFN_HOST="${ELYFN_HOST:-127.0.0.1}"
-  export ELYFN_PORT="${ELYFN_PORT:-3000}"
-  export ELYFN_BASE_DIR="${DATA_DIR}/elyfn"
-
   export GATEWAY_HOST="${GATEWAY_HOST:-127.0.0.1}"
   export GATEWAY_PORT="${GATEWAY_PORT:-8000}"
   export CONTENT_DIR="${DATA_DIR}/git-gateway/content"
+  export CACHE_DIR="${DATA_DIR}/git-gateway/bare-cache"
   export REPO_RULES_FILE="${DATA_DIR}/git-gateway/repos.txt"
+  if [ -z "${GIT_OWNER:-}" ] && [ -f "${WORKSHOP_DIR}/config/repos.txt" ]; then
+    local first_rule
+    first_rule=$(grep -E '^[[:space:]]*[^#[:space:]]+/' "${WORKSHOP_DIR}/config/repos.txt" 2>/dev/null | head -n1 | sed 's/^[[:space:]]*//; s/^!//' || true)
+    if [ -n "${first_rule}" ]; then
+      GIT_OWNER="${first_rule%%/*}"
+    fi
+  fi
+  export GIT_OWNER="${GIT_OWNER:-Hana-ame}"
   export TRUST_PROXY_HEADERS="${TRUST_PROXY_HEADERS:-true}"
   export GH_CONFIG_DIR="${GH_CONFIG_DIR:-${HOME}/.config/gh}"
   if [ -n "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ]; then
@@ -97,6 +102,7 @@ load_env() {
   export PI_RUNNER_HOST="${PI_RUNNER_HOST:-127.0.0.1}"
   export PI_RUNNER_PORT="${PI_RUNNER_PORT:-4000}"
   export PI_RUNNER_DATA_DIR="${DATA_DIR}/pi-runner"
+  export PI_FN_BASE_DIR="${DATA_DIR}/pi-runner/functions"
   export ATLAS_BASE_URL="http://${ATLAS_HOST}:${ATLAS_PORT}"
   export ATLAS_AGENT_API_KEY="${AGENT_API_KEY:-}"
 
@@ -113,7 +119,6 @@ build_all() {
   mkdir -p "${SRC_DIR}" "${BIN_DIR}" "${DATA_DIR}" "${LOG_DIR}" "${PID_DIR}"
 
   clone_repo "atlas-hybrid-canvas" "${ATLAS_REPO:-https://github.com/Hana-ame/atlas-hybrid-canvas.git}" "${ATLAS_REF:-main}"
-  clone_repo "elyfn"               "${ELYFN_REPO:-https://github.com/Hana-ame/elyfn.git}"               "${ELYFN_REF:-master}"
   clone_repo "git-gateway"         "${GIT_GATEWAY_REPO:-https://github.com/Hana-ame/git-gateway.git}"   "${GIT_GATEWAY_REF:-main}"
   clone_repo "pi-runner"           "${PI_RUNNER_REPO:-https://github.com/Hana-ame/pi-runner.git}"       "${PI_RUNNER_REF:-main}"
   clone_repo "s3proxy"             "${S3PROXY_REPO:-https://github.com/Hana-ame/s3proxy.git}"           "${S3PROXY_REF:-main}"
@@ -133,10 +138,10 @@ build_all() {
     npm run build:mcp
   )
 
-  echo "[native-stack] Installing elyfn dependencies..."
+  echo "[native-stack] Installing pi-runner dependencies..."
   (
-    cd "${SRC_DIR}/elyfn"
-    npm install --omit=dev --no-audit --no-fund
+    cd "${SRC_DIR}/pi-runner"
+    npm install --omit=dev --no-audit --no-fund || true
   )
 
   echo "[native-stack] Building s3proxy (Go)..."
@@ -150,9 +155,9 @@ build_all() {
 seed_runtime() {
   mkdir -p \
     "${DATA_DIR}/atlas" \
-    "${DATA_DIR}/elyfn" \
     "${DATA_DIR}/git-gateway/content" \
-    "${DATA_DIR}/pi-runner" \
+    "${DATA_DIR}/git-gateway/bare-cache" \
+    "${DATA_DIR}/pi-runner/functions" \
     "${DATA_DIR}/s3/state" \
     "${DATA_DIR}/s3/hot" \
     /tmp/nginx_client_temp \
@@ -166,7 +171,7 @@ seed_runtime() {
   fi
 
   if [ -x "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" ]; then
-    "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" "${WORKSHOP_DIR}/elyfn-functions" "${DATA_DIR}/elyfn"
+    "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" "${WORKSHOP_DIR}/elyfn-functions" "${DATA_DIR}/pi-runner/functions"
   fi
 
   if [ ! -f "${DATA_DIR}/s3/config.json" ]; then
@@ -188,10 +193,11 @@ seed_runtime() {
 
   sed \
     -e "s|__ATLAS_UPSTREAM__|${ATLAS_HOST}:${ATLAS_PORT}|g" \
-    -e "s|__ELYFN_UPSTREAM__|${ELYFN_HOST}:${ELYFN_PORT}|g" \
     -e "s|__GIT_GATEWAY_UPSTREAM__|${GATEWAY_HOST}:${GATEWAY_PORT}|g" \
     -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_HOST}:${PI_RUNNER_PORT}|g" \
     -e "s|__S3_UPSTREAM__|127.0.0.1:9000|g" \
+    -e "s|__GIT_OWNER__|${GIT_OWNER}|g" \
+    -e "s|__S3_BUCKET__|${S3_BUCKET}|g" \
     "${WORKSHOP_DIR}/config/nginx.conf" > "${NGINX_CONF}"
   if [ "${ATLAS_DISABLE_RATE_LIMIT:-0}" = "1" ]; then
     sed -i '/limit_req /d' "${NGINX_CONF}"
@@ -212,19 +218,15 @@ start_bg() {
 wait_healthy() {
   local max_sec="${1:-120}"
   local elapsed=0
-  local auth_header=()
-  if [ -n "${ELYFN_EXEC_KEY:-}" ]; then
-    auth_header=(-H "Authorization: Bearer ${ELYFN_EXEC_KEY}")
-  fi
 
   echo "[native-stack] Waiting for all services on http://127.0.0.1:8080 and s3-proxy on :9000..."
   while [ "${elapsed}" -lt "${max_sec}" ]; do
     if curl -fsS http://127.0.0.1:8080/api/health >/dev/null 2>&1 \
-      && curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 \
-      && curl -fsS "${auth_header[@]}" http://127.0.0.1:8080/catalog >/dev/null 2>&1 \
+      && curl -fsS "http://127.0.0.1:8080/${GIT_OWNER}/health" >/dev/null 2>&1 \
+      && curl -fsS http://127.0.0.1:8080/fn/health >/dev/null 2>&1 \
       && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null 2>&1 \
       && (exec 3<>/dev/tcp/127.0.0.1/9000) 2>/dev/null; then
-      echo "[native-stack] All 5 services + nginx are healthy (${elapsed}s)."
+      echo "[native-stack] All 4 services + nginx are healthy (${elapsed}s)."
       return 0
     fi
     sleep 2
@@ -242,7 +244,6 @@ cmd_start() {
 
   start_bg "s3-proxy"    "${DATA_DIR}/s3"                 "${BIN_DIR}/s3-proxy" -config "${DATA_DIR}/s3/config.json"
   start_bg "atlas"       "${SRC_DIR}/atlas-hybrid-canvas" node "${SRC_DIR}/atlas-hybrid-canvas/dist-server/server.mjs"
-  start_bg "elyfn"       "${SRC_DIR}/elyfn"               node "${SRC_DIR}/elyfn/index.js"
   start_bg "git-gateway" "${SRC_DIR}/git-gateway"         node "${SRC_DIR}/git-gateway/index.js"
   start_bg "pi-runner"   "${SRC_DIR}/pi-runner"           node "${SRC_DIR}/pi-runner/index.js"
   sleep 1

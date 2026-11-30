@@ -18,7 +18,10 @@ HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
 HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
 BASE="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE="${BASE%/}"
-ELYFN_EXEC_KEY_VAL="${ELYFN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}"
+GIT_OWNER_VAL="${GIT_OWNER:-$(env_get GIT_OWNER)}"
+GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
+FN_EXEC_KEY_VAL="${PI_FN_EXEC_KEY:-${ELYFN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}}"
+FN_EXEC_KEY_VAL="${FN_EXEC_KEY_VAL:-$(env_get ELYFN_EXEC_KEY)}"
 
 fail=0
 
@@ -80,13 +83,12 @@ check_proc() {
     echo "      ✓ 进程不旧于代码"
   fi
 }
-check_proc elyfn 3000 ../elyfn
 check_proc pi-runner 4000 ../pi-runner
 echo
 
 # ---------- 2b. 持久化管理方式 ----------
 echo "[2b] 持久化管理"
-for unit in atlas-host-elyfn atlas-host-pi-runner atlas-stack-compose atlas-stack-health.timer; do
+for unit in atlas-host-pi-runner atlas-stack-compose atlas-stack-health.timer; do
   case "$unit" in
     *.*) unit_name="$unit" ;;
     *)   unit_name="${unit}.service" ;;
@@ -129,14 +131,14 @@ echo "[2c] healthcheck 覆盖度"
 if docker inspect atlas-workshop >/dev/null 2>&1; then
   test_cmd=$(docker inspect atlas-workshop --format '{{json .Config.Healthcheck.Test}}' 2>/dev/null)
   missing=""
-  for ep in /api/health /catalog /pi/health; do
+  for ep in /api/health /health /pi/health /fn/health; do
     case "$test_cmd" in
       *"$ep"*) ;;
       *) missing="$missing $ep" ;;
     esac
   done
   if [ -z "$missing" ]; then
-    echo "    ✓ healthcheck 覆盖 /api/health + /catalog + /pi/health"
+    echo "    ✓ healthcheck 覆盖 /api/health + /${GIT_OWNER_VAL}/health + /pi/health + /fn/health"
   else
     echo "    ✗ healthcheck 未覆盖:$missing"
     echo "      修复: 在 docker-compose.yml 的 healthcheck.test 里补上这些端点"
@@ -193,7 +195,7 @@ echo
 
 # ---------- 4. 绑定地址是否对容器可达 ----------
 echo "[4] 绑定地址可容器访问"
-for pair in "ELYFN_ADDR:3000:elyfn" "PI_RUNNER_ADDR:4000:pi-runner"; do
+for pair in "PI_RUNNER_ADDR:4000:pi-runner"; do
   var=${pair%%:*}; rest=${pair#*:}; port=${rest%%:*}; name=${rest#*:}
   val=$(env_get "$var")
   if [ -z "$val" ]; then
@@ -240,7 +242,7 @@ fi
 
 # 5c. 旧占位密钥必须失效
 old=$(curl -s -o /dev/null -w "%{http_code}" -m 8 \
-  -H "Authorization: Bearer change-me-git-gateway-admin-token" "$BASE/admin/prompt" 2>/dev/null)
+  -H "Authorization: Bearer change-me-git-gateway-admin-token" "$BASE/${GIT_OWNER_VAL}/admin/prompt" 2>/dev/null)
 if [ "$old" = "401" ] || [ "$old" = "403" ]; then
   echo "    ✓ 旧占位 token 已失效（HTTP $old）"
 else
@@ -248,16 +250,17 @@ else
   fail=1
 fi
 
-# 5d. /catalog 在线可达性（带 ELYFN_EXEC_KEY 鉴权）
+# 5d. /fn/health 与 /fn/catalog 在线可达性
 auth_hdr=()
-if [ -n "${ELYFN_EXEC_KEY_VAL}" ]; then
-  auth_hdr=(-H "Authorization: Bearer ${ELYFN_EXEC_KEY_VAL}")
+if [ -n "${FN_EXEC_KEY_VAL}" ]; then
+  auth_hdr=(-H "Authorization: Bearer ${FN_EXEC_KEY_VAL}")
 fi
-cat_code=$(curl -s -o /dev/null -w "%{http_code}" -m 8 "${auth_hdr[@]}" "$BASE/catalog" 2>/dev/null)
-if [ "$cat_code" = "200" ]; then
-  echo "    ✓ /catalog 可达（HTTP 200）"
+fn_health_code=$(curl -s -o /dev/null -w "%{http_code}" -m 8 "$BASE/fn/health" 2>/dev/null)
+cat_code=$(curl -s -o /dev/null -w "%{http_code}" -m 8 "${auth_hdr[@]}" "$BASE/fn/catalog" 2>/dev/null)
+if [ "$fn_health_code" = "200" ] && [ "$cat_code" = "200" ]; then
+  echo "    ✓ /fn/health 与 /fn/catalog 可达（HTTP 200）"
 else
-  echo "    ✗ /catalog 返回 HTTP $cat_code"
+  echo "    ✗ /fn/health=${fn_health_code}, /fn/catalog=${cat_code}"
   fail=1
 fi
 echo

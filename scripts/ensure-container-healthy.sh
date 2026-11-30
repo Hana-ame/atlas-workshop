@@ -28,9 +28,8 @@ HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
 HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
 BASE="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE="${BASE%/}"
-ELYFN_EXEC_KEY_VAL="${ELYFN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}"
 
-COMPOSE_ARGS=(-f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml)
+COMPOSE_ARGS=(-f docker-compose.yml -f docker-compose.host-pi-runner.yml)
 # 总等待预算 <= 240s（60 + 90 + 80 = 230s < TimeoutStartSec=300s）
 WAIT_HOST_SECS=${WAIT_HOST_SECS:-60}
 WAIT_HEALTHY_SECS=${WAIT_HEALTHY_SECS:-90}
@@ -38,44 +37,39 @@ WAIT_RESTART_SECS=${WAIT_RESTART_SECS:-80}
 
 log() { echo "[ensure-container] $*"; }
 
-auth_hdr=()
-if [ -n "${ELYFN_EXEC_KEY_VAL}" ]; then
-  auth_hdr=(-H "Authorization: Bearer ${ELYFN_EXEC_KEY_VAL}")
-fi
-
 # ---------- 1. 等宿主服务端口就绪 ----------
-log "等待宿主服务就绪（最多 ${WAIT_HOST_SECS}s）…"
+log "等待宿主 pi-runner 服务就绪（最多 ${WAIT_HOST_SECS}s）…"
 deadline=$(( $(date +%s) + WAIT_HOST_SECS ))
 host_ok=0
 while [ "$(date +%s)" -lt "$deadline" ]; do
-  elyfn_ok=0; pi_ok=0
-  curl -fsS -o /dev/null -m 2 "${auth_hdr[@]}" http://127.0.0.1:3000/catalog 2>/dev/null && elyfn_ok=1
+  pi_ok=0; fn_ok=0
   curl -fsS -o /dev/null -m 2 http://127.0.0.1:4000/pi/health 2>/dev/null && pi_ok=1
-  if [ "$elyfn_ok" = "1" ] && [ "$pi_ok" = "1" ]; then
+  curl -fsS -o /dev/null -m 2 http://127.0.0.1:4000/fn/health 2>/dev/null && fn_ok=1
+  if [ "$pi_ok" = "1" ] && [ "$fn_ok" = "1" ]; then
     host_ok=1
     break
   fi
   sleep 2
 done
 if [ "$host_ok" != "1" ]; then
-  log "✗ 宿主服务未在 ${WAIT_HOST_SECS}s 内就绪"
-  log "  elyfn(:3000): $(curl -s -o /dev/null -w '%{http_code}' -m 2 "${auth_hdr[@]}" http://127.0.0.1:3000/catalog 2>/dev/null)"
-  log "  pi-runner(:4000): $(curl -s -o /dev/null -w '%{http_code}' -m 2 http://127.0.0.1:4000/pi/health 2>/dev/null)"
-  log "  检查: systemctl status atlas-host-elyfn atlas-host-pi-runner"
+  log "✗ 宿主 pi-runner 未在 ${WAIT_HOST_SECS}s 内就绪"
+  log "  pi-runner(/pi/health): $(curl -s -o /dev/null -w '%{http_code}' -m 2 http://127.0.0.1:4000/pi/health 2>/dev/null)"
+  log "  pi-runner(/fn/health): $(curl -s -o /dev/null -w '%{http_code}' -m 2 http://127.0.0.1:4000/fn/health 2>/dev/null)"
+  log "  检查: systemctl status atlas-host-pi-runner"
   exit 1
 fi
-log "✓ 宿主服务就绪"
+log "✓ 宿主 pi-runner 服务就绪"
 
 # ---------- 2. 确保容器在运行 ----------
 state=$(docker inspect atlas-workshop --format '{{.State.Status}}' 2>/dev/null || echo "missing")
 if [ "$state" = "missing" ]; then
   log "容器不存在，用 compose 创建…"
-  docker compose "${COMPOSE_ARGS[@]}" up -d || { log "✗ compose up 失败"; exit 1; }
+  docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps workshop || { log "✗ compose up 失败"; exit 1; }
 elif [ "$state" != "running" ]; then
   log "容器状态=$state，启动它…"
   docker start atlas-workshop >/dev/null 2>&1 || {
     log "docker start 失败，改用 compose up -d"
-    docker compose "${COMPOSE_ARGS[@]}" up -d || { log "✗ compose up 失败"; exit 1; }
+    docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps workshop || { log "✗ compose up 失败"; exit 1; }
   }
 else
   log "✓ 容器在运行"

@@ -4,7 +4,6 @@ services:
       context: .
       args:
         ATLAS_REF: ${ATLAS_REF:-main}
-        ELYFN_REF: ${ELYFN_REF:-master}
         GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-main}
         PI_RUNNER_REF: ${PI_RUNNER_REF:-main}
         S3PROXY_REF: ${S3PROXY_REF:-main}
@@ -18,7 +17,6 @@ services:
     container_name: atlas-workshop
     restart: unless-stopped
     depends_on:
-      - elyfn
       - pi-runner
     ports:
       - "${HOST_BIND_ADDR:-${HOST_IP:-0.0.0.0}:${HOST_PORT:-8080}}:8080"
@@ -26,17 +24,16 @@ services:
       - path: .env
         required: false
     environment:
-      START_ELYFN: "${START_ELYFN:-false}"
       START_PI_RUNNER: "${START_PI_RUNNER:-false}"
-      DISABLE_BUNDLED_ELYFN: "${DISABLE_BUNDLED_ELYFN:-true}"
       DISABLE_BUNDLED_PI_RUNNER: "${DISABLE_BUNDLED_PI_RUNNER:-true}"
-      ELYFN_UPSTREAM: "${ELYFN_UPSTREAM:-elyfn:3000}"
       PI_RUNNER_UPSTREAM: "${PI_RUNNER_UPSTREAM:-pi-runner:4000}"
+      GIT_OWNER: "${GIT_OWNER:-Hana-ame}"
+      S3_BUCKET: "${S3_BUCKET:-atlas}"
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && ( [ -n "$${ELYFN_EXEC_KEY:-}" ] && curl -fsS -H "Authorization: Bearer $$ELYFN_EXEC_KEY" http://127.0.0.1:8080/catalog >/dev/null || curl -fsS http://127.0.0.1:8080/catalog >/dev/null ) && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && ( [ "$${ENABLE_S3_STORAGE:-true}" != "true" ] && [ "$${ENABLE_S3_STORAGE:-true}" != "1" ] || curl -sS -o /dev/null -w "%{http_code}" -H "Host: s3.localhost" http://127.0.0.1:8080/ | grep -qE "^[234]" )',
+          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS "http://127.0.0.1:8080/$${GIT_OWNER:-Hana-ame}/health" >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && curl -fsS http://127.0.0.1:8080/fn/health >/dev/null && ( [ "$${ENABLE_S3_STORAGE:-true}" != "true" ] && [ "$${ENABLE_S3_STORAGE:-true}" != "1" ] || curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/$${S3_BUCKET:-atlas}/" | grep -qE "^[234]" )',
         ]
       interval: 30s
       timeout: 10s
@@ -49,65 +46,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-  elyfn:
-    image: atlas-workshop:latest
-    container_name: atlas-elyfn
-    restart: unless-stopped
-    user: "node"
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    # The image-level HEALTHCHECK probes the all-in-one :8080 entrypoint; this
-    # standalone service only listens on its own :3000, so override it here.
-    healthcheck:
-      test: ["CMD-SHELL", 'curl -fsS http://127.0.0.1:3000/ >/dev/null']
-      interval: 10s
-      timeout: 5s
-      start_period: 15s
-      retries: 3
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |
-        set -eu
-        case "$${ELYFN_ADMIN_KEY:-}" in
-          ""|change-me-*)
-            if [ "$${ALLOW_INSECURE_DEFAULTS:-0}" != "1" ]; then
-              echo "[ERROR] ELYFN_ADMIN_KEY is unset or using a change-me-* placeholder (fail-closed). Set a strong key in .env or set ALLOW_INSECURE_DEFAULTS=1 for local testing." >&2
-              exit 1
-            fi
-            echo "[WARN] ALLOW_INSECURE_DEFAULTS=1: starting elyfn with insecure ELYFN_ADMIN_KEY." >&2
-            ;;
-        esac
-        /usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions /data/elyfn
-        exec node /app/elyfn/index.js
-    environment:
-      NODE_ENV: production
-      ALLOW_INSECURE_DEFAULTS: "${ALLOW_INSECURE_DEFAULTS:-0}"
-      ELYFN_HOST: "0.0.0.0"
-      ELYFN_PORT: "${ELYFN_PORT:-3000}"
-      ELYFN_BASE_DIR: /data/elyfn
-      ELYFN_ADMIN_KEY: "${ELYFN_ADMIN_KEY:?ELYFN_ADMIN_KEY must be set}"
-      ELYFN_EXEC_KEY: "${ELYFN_EXEC_KEY:-}"
-      ELYFN_CORS_ORIGIN: "${ELYFN_CORS_ORIGIN:-*}"
-      ELYFN_WORKER_ENV_ALLOW: "${ELYFN_WORKER_ENV_ALLOW:-}"
-      ELYFN_FN_ATLAS_URL: "${ELYFN_FN_ATLAS_URL:-http://workshop:8080}"
-      ELYFN_FN_GIT_GATEWAY_URL: "${ELYFN_FN_GIT_GATEWAY_URL:-http://workshop:8080}"
-      ELYFN_FN_PI_RUNNER_URL: "${ELYFN_FN_PI_RUNNER_URL:-http://pi-runner:4000}"
-      ELYFN_FN_PI_ADMIN_KEY: "${ELYFN_FN_PI_ADMIN_KEY:-}"
-      ELYFN_MAX_CONCURRENCY: "${ELYFN_MAX_CONCURRENCY:-8}"
-      ELYFN_MAX_TEST_CONCURRENCY: "${ELYFN_MAX_TEST_CONCURRENCY:-2}"
-      ELYFN_MAX_WORKER_MEM_MB: "${ELYFN_MAX_WORKER_MEM_MB:-64}"
-      ELYFN_TIMEOUT_MS: "${ELYFN_TIMEOUT_MS:-5000}"
-      ELYFN_ASYNC_TIMEOUT_MS: "${ELYFN_ASYNC_TIMEOUT_MS:-300000}"
-      ELYFN_JOB_TTL_MS: "${ELYFN_JOB_TTL_MS:-1800000}"
-      ELYFN_MAX_JOBS: "${ELYFN_MAX_JOBS:-200}"
-    volumes:
-      - elyfn_data:/data/elyfn
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=256m
-
   pi-runner:
     image: atlas-workshop:latest
     container_name: atlas-pi-runner
@@ -119,7 +57,7 @@ services:
       - no-new-privileges:true
     # Standalone service listens on :4000, not the image-level all-in-one :8080.
     healthcheck:
-      test: ["CMD-SHELL", 'curl -fsS http://127.0.0.1:4000/pi/health >/dev/null']
+      test: ["CMD-SHELL", 'curl -fsS http://127.0.0.1:4000/pi/health >/dev/null && curl -fsS http://127.0.0.1:4000/fn/health >/dev/null']
       interval: 10s
       timeout: 5s
       start_period: 15s
@@ -138,6 +76,7 @@ services:
             echo "[WARN] ALLOW_INSECURE_DEFAULTS=1: starting pi-runner with insecure PI_ADMIN_KEY." >&2
             ;;
         esac
+        /usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions "$${PI_FN_BASE_DIR:-/data/pi-runner/functions}"
         exec node /app/pi-runner/index.js
     environment:
       NODE_ENV: production
@@ -145,6 +84,17 @@ services:
       PI_RUNNER_HOST: "0.0.0.0"
       PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
       PI_RUNNER_DATA_DIR: /data/pi-runner
+      PI_FN_BASE_DIR: /data/pi-runner/functions
+      PI_FN_ADMIN_KEY: "${PI_FN_ADMIN_KEY:-${PI_ADMIN_KEY:-}}"
+      PI_FN_EXEC_KEY: "${PI_FN_EXEC_KEY:-}"
+      PI_FN_CORS_ORIGIN: "${PI_FN_CORS_ORIGIN:-*}"
+      PI_FN_ATLAS_URL: "${PI_FN_ATLAS_URL:-http://workshop:8080}"
+      PI_FN_GIT_GATEWAY_URL: "${PI_FN_GIT_GATEWAY_URL:-http://workshop:8080}"
+      PI_FN_PI_RUNNER_URL: "${PI_FN_PI_RUNNER_URL:-http://127.0.0.1:4000}"
+      PI_FN_PI_ADMIN_KEY: "${PI_FN_PI_ADMIN_KEY:-}"
+      PI_FN_MAX_CONCURRENCY: "${PI_FN_MAX_CONCURRENCY:-8}"
+      PI_FN_TIMEOUT_MS: "${PI_FN_TIMEOUT_MS:-5000}"
+      PI_FN_ASYNC_TIMEOUT_MS: "${PI_FN_ASYNC_TIMEOUT_MS:-300000}"
       ATLAS_BASE_URL: "http://workshop:8080"
       ATLAS_AGENT_API_KEY: "${ATLAS_AGENT_API_KEY:-${AGENT_API_KEY:-}}"
       PI_ADMIN_KEY: "${PI_ADMIN_KEY:?PI_ADMIN_KEY must be set}"
@@ -158,6 +108,7 @@ services:
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
     volumes:
       - pi_runner_data:/data/pi-runner
@@ -166,5 +117,4 @@ services:
 
 volumes:
   workshop_data:
-  elyfn_data:
   pi_runner_data:

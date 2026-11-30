@@ -3,15 +3,13 @@
 #        Linux / macOS :  ./scripts/start-host-pi-runner.sh    (or: node scripts/start-host-pi-runner.mjs)
 #        Windows (PS)  :  ./scripts/start-host-pi-runner.ps1   (or: node scripts/start-host-pi-runner.mjs)
 #        Windows (cmd) :  scripts\start-host-pi-runner.cmd
-#   2. Start Docker without bundled `pi-runner`, proxying :8080/pi/* to host:
+#   2. Start Docker without bundled `pi-runner`, proxying :8080/pi/* and zero-prefix fn paths to host:
 #        docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml up -d
-#
-# Can be combined with `docker-compose.host-elyfn.yml`:
-#   docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml up -d
 
 services:
   workshop:
     environment:
+      START_PI_RUNNER: "false"
       DISABLE_BUNDLED_PI_RUNNER: "true"
       PI_RUNNER_UPSTREAM: "${PI_RUNNER_UPSTREAM:-host.docker.internal:4000}"
     extra_hosts:

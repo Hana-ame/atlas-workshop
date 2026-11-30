@@ -4,8 +4,8 @@
 [Unit]
 Description=Atlas full stack (host services + workshop container)
 Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
-Wants=atlas-host-elyfn.service atlas-host-pi-runner.service atlas-stack-compose.service
-After=atlas-host-elyfn.service atlas-host-pi-runner.service
+Wants=atlas-host-pi-runner.service atlas-stack-compose.service
+After=atlas-host-pi-runner.service
 
 [Install]
 WantedBy=multi-user.target
