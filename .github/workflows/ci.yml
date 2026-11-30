@@ -358,7 +358,18 @@ jobs:
           set +a
           ./scripts/smoke-test.sh http://127.0.0.1:8080
 
+      - name: Extract stdio MCP bundle from the built image
+        run: |
+          cid=$(docker compose -f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml ps -q workshop)
+          mkdir -p /tmp/atlas-mcp
+          docker cp "$cid:/app/atlas/dist-server" /tmp/atlas-mcp/dist-server
+          docker cp "$cid:/app/atlas/node_modules" /tmp/atlas-mcp/node_modules
+          docker cp "$cid:/app/atlas/package.json" /tmp/atlas-mcp/package.json
+          test -f /tmp/atlas-mcp/dist-server/mcp-server.mjs
+
       - name: Run full boundary tests
+        env:
+          MCP_SERVER_PATH: /tmp/atlas-mcp/dist-server/mcp-server.mjs
         run: |
           ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
 
