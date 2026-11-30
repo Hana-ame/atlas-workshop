@@ -46,6 +46,76 @@ Verify all three services through the single exposed port:
 
 ---
 
+## 功能总览（已测试）
+
+> 下表只列 **CI 实际执行并通过** 的能力；「测试层」对应单元测试、`tests/boundaries.test.mjs`、Playwright UI。
+
+### 1. 统一入口与路由
+
+| 功能 | 已验证行为 | 测试层 |
+| --- | --- | --- |
+| 单端口两段路径分流 | `/room/*` 与 `/<repo>/...` 共存，`/room` 逃逸被拦截 | boundaries UC-GW-01 |
+| Host 虚拟主机 | `elyfn.localhost` / `git.localhost` 正确分发，`GET /` 不冲突 | boundaries UC-GW-01 |
+| 静态资源与 SPA | 不可变缓存、安全头、HTTPS 协议头透传、未知路由 SPA 兜底 | boundaries UC-GW-02 |
+| 管理页 | `/manage`、`/admin` 直出 HTML 外壳且零密钥泄露，API 仍受保护 | boundaries UC-GW-03 + Playwright |
+
+### 2. Atlas 画布（`atlas-hybrid-canvas`）
+
+| 功能 | 已验证行为 | 测试层 |
+| --- | --- | --- |
+| 多房间隔离 | 房间间数据互不可见，畸形房间路径拦截，管理员发布鉴权 | boundaries UC-ATLAS-01 |
+| Agent ops | 鉴权、乐观锁 409、`dryRun`、单次 50 条上限、沙箱原子回滚、连线样式钳位 | boundaries UC-ATLAS-02 |
+| 历史与回档 | 单组件 `?nodeId=` 精准过滤、管理员回档、版本边界 | boundaries UC-ATLAS-03 |
+| WebSocket | 握手校验 400、二进制帧拒绝、同房广播、跨房隔离 | boundaries UC-ATLAS-04 |
+| SSRF / 方法边界 | SSRF 拦截、405 方法边界、安全代理、PDF 文件头 | boundaries UC-ATLAS-05 |
+| Agent 协作 | schema 自省、模板实例化、注释 URL 拦截、级联删节点/边 | boundaries UC-ATLAS-06 |
+| CRDT | `(rev, cid)` LWW 确定性裁决，新成员全量快照 | boundaries UC-ATLAS-07 |
+| stdio MCP | JSON-RPC 2.0 闭环、乐观锁冲突、`-32601/-32700` | boundaries UC-ATLAS-08（三拓扑均实跑） |
+| 前端交互 | 拖节点、点选、拖画布、滚轮缩放、主题切换、`Ctrl+K` 搜索、导出下载、导入文件选择 | Playwright 13 项 |
+
+### 3. elyfn 函数服务
+
+| 功能 | 已验证行为 | 测试层 |
+| --- | --- | --- |
+| 读写分离 | Admin 管理面 vs 只读目录/调用面严格隔离 | boundaries UC-ELYFN-01 |
+| 上传与回滚 | 扩展名/标识符校验、`testCases` 失败原子回滚、TypeScript 上传编译 | boundaries UC-ELYFN-02 |
+| Worker 隔离 | 环境变量白名单、空体兜底、404、运行时异常不崩服 | boundaries UC-ELYFN-03 |
+| 异步任务 | `?async=1` / `X-Elyfn-Async: 1` 提交、`/jobs/:id` 轮询边界 | boundaries UC-ELYFN-04 |
+| 路由边界 | OPTIONS 分发、空表单 4xx、非法标识符 400、删除即时下线 | boundaries UC-ELYFN-05 |
+
+### 4. git-gateway
+
+| 功能 | 已验证行为 | 测试层 |
+| --- | --- | --- |
+| 只读 Git | Smart-HTTP clone、HPP 参数污染拦截、直接 Push 403 | boundaries UC-GIT-01 |
+| Patch 防投毒 | 保留昵称 400、明文/八进制路径绕过 403、符号链接二层拦截 403、越权仓库 403 | boundaries UC-GIT-02 |
+| 公开页与鉴权 | 引导页/TODO 公开读、查询越界 400、`/admin/*` 鉴权与恢复清理 | boundaries UC-GIT-03 |
+| Prompt 管理 | 动态覆盖/删除、方法边界 400/404/405 | boundaries UC-GIT-04 |
+
+### 5. 出站代理与 PDF
+
+| 场景 | 已验证行为 | 测试层 |
+| --- | --- | --- |
+| 代理关闭（默认） | `/api/proxy/status.enabled=false`，`/api/proxy/binary` 一律 403 | boundaries（All-in-One 第一遍 / Native / Hybrid） |
+| 代理开启 | `file://` → 400、内嵌凭据 → 400、localhost/元数据 → 403 | boundaries（All-in-One 重启后第二遍） |
+| PDF | 空体/伪文件头 400、合法 PDF 200、缺失 404、两页 unpack、越界页 404 | boundaries UC-ATLAS-05 |
+
+### 6. 部署形态
+
+| 形态 | 已验证内容 |
+| --- | --- |
+| All-in-One Container | 全栈健康、smoke、20 项 boundaries（代理关/开各一遍）、MCP、UI |
+| Hybrid（容器 + 宿主 elyfn/pi-runner） | 宿主服务 `0.0.0.0` 可达、`host.docker.internal` 上游、20 项 boundaries |
+| Native（无 Docker） | 5 服务 + nginx 原生启动、stdio MCP、20 项 boundaries |
+
+### 当前未覆盖
+
+- **S3 功能级**：Atlas E2E 只验配置与 9000 端口，未跑上传/预签名/webhook（在 `s3proxy` 仓库自身测试中）
+- **pi-runner 真实 Agent**：单测使用模拟后端，未接真实 `pi/claude/codex`；pi-runner 的 Web UI 暂无 Playwright
+- **跨浏览器 / 移动端 / a11y / 压测**：目前仅 Chromium、桌面视口
+
+---
+
 ## Routing Overview (Zero Prefix Modification)
 
 All traffic enters container port `8080` (`nginx`, running rootless as UID `1000` / `node`):
