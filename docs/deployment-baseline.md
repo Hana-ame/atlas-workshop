@@ -497,3 +497,48 @@ LogConfig: {"max-file":"5","max-size":"50m"}
 它与第 5 类正交 —— 前者靠资源监控发现，后者靠长时间间隔的复验发现。
 
 `docker-compose.yml` 的 `logging` 块（`max-size: 50m` / `max-file: 5`）
+
+## CORS / CSRF 分层（跨服务边界）
+
+### 分层
+
+| 层 | 防护 | 结果 |
+|---|---|---|
+| 浏览器内 JS | CORS 白名单未启用 → 不能跨源写 | ✓ |
+| 服务器间调用 | x-agent-api-key 保护（401/400/409） | ✓ |
+| 非 atlas 服务（如 :8080 kb-server） | 独立服务，不受影响 | ✓ |
+
+### CORS_ALLOWED_ORIGINS 未设置
+
+`.env` 里 CORS_ALLOWED_ORIGINS 未设置 → corsAllowedOrigins 为空 Set。
+非白名单 Origin 的请求不设置 Access-Control-Allow-Origin 响应头。
+
+这意味着：
+- 浏览器内 JS 跨源请求会被浏览器拦截（同源策略）
+- curl/服务器间请求不受 CORS 限制（CORS 只影响浏览器内 JS）
+
+### CSRF 防护结论
+
+鉴权边界：
+- **写**操作靠 x-agent-api-key 保护（401/400/409），不靠 CORS
+- CORS 只影响浏览器内 JS 的读取，不影响 curl/服务器间调用
+
+CSRF 防护是「未启用 CORS 白名单」= 浏览器内 JS 无法跨源写。
+但 curl/服务器间调用仍需 x-agent-api-key。
+
+### 这是一个合理的设计
+
+分层：
+- 浏览器内 JS 受 CORS 限制（无白名单 → 不能跨源写）
+- 服务器间调用受 API key 限制
+
+### 注意
+
+如果将来设置 CORS_ALLOWED_ORIGINS 白名单，需要确保白名单内 origin 仍需
+x-agent-api-key（**CORS 不等于鉴权**）。
+CORS 只能阻止浏览器内 JS 的跨源请求，不能阻止 curl/服务器间调用。
+
+### 文件参考
+
+`.env.example` 里有 CORS_ALLOWED_ORIGINS 示例。
+`server/server.ts` L263-L268 读取该变量，L270-L282 设置 CSP。
