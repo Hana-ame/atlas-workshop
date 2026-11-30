@@ -542,3 +542,62 @@ CORS 只能阻止浏览器内 JS 的跨源请求，不能阻止 curl/服务器�
 
 `.env.example` 里有 CORS_ALLOWED_ORIGINS 示例。
 `server/server.ts` L263-L268 读取该变量，L270-L282 设置 CSP。
+
+## verify-all.sh 统一入口（全模式验证）
+
+前几轮已积累 5 个验证脚本（单元测试、运行态新鲜度、变异校验、全栈边界测试、
+冷启动全链路），但它们分散在 5 个文件里。后续维护者不知道有哪些检查、该按
+什么顺序跑、哪个失败说明什么。
+
+`scripts/verify-all.sh` 统一收尾入口，按依赖顺序跑全部检查：
+
+```
+npm test                                      # 单元测试
+./scripts/verify-runtime-freshness.sh         # 运行态新鲜度（18 项）
+npm run test:mutation                         # 变异校验
+./scripts/run-boundaries.sh                   # 全栈边界测试（20 项）
+./scripts/test-cold-start.sh                  # 冷启动全链路（4 场景）
+```
+
+三种模式：--quick（跳过冷启动）、--unit（只单元测试）、（默认跑全部）。
+
+### 完整模式实测（2026-11-30）
+
+```
+阶段 1 · 单元测试       ✓ 7 通过 / 0 失败
+阶段 2 · 运行态新鲜度   ✓ 18 项
+阶段 3 · 变异校验       ✓ 全部 killed（survived=0）
+阶段 4 · 全栈边界测试   ✓ 20/20
+阶段 5 · 冷启动全链路   ✓ 9 项
+```
+
+总耗时 1m4s。
+## verify-all.sh 统一入口（全模式验证）
+
+前几轮已积累 5 个验证脚本（单元测试、运行态新鲜度、变异校验、全栈边界测试、
+冷启动全链路），但它们分散在 5 个文件里。后续维护者不知道有哪些检查、该按
+什么顺序跑、哪个失败说明什么。
+
+`scripts/verify-all.sh` 统一收尾入口，按依赖顺序跑全部检查：
+
+```
+npm test                                      # 单元测试
+./scripts/verify-runtime-freshness.sh         # 运行态新鲜度（18 项）
+npm run test:mutation                         # 变异校验
+./scripts/run-boundaries.sh                   # 全栈边界测试（20 项）
+./scripts/test-cold-start.sh                  # 冷启动全链路（4 场景）
+```
+
+三种模式：--quick（跳过冷启动）、--unit（只单元测试）、（默认跑全部）。
+
+### 完整模式实测（2026-11-30）
+
+```
+阶段 1 · 单元测试       ✓ 7 通过 / 0 失败
+阶段 2 · 运行态新鲜度   ✓ 18 项
+阶段 3 · 变异校验       ✓ 全部 killed（survived=0）
+阶段 4 · 全栈边界测试   ✓ 20/20
+阶段 5 · 冷启动全链路   ✓ 9 项
+```
+
+总耗时 1m4s。
