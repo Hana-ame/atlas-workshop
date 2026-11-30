@@ -95,8 +95,26 @@ docker compose \
   * `Host: fn.*` 或 `elyfn.*` → 全路径直达 `elyfn`
   * `Host: git.*` 或 `git-gateway.*` → 全路径直达 `git-gateway`
   * `Host: pi.*`、`pi-runner.*` 或 `editor.*` → 全路径直达 `pi-runner`
+  * `Host: s3.*` 或 `s3proxy.*` → 全路径直达 `s3proxy`（SigV4 / 公共读桶，零前缀）
 
 ![Atlas Workshop Path Ownership Diagram](docs/path-ownership.svg)
+
+### 单端口 `:8080` location 映射（与 [`config/nginx.conf`](config/nginx.conf) 一致）
+
+| nginx 匹配 | 上游 | 说明 |
+| --- | --- | --- |
+| `= /`、`^~ /assets/`、`^~ /api/`、`^~ /ws`、`^~ /room/`、`^~ /r/`、`/` 兜底 | `atlas` | 画布、REST/Agent API、PDF、storage、proxy、WebSocket |
+| `^~ /pi/` | `pi-runner` | 会话、编辑器、管理台、终端、SSE |
+| `= /s3`、`^~ /s3/` | `s3proxy` | 剥掉 `/s3` 前缀；S3 SigV4 / 公共读 |
+| `= /catalog`、`= /jobs`、`^~ /jobs/`、`= /manage`、`^~ /manage/`、`~ ^/<folder>/<file>.(js\|ts)$` | `elyfn` | 函数目录、异步 Job、管理页、函数读写 |
+| `= /health`、`= /repos`、`= /admin`、`^~ /admin/`、`~ ^/.+/patches$`、`~ ^/.+/(info/refs\|git-upload-pack\|git-receive-pack\|todo\|prs\|prs/<n>/(ci\|logs)\|actions/jobs/<id>/logs)$` | `git-gateway` | 健康、仓库列表、管理、Patch、Smart-HTTP、PR/CI |
+| `~ ^/<owner>/<repo>$` | `git-gateway` 或 `atlas` | 浏览器 `Accept: text/html` → Atlas 房间；CLI/API → 仓库引导页 |
+| `Host: fn.*` / `elyfn.*` 的 `location /` | `elyfn` | 零前缀 vhost |
+| `Host: git.*` / `git-gateway.*` 的 `location /` | `git-gateway` | 零前缀 vhost |
+| `Host: pi.*` / `pi-runner.*` / `editor.*` 的 `location /` | `pi-runner` | 零前缀 vhost |
+| `Host: s3.*` / `s3proxy.*` 的 `location /` | `s3proxy` | 零前缀 vhost |
+
+> `/api/storage/*`、`/api/pdf/*`、`/api/proxy/*`、`/api/agent/*`、`/api/rooms/*` 都先落到 `^~ /api/` → Atlas，再由 Atlas 内部路由；它们不是独立的 nginx location。
 
 ### 单域名路径消歧规则
 
