@@ -75,7 +75,8 @@ RUN git clone --depth 1 --branch "${PI_RUNNER_REF}" "${PI_RUNNER_REPO}" . \
     || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_RUNNER_REF}")
 
 # ── Build Stage 5: s3proxy (Zero-CGO Go S3 Storage Engine) ───────────────────
-FROM golang:1.24-alpine AS s3proxy-builder
+FROM golang:1.26-alpine AS s3proxy-builder
+ENV GOTOOLCHAIN=auto
 
 ARG S3PROXY_REPO=https://github.com/Hana-ame/s3proxy.git
 ARG S3PROXY_REF=main
