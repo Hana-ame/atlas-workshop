@@ -120,6 +120,64 @@ for unit in atlas-host-elyfn atlas-host-pi-runner; do
 done
 echo
 
+# ---------- 2c. healthcheck 覆盖度 ----------
+echo "[2c] healthcheck 覆盖度"
+# 只看容器有没有 healthcheck 不够 —— 要看它检查了**哪些**端点。
+# 本项目踩过：健康检查只 curl /api/health，而 elyfn / pi-runner 跑在宿主机上，
+# 它们挂掉时 atlas 自己照样 200 → 容器显示 healthy，但 /catalog 与 /pi/health
+# 已经 502。监控说没事，功能全废。
+if docker inspect atlas-workshop >/dev/null 2>&1; then
+  test_cmd=$(docker inspect atlas-workshop --format '{{json .Config.Healthcheck.Test}}' 2>/dev/null)
+  missing=""
+  for ep in /api/health /catalog /pi/health; do
+    case "$test_cmd" in
+      *"$ep"*) ;;
+      *) missing="$missing $ep" ;;
+    esac
+  done
+  if [ -z "$missing" ]; then
+    echo "    ✓ healthcheck 覆盖 /api/health + /catalog + /pi/health"
+  else
+    echo "    ✗ healthcheck 未覆盖:$missing"
+    echo "      后果：这些上游挂掉时容器仍显示 healthy（假绿）"
+    echo "      修复: 在 docker-compose.yml 的 healthcheck.test 里补上这些端点"
+    fail=1
+  fi
+
+  # start_period 必须够长，否则开机时宿主服务未就绪就被判 unhealthy。
+  # Docker 会把 90s 规范化成 "1m30s"，所以不能只剥掉末尾的 s 当秒数。
+  sp=$(docker inspect atlas-workshop --format '{{.Config.Healthcheck.StartPeriod}}' 2>/dev/null)
+  secs=$(node -e '
+    const raw = process.argv[1] || "";
+    // 解析 Go duration: 支持 30s / 1m30s / 1h2m3s / 500ms
+    let total = 0;
+    const re = /(\d+(?:\.\d+)?)(h|m|s|ms|us|ns)/g;
+    let m, matched = false;
+    while ((m = re.exec(raw)) !== null) {
+      matched = true;
+      const v = parseFloat(m[1]);
+      switch (m[2]) {
+        case "h": total += v * 3600; break;
+        case "m": total += v * 60; break;
+        case "s": total += v; break;
+        case "ms": total += v / 1000; break;
+        case "us": total += v / 1e6; break;
+        case "ns": total += v / 1e9; break;
+      }
+    }
+    console.log(matched ? Math.round(total) : 0);
+  ' "$sp" 2>/dev/null)
+  if [ "${secs:-0}" -ge 60 ] 2>/dev/null; then
+    echo "    ✓ start_period=${sp}（约 ${secs}s，够覆盖宿主服务启动）"
+  else
+    echo "    ✗ start_period=${sp}（约 ${secs:-0}s）偏短，开机时可能在宿主服务就绪前就判 unhealthy"
+    fail=1
+  fi
+else
+  echo "    ! 容器不存在，跳过"
+fi
+echo
+
 # ---------- 3. 占位密钥检查 ----------
 echo "[3] 密钥强度"
 if [ -f .env ]; then

@@ -21,6 +21,31 @@ services:
     env_file:
       - path: .env
         required: false
+
+    # 健康检查：四个上游服务全部可达才算健康。
+    # 此前本文件**没有** healthcheck —— 线上容器上的那个是上次用
+    # docker-compose.isolated.yml 重建时的残留，属于配置漂移：
+    # 换回本文件重建后容器会失去健康检查，且没人会注意到。
+    #
+    # 为什么逐个检查四个端点而不只看 /api/health：
+    #   /api/health 只证明 atlas 自己活着。elyfn / pi-runner 跑在宿主机上，
+    #   它们挂掉时 atlas 依然返回 200，容器却显示 healthy —— 这正是
+    #   本项目实际遇到过的「监控说没事但功能全废」。
+    #
+    # start_period 给 90s 而不是 15s：
+    #   开机时 docker 可能先于宿主机 systemd 服务就绪，15s 不足以覆盖
+    #   elyfn(约 10s) + pi-runner(约 8s) 的启动时间，会导致刚开机就被
+    #   标记 unhealthy。90s 覆盖最坏情况，且不影响稳态检测。
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS http://127.0.0.1:8080/health >/dev/null && curl -fsS http://127.0.0.1:8080/catalog >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
     volumes:
       - workshop_data:/data
       # Reuse host `gh auth login` credentials inside git-gateway (override via GH_HOST_CONFIG_DIR)
