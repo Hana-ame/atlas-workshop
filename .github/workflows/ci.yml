@@ -139,7 +139,6 @@ jobs:
           DISABLE_BUNDLED_PI_RUNNER=false
           ENABLE_S3_STORAGE=true
           PROXY_RATE_LIMIT_PER_MIN=100000
-          ENABLE_THIRD_PARTY_PROXY=true
           ATLAS_DISABLE_RATE_LIMIT=1
           GH_TOKEN=${{ github.token }}
           EOF
@@ -176,6 +175,16 @@ jobs:
       - name: Run full boundary tests
         run: |
           ./scripts/run-boundaries.sh 8080 || ./scripts/run-boundaries.sh 8080
+
+      - name: Restart with third-party proxy ENABLED and re-run boundaries
+        run: |
+          docker compose down -v
+          printf '\nENABLE_THIRD_PARTY_PROXY=true\n' >> .env
+          docker compose up -d --no-build --wait --wait-timeout 180
+          set -a
+          source .env
+          set +a
+          ./scripts/run-boundaries.sh 8080
 
       - name: Dump container logs on failure
         if: failure()
@@ -268,7 +277,6 @@ jobs:
           DISABLE_BUNDLED_PI_RUNNER=true
           ENABLE_S3_STORAGE=true
           PROXY_RATE_LIMIT_PER_MIN=100000
-          ENABLE_THIRD_PARTY_PROXY=true
           ATLAS_DISABLE_RATE_LIMIT=1
           ELYFN_HOST=0.0.0.0
           ELYFN_PORT=3000
@@ -404,7 +412,7 @@ jobs:
         run: |
           chmod +x scripts/ci-host-stack.sh
           PROXY_RATE_LIMIT_PER_MIN=100000
-          ENABLE_THIRD_PARTY_PROXY=true ATLAS_DISABLE_RATE_LIMIT=1 ./scripts/ci-host-stack.sh start
+          ATLAS_DISABLE_RATE_LIMIT=1 ./scripts/ci-host-stack.sh start
           ./scripts/ci-host-stack.sh status
 
       - name: Run smoke test

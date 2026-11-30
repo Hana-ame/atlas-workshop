@@ -792,6 +792,13 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const badPubMethod = await httpReq('/api/blueprint/publish');
       assert.equal(badPubMethod.status, 405);
 
+      const proxyStatus = await httpReq('/api/proxy/status');
+      const proxyEnabled = proxyStatus.json?.enabled === true;
+      assert.equal(typeof proxyStatus.json?.enabled, 'boolean');
+      if (!proxyEnabled) {
+        const closedProxy = await httpReq('/api/proxy/binary?url=' + encodeURIComponent('file:///etc/passwd'));
+        assert.equal(closedProxy.status, 403, 'proxy disabled must reject with 403');
+      } else {
       // 2. Binary proxy SSRF boundaries (validateProxyTargetUrl exact status codes)
       const badScheme = await httpReq('/api/proxy/binary?url=' + encodeURIComponent('file:///etc/passwd'));
       assert.equal(badScheme.status, 400);
@@ -820,6 +827,8 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       });
       assert.equal(jsonProxyMetadata.status, 403);
       assert.match(jsonProxyMetadata.json?.error || '', /安全限制|内网|元数据|白名单/);
+
+      }
 
       // 4. PDF upload magic header & empty/missing boundaries
       const emptyPdf = await httpReq('/api/pdf/upload', {
@@ -906,7 +915,11 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       const proxyStatus = await httpReq('/api/proxy/status');
       assert.equal(proxyStatus.status, 200);
-      assert.equal(proxyStatus.json?.enabled, true);
+      assert.equal(typeof proxyStatus.json?.enabled, 'boolean');
+      if (proxyStatus.json?.enabled === false) {
+        const closed = await httpReq('/api/proxy/binary?url=' + encodeURIComponent('file:///etc/passwd'));
+        assert.equal(closed.status, 403);
+      }
 
       // 2. Reject unsafe image annotation URL (javascript:alert(1)) -> 400 atomic failure
       const bpBefore = await httpReq(`/api/rooms/${ROOM_A}/blueprint`);
