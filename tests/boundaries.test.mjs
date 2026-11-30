@@ -1199,6 +1199,14 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
     const deployedCleanupNames = ['clean.js', 'typed.ts', 'envcheck.js', 'boom.js', 'slowok.js', 'slowfail.js', 'ephemeral.js'];
     const elyfnAdminHeaders = { Authorization: `Bearer ${ELYFN_ADMIN_KEY}` };
 
+    // pi-runner 的管理面鉴权守卫按 IP 计失败次数：前 3 次 401，第 4 次起 429 锁 60s，
+    // 只有成功鉴权才清零。用例需要反复构造"错误凭据"，每次故意失败前先做一次成功调用清零，
+    // 否则测试会把自己锁死（且锁是同 IP 共享的，会污染后续所有管理面用例）。
+    async function resetAdminAuthGuard() {
+      const probe = await httpReq('/fn/manage/list', { headers: elyfnAdminHeaders });
+      assert.equal(probe.status, 200, 'admin guard reset probe must succeed');
+    }
+
     after(async () => {
       for (const fname of deployedCleanupNames) {
         await httpReq(`/fn/manage/${ELYFN_TEST_FOLDER}/${fname}`, {
@@ -1216,15 +1224,18 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       // 1. Anonymous visitor, mis-headered X-Admin-Key, & wrong Bearer rejected from management/upload/delete/source-read
       // pi-runner 的管理面鉴权契约：缺少/错误 admin 凭据 -> 401（403 仅用于 PI_ADMIN_KEY 未配置或业务越权）
+      await resetAdminAuthGuard();
       const anonList = await httpReq('/fn/manage/list');
       assert.equal(anonList.status, 401);
 
+      await resetAdminAuthGuard();
       const anonUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         body: buildUploadForm(cleanCode, 'clean.js'),
       });
       assert.equal(anonUpload.status, 401);
 
+      await resetAdminAuthGuard();
       const nonBearerHeader = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         headers: { 'X-Admin-Key': ELYFN_ADMIN_KEY },
@@ -1232,6 +1243,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       });
       assert.equal(nonBearerHeader.status, 401, 'pi-runner must require Authorization: Bearer, not arbitrary header');
 
+      await resetAdminAuthGuard();
       const wrongKeyUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         headers: { Authorization: 'Bearer wrong-admin-key-probe' },
@@ -1258,9 +1270,11 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.ok(catRes.json?.functions?.[ELYFN_TEST_FOLDER]?.includes('clean'));
 
       // 4. Visitor CANNOT download source GET /:folder/:fn.js (401) or DELETE /manage/... (401)
+      await resetAdminAuthGuard();
       const anonSource = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`);
       assert.equal(anonSource.status, 401);
 
+      await resetAdminAuthGuard();
       const anonDelete = await httpReq(`/fn/manage/${ELYFN_TEST_FOLDER}/clean.js`, { method: 'DELETE' });
       assert.equal(anonDelete.status, 401);
 
