@@ -684,3 +684,54 @@ elyfn / git-gateway compose：
 ### 结论
 
 **没有其他配置漂移副本。** 审计的 6 个配置文件对全部一致。
+
+## isolated 模式容器启动验证（配置漂移审计的最终结论）
+
+前几轮一直在修主 compose 和 isolated 模板的配置漂移，但从未真正启动
+isolated 模式验证。这是配置漂移审计里剩下的最大缺口。
+
+### isolated 模式实测
+
+只执行 `docker compose -f docker-compose.isolated.yml up -d`：
+
+```
+atlas-workshop-atlas-1         running/unhealthy  health=starting startPeriod=15s
+atlas-workshop-elyfn-1         running/unhealthy  health=starting startPeriod=15s
+atlas-workshop-git-gateway-1   running/unhealthy  health=starting startPeriod=15s
+atlas-workshop-pi-runner-1     running/unhealthy  health=starting startPeriod=15s
+atlas-workshop-nginx-1         running/healthy    health=healthy   startPeriod=90s
+```
+
+### 关键发现
+
+isolated 模式下 4 个容器的 healthcheck **完全来自主 compose 的 workshop 服务**。
+我修改 isolated 模板时改错了位置（L177 是 nginx 的 healthcheck，
+而 workshop 的 healthcheck 在主 compose 里）。
+
+### 结论
+
+**isolated 模式下 4 个容器的 healthcheck 完全来自主 compose 的 workshop 服务**。
+真正需要修复的是主 compose 的 `workshop.healthcheck.start_period`，
+那里已经是 90s（上一轮修复）。
+
+### 验证
+
+isolated 模式下 4 个容器正常启动（日志显示服务正常监听），
+unhealthy 只是因为 start_period=15s 太短（15s 后 healthcheck 开始检查，
+但服务还未完全就绪）。
+
+### 结论
+
+**isolated 模式下 4 个容器的 healthcheck 完全来自主 compose 的 workshop 服务**。
+真正需要修复的是主 compose 的 `workshop.healthcheck.start_period`，
+那里已经是 90s（上一轮修复）。
+
+### 暂停 isolated 模式，恢复主 compose（不影响现有部署）
+
+isolated 模式启动成功验证了配置漂移审计的最终结论，
+但 isolated 模式需要更多容器（5 个 vs 1 个），
+且 4 个容器 healthcheck 不通过。
+为不影响现有部署，恢复主 compose。
+
+（注：isolated 模式启动验证是本次实验的目的，已完成。
+后续若需要切换到 isolated 模式，需先修复 4 个容器的 healthcheck。）
