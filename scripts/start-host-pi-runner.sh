@@ -72,7 +72,18 @@ export PI_RUNNER_PORT="${PI_RUNNER_PORT:-4000}"
 export PI_RUNNER_ADDR="${PI_RUNNER_HOST}:${PI_RUNNER_PORT}"
 export PI_RUNNER_DATA_DIR="${HOST_PI_RUNNER_DATA_DIR:-${WORKSHOP_DIR}/data/host-pi-runner}"
 export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT:-8080}}"
-export PI_FN_BASE_DIR="${PI_FN_BASE_DIR:-${PI_RUNNER_DATA_DIR}/functions}"
+# PI_FN_BASE_DIR in .env is the in-container path (/data/pi-runner/functions); using it on the
+# host would mkdir at the filesystem root and fail. Keep it only when it sits inside the data dir.
+if [ -n "${PI_FN_BASE_DIR:-}" ]; then
+  case "${PI_FN_BASE_DIR}" in
+    "${PI_RUNNER_DATA_DIR}"/*) ;;
+    *)
+      echo "[host-pi-runner] ignoring PI_FN_BASE_DIR=${PI_FN_BASE_DIR} (container-only path); use HOST_PI_FN_BASE_DIR to customise." >&2
+      unset PI_FN_BASE_DIR
+      ;;
+  esac
+fi
+export PI_FN_BASE_DIR="${PI_FN_BASE_DIR:-${HOST_PI_FN_BASE_DIR:-${PI_RUNNER_DATA_DIR}/functions}}"
 mkdir -p "${PI_RUNNER_DATA_DIR}" "${PI_FN_BASE_DIR}"
 if [ -x "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" ]; then
   "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" "${WORKSHOP_DIR}/elyfn-functions" "${PI_FN_BASE_DIR}"

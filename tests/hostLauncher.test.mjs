@@ -117,6 +117,34 @@ test('resolveHostPiRunnerPlan() detects Windows pi.cmd + binds 0.0.0.0:4000 clea
   assert.equal(plan.warnings.some((w) => /PI_ADMIN_KEY/.test(w)), true);
 });
 
+test('resolveHostPiRunnerPlan() ignores container-only PI_FN_BASE_DIR and honours HOST_PI_FN_BASE_DIR', () => {
+  const baseEnv = { PI_ADMIN_KEY: 'test-admin-key' };
+  const workshopDir = path.resolve(os.tmpdir(), 'atlas-workshop-fixture');
+  const defaultFnDir = path.join(workshopDir, 'data', 'host-pi-runner', 'functions');
+
+  // .env ships PI_FN_BASE_DIR as the in-container path; host mode must fall back to dataDir.
+  const containerPath = resolveHostPiRunnerPlan({
+    workshopDir,
+    env: { ...baseEnv, PI_FN_BASE_DIR: '/data/pi-runner/functions' },
+  });
+  assert.equal(containerPath.fnBaseDir, defaultFnDir);
+  assert.equal(containerPath.warnings.some((w) => /PI_FN_BASE_DIR/.test(w)), true);
+
+  // An explicit host override wins; a PI_FN_BASE_DIR nested in the data dir is respected.
+  const explicit = resolveHostPiRunnerPlan({
+    workshopDir,
+    env: { ...baseEnv, HOST_PI_FN_BASE_DIR: path.join(workshopDir, 'var', 'fn') },
+  });
+  assert.equal(explicit.fnBaseDir, path.join(workshopDir, 'var', 'fn'));
+
+  const nested = resolveHostPiRunnerPlan({
+    workshopDir,
+    env: { ...baseEnv, HOST_PI_RUNNER_DATA_DIR: path.join(workshopDir, 'pi'), PI_FN_BASE_DIR: path.join(workshopDir, 'pi', 'functions') },
+  });
+  assert.equal(nested.fnBaseDir, path.join(workshopDir, 'pi', 'functions'));
+  assert.equal(nested.warnings.some((w) => /PI_FN_BASE_DIR/.test(w)), false);
+});
+
 test('elyfn setup helper functions pass dryRun & testCases cleanly', async () => {
   for (const rel of ['../elyfn-functions/setup/check-pi-env.js', '../elyfn-functions/setup/install-pi.js']) {
     const mod = require(rel);

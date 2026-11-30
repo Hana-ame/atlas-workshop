@@ -60,14 +60,29 @@ export function resolveHostPiRunnerPlan({
   const dataDir =
     getEnvCaseInsensitive(env, 'HOST_PI_RUNNER_DATA_DIR') ||
     pathApi.join(resolvedWorkshop, 'data', 'host-pi-runner');
+  // PI_FN_BASE_DIR in .env points at the in-container path (/data/pi-runner/functions).
+  // Honouring it on the host would mkdir straight into the filesystem root and fail with
+  // EACCES for any non-root user (CI runners included), so host mode accepts only
+  // HOST_PI_FN_BASE_DIR, or an absolute PI_FN_BASE_DIR that lives inside dataDir.
+  const rawFnBaseDir = String(getEnvCaseInsensitive(env, 'PI_FN_BASE_DIR') || '').trim();
+  const isInsideDataDir = (candidate) => {
+    if (!candidate || !pathApi.isAbsolute(candidate)) return false;
+    const rel = pathApi.relative(dataDir, pathApi.resolve(candidate));
+    return rel === '' || (!rel.startsWith('..') && !pathApi.isAbsolute(rel));
+  };
+  const hostFnBaseOverride = String(getEnvCaseInsensitive(env, 'HOST_PI_FN_BASE_DIR') || '').trim();
   const fnBaseDir =
-    getEnvCaseInsensitive(env, 'PI_FN_BASE_DIR') ||
-    pathApi.join(dataDir, 'functions');
+    hostFnBaseOverride || (isInsideDataDir(rawFnBaseDir) ? rawFnBaseDir : pathApi.join(dataDir, 'functions'));
   const hostPort = String(getEnvCaseInsensitive(env, 'HOST_PORT') || '8080');
   const atlasBaseUrl =
     String(getEnvCaseInsensitive(env, 'ATLAS_BASE_URL') || '').trim() || `http://127.0.0.1:${hostPort}`;
 
   const warnings = [];
+  if (rawFnBaseDir && !hostFnBaseOverride && !isInsideDataDir(rawFnBaseDir)) {
+    warnings.push(
+      `已忽略 PI_FN_BASE_DIR=${rawFnBaseDir}（容器内路径，宿主机不可写），改用 ${fnBaseDir}；如需自定义请设置 HOST_PI_FN_BASE_DIR。`,
+    );
+  }
   const adminKey = String(getEnvCaseInsensitive(env, 'PI_ADMIN_KEY') || '').trim();
   if (!adminKey || adminKey.startsWith('change-me-')) {
     warnings.push('PI_ADMIN_KEY 未设置或仍为默认占位值（已与 AGENT_API_KEY 独立分离），管理员接口将返回 403/401！');
