@@ -272,6 +272,8 @@ jobs:
           ATLAS_DISABLE_RATE_LIMIT=1
           ELYFN_HOST=0.0.0.0
           ELYFN_PORT=3000
+          ELYFN_ADDR=0.0.0.0:3000
+          PI_RUNNER_ADDR=0.0.0.0:4000
           ELYFN_UPSTREAM=host.docker.internal:3000
           PI_RUNNER_UPSTREAM=host.docker.internal:4000
           PI_RUNNER_HOST=0.0.0.0
