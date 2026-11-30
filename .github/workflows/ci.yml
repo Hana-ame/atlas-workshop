@@ -256,6 +256,8 @@ jobs:
           ENABLE_S3_STORAGE=true
           ELYFN_HOST=0.0.0.0
           ELYFN_PORT=3000
+          ELYFN_UPSTREAM=host.docker.internal:3000
+          PI_RUNNER_UPSTREAM=host.docker.internal:4000
           PI_RUNNER_HOST=0.0.0.0
           PI_RUNNER_PORT=4000
           ELYFN_DIR=/tmp/host-services/elyfn
