@@ -58,6 +58,14 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # The image-level HEALTHCHECK probes the all-in-one :8080 entrypoint; this
+    # standalone service only listens on its own :3000, so override it here.
+    healthcheck:
+      test: ["CMD-SHELL", 'curl -fsS http://127.0.0.1:3000/ >/dev/null']
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     entrypoint:
       - /bin/sh
       - -c
@@ -109,6 +117,13 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # Standalone service listens on :4000, not the image-level all-in-one :8080.
+    healthcheck:
+      test: ["CMD-SHELL", 'curl -fsS http://127.0.0.1:4000/pi/health >/dev/null']
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     entrypoint:
       - /bin/sh
       - -c

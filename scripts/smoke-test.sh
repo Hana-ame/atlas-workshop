@@ -120,7 +120,9 @@ assert_has() {
 
 echo "  elyfn async poll: ${JOB_RES}"
 assert_has "${JOB_RES}" '"square":64' "async poll"
-JOBS_JSON=$(curl -fsS "${EXEC_AUTH_HDR[@]}" "${BASE_URL}/jobs")
+# GET /jobs (task listing) is ADMIN_KEY-only since the auth hardening; the
+# single-job GET /jobs/:id remains accessible with the EXEC_KEY.
+JOBS_JSON=$(curl -fsS -H "Authorization: Bearer ${ELYFN_KEY}" "${BASE_URL}/jobs")
 assert_has "${JOBS_JSON}" "${JOB_ID}" "/jobs"
 
 assert_has "$(curl -fsS -H "Accept: text/html" "${BASE_URL}/manage")" "elyfn" "/manage"
