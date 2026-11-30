@@ -114,6 +114,51 @@ Verify all three services through the single exposed port:
 - **pi-runner 真实 Agent**：单测使用模拟后端，未接真实 `pi/claude/codex`；pi-runner 的 Web UI 暂无 Playwright
 - **跨浏览器 / 移动端 / a11y / 压测**：目前仅 Chromium、桌面视口
 
+### 每条测试的目的
+
+#### HTTP / WS 边界（20 项）
+
+| 用例 | 目的（防什么回归） |
+| --- | --- |
+| UC-GW-01 | 保证单端口多路径与 Host 虚拟主机分流正确，防止 `/room` 逃逸串到仓库路由。 |
+| UC-GW-02 | 保证静态缓存、安全头、HTTPS 协议头与 SPA 兜底不回归，避免刷新 404 或混合内容。 |
+| UC-GW-03 | 保证管理页只返回 HTML 外壳、不泄露密钥，同时 API 仍受鉴权保护。 |
+| UC-ATLAS-01 | 防止跨房间数据泄露、畸形房间路径与未授权发布。 |
+| UC-ATLAS-02 | 守住 Agent 写操作的鉴权、并发冲突 409、批量上限与失败原子回滚。 |
+| UC-ATLAS-03 | 保证历史按节点精准过滤，且只有管理员能回档。 |
+| UC-ATLAS-04 | 防止非法 WS 握手、二进制帧与跨房广播造成串房或服务崩溃。 |
+| UC-ATLAS-05 | 防止 SSRF、错误 HTTP 方法与恶意 PDF 头绕过安全边界。 |
+| UC-ATLAS-06 | 保证 Agent 自省、模板实例化、注释 URL 校验与级联删除行为一致。 |
+| UC-ATLAS-07 | 保证并发 CRDT 以 `(rev, cid)` 确定性收敛，新成员能拿到全量快照。 |
+| UC-ATLAS-08 | 保证内置 stdio MCP 的 JSON-RPC 闭环与错误码（-32601/-32700）正确。 |
+| UC-ELYFN-01 | 防止只读调用面越权访问 Admin 管理面。 |
+| UC-ELYFN-02 | 防止非法扩展名/标识符与失败上传留下脏数据。 |
+| UC-ELYFN-03 | 防止 Worker 读到宿主敏感环境变量，或异常请求拖垮服务。 |
+| UC-ELYFN-04 | 保证异步任务提交、状态流转与 `/jobs/:id` 轮询边界正确。 |
+| UC-ELYFN-05 | 保证 OPTIONS、空表单、非法标识符、删除下线等路由边界一致。 |
+| UC-GIT-01 | 防止写权限缺失与 HPP 参数污染导致仓库被直接 Push。 |
+| UC-GIT-02 | 防止 patch 通过路径编码、符号链接或越权仓库向 CI 投毒。 |
+| UC-GIT-03 | 保证引导页/TODO 可公开读，但 `/admin` 必须鉴权。 |
+| UC-GIT-04 | 保证仓库级 Prompt 的动态覆盖、删除与方法边界正确。 |
+
+#### 浏览器 UI / HTTP / WS（Playwright，13 项）
+
+| 用例 | 目的（防什么回归） |
+| --- | --- |
+| loads canvas with seed nodes | 确认画布与种子数据能渲染，作为所有前端交互的基线。 |
+| drags a node and its transform changes | 验证真实鼠标拖拽会改变节点位置，而不是只更新内部状态。 |
+| clicking a node selects it | 验证点击能进入选中态，保证后续编辑/删除有正确目标。 |
+| pans the canvas | 验证拖动画布可平移视口，确保大画布可导航。 |
+| zooms with the mouse wheel | 验证滚轮缩放生效，防止视图控制失效。 |
+| theme toggle reacts to click | 验证主题按钮能切换，保证明暗模式可用。 |
+| Ctrl+K opens the search palette | 验证快捷搜索面板能打开，保证节点/坐标跳转入口可用。 |
+| export blueprint triggers a JSON download | 验证导出会真正触发 JSON 下载，保证蓝图可备份。 |
+| import button opens a file chooser | 验证导入会弹出文件选择器，保证蓝图可恢复。 |
+| elyfn manage page renders | 验证 elyfn 管理页可访问并渲染，保证运维入口可用。 |
+| health and agent schema respond | 验证探活与 Agent 契约接口公开可用。 |
+| agent ops without key is rejected | 验证无密钥的写操作被拒，防止匿名改图。 |
+| websocket handshake opens and closes cleanly | 验证 WS 握手成功，保证实时协作链路可用。 |
+
 ---
 
 ## Routing Overview (Zero Prefix Modification)
