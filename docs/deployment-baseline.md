@@ -350,3 +350,79 @@ Wants 表示「整套已就绪」；health 单元需要**不** RemainAfterExit �
 
 两个 bug 都不是逻辑错误，是**假设错误**（假设"查不到即不存在"、
 假设"所有单元都是 .service"）。
+
+
+## systemd 单元的三个真实缺陷（长时间运行后暴露）
+
+在间隔 4h41m 后重跑冷启动验证时，暴露出三个此前没发现的问题。
+它们的共同点是：**只在特定时序下出现**，快速验证发现不了。
+
+### 缺陷 1：ExecStartPost 失败会杀掉已启动的服务
+
+原配置：
+
+```ini
+ExecStartPost=/bin/sh -c 'for i in $(seq 1 10); do ... done; echo "..."; exit 1'
+```
+
+`ExecStartPost` 失败时 systemd 会**杀掉已经成功启动的主进程**并反复重启。
+
+实测事故：elyfn 在负载高时启动耗 **12 秒**（>10s 窗口）：
+
+```
+1. elyfn server listening on 0.0.0.0:3000    ← 服务其实已经起来了
+2. elyfn did not respond within 10s           ← 探针超时
+3. systemd: Failed with result 'exit-code'    ← 主进程被 SIGTERM
+4. 循环重启，/catalog 持续 502
+```
+
+**原则：启动探针失败 ≠ 启动失败。** 慢启动是正常的（GC、宿主机负载、首次加载），
+不该被判定为故障。
+
+修复：探针窗口 10s → 60s，且**始终 exit 0**，结果只写进 journal。
+真正的健康由 Docker healthcheck 与 verify-runtime-freshness.sh 持续检查。
+
+### 缺陷 2：systemd 不继承用户 PATH，导致找不到 pi
+
+systemd 服务默认 PATH 只有 `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`，
+而 nvm 装的 `pi` 在 `/home/lumin/.nvm/versions/node/v22.23.1/bin/` 下。
+
+症状：启动日志报 `[WARN] 宿主机未检测到 pi CLI (pi)`，Admin 会话无法使用 pi。
+
+修复：两个单元都加
+
+```ini
+Environment=PATH=/home/lumin/.nvm/versions/node/v22.23.1/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+```
+
+修复后日志：`PI_PATH: /home/lumin/.nvm/.../pi (1.7.0)`，警告消失。
+
+### 缺陷 3：ensure 脚本的时间预算算错了
+
+`ensure-container-healthy.sh` 原来只有一个 180s 的 deadline。实测：
+
+```
+13:59:09  开始等 healthy，deadline = 14:02:09
+14:01:50  容器 unhealthy → 重启（只剩 19s）
+14:02:11  deadline 到 → 报失败
+          ✗ 但同一行写着「当前: healthy」
+```
+
+两个问题：
+1. **重启后没有独立预算** —— 重走 start_period 需要约 150s，但只剩 19s
+2. **退出前没做最终确认** —— 容器恰好在检查后变 healthy，被误判
+
+修复：分段预算（首次 180s + 重启后 180s），退出前再做一次边界确认。
+
+### 附带修复
+
+unit 文件被标记为可执行，systemd 会警告
+`Configuration file ... is marked executable`。已在系统侧 `chmod 644`。
+
+### 还有一个 shell 转义坑
+
+`ExecStartPost` 里的 `${i}` 在 systemd unit 文件里需要写成 `$$i`（systemd 会
+先做一次变量展开）。之前日志显示 `elyfn ready after s`（秒数是空的）。
+
+修复后：`elyfn ready after 11 s`、`pi-runner ready after 2 s` ——
+这也正好证实了 elyfn 确实需要 11 秒启动，说明缺陷 1 的诊断是对的。

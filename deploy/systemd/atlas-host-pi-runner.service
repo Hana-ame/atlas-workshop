@@ -20,6 +20,13 @@ User=lumin
 Group=lumin
 WorkingDirectory=/mnt/e/atlas-workshop
 
+# systemd 不继承用户 shell 的 PATH。不加这行，服务里的 PATH 只有
+# /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin，
+# 而 nvm 装的 `pi` 在 /home/lumin/.nvm/.../bin 下 → 启动脚本报
+# 「[WARN] 宿主机未检测到 pi CLI」，Admin 会话无法使用 pi。
+# 必须与 `which node` 所在目录一致（本单元 ExecStart 也写死了该路径）。
+Environment=PATH=/home/lumin/.nvm/versions/node/v22.23.1/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
 # 必须用官方启动脚本：它会加载 .env、检测占位密钥、选择 pi 可执行文件
 ExecStart=/home/lumin/.nvm/versions/node/v22.23.1/bin/node scripts/start-host-pi-runner.mjs
 
@@ -29,8 +36,9 @@ RestartSec=5s
 StandardOutput=journal
 StandardError=journal
 
-# pi-runner 的 /pi/health 是真实存在的端点（与 elyfn 不同）
-ExecStartPost=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do if curl -fsS -m 3 http://127.0.0.1:4000/pi/health >/dev/null 2>&1; then exit 0; fi; sleep 1; done; echo "pi-runner did not become healthy within 10s"; exit 1'
+# 启动探针：只**记录**，不阻断（理由同 elyfn 单元）。
+# pi-runner 的 /pi/health 是真实端点，但慢启动同样不该被判定为启动失败。
+ExecStartPost=/bin/sh -c 'for i in $$(seq 1 60); do if curl -fsS -m 3 http://127.0.0.1:4000/pi/health >/dev/null 2>&1; then echo "pi-runner ready after $$i s"; exit 0; fi; sleep 1; done; echo "WARN: pi-runner not healthy after 60s (not failing the unit; check logs)"; exit 0'
 
 KillSignal=SIGTERM
 TimeoutStopSec=15

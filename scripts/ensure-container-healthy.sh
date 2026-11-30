@@ -15,6 +15,8 @@ BASE=http://127.0.0.1:8099
 COMPOSE_ARGS=(-f docker-compose.yml -f docker-compose.host-elyfn.yml -f docker-compose.host-pi-runner.yml)
 WAIT_HOST_SECS=${WAIT_HOST_SECS:-120}
 WAIT_HEALTHY_SECS=${WAIT_HEALTHY_SECS:-180}
+# 重启后单独给一段预算，必须覆盖 start_period(90s) + 2*interval(30s)
+WAIT_RESTART_SECS=${WAIT_RESTART_SECS:-180}
 
 log() { echo "[ensure-container] $*"; }
 
@@ -58,27 +60,40 @@ else
 fi
 
 # ---------- 3. 等 healthy；若已 unhealthy 则重启容器重走 start_period ----------
-log "等待容器 healthy（最多 ${WAIT_HEALTHY_SECS}s）…"
+# 时间预算分两段：首次等待 + 重启后等待。
+# 上一版只有单一 deadline，导致「重启后剩余时间不足」被误判为失败
+# （实测：日志报 ✗ 但同一行写着「当前: healthy」）。
+# 重启后需要完整覆盖一次 start_period(90s) + 2 次 interval(30s)，共约 150s。
+log "等待容器 healthy（首次预算 ${WAIT_HEALTHY_SECS}s）…"
 deadline=$(( $(date +%s) + WAIT_HEALTHY_SECS ))
 restarted=0
-while [ "$(date +%s)" -lt "$deadline" ]; do
+while :; do
   h=$(docker inspect atlas-workshop --format '{{.State.Health.Status}}' 2>/dev/null || echo "none")
-  case "$h" in
-    healthy) log "✓ 容器 healthy"; exit 0 ;;
-    unhealthy)
-      if [ "$restarted" = "0" ]; then
-        # 已经判死：靠自愈要等下一轮 interval，重启一次更快且能清掉误判状态
-        log "容器已 unhealthy，重启一次以重走 start_period…"
-        docker restart atlas-workshop >/dev/null 2>&1 || true
-        restarted=1
-      fi
-      ;;
-    *) : ;;  # starting / none: 继续等
-  esac
-  sleep 5
+  if [ "$h" = "healthy" ]; then
+    log "✓ 容器 healthy"
+    exit 0
+  fi
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    if [ "$restarted" = "0" ]; then
+      # 首次预算用完仍未 healthy：重启一次重走 start_period，并给新的预算
+      log "首次预算用完（当前: $h），重启容器重走 start_period…"
+      docker restart atlas-workshop >/dev/null 2>&1 || true
+      restarted=1
+      deadline=$(( $(date +%s) + WAIT_RESTART_SECS ))
+      continue
+    fi
+    # 两段预算都耗尽，且此刻仍未 healthy —— 才是真的失败
+    # 退出前再做最后一次确认，避免"刚好在这一刻变 healthy"被误判
+    h=$(docker inspect atlas-workshop --format '{{.State.Health.Status}}' 2>/dev/null || echo "none")
+    if [ "$h" = "healthy" ]; then
+      log "✓ 容器 healthy（边界确认）"
+      exit 0
+    fi
+    log "✗ 容器在两段预算内未达到 healthy（当前: $h）"
+    break
+  fi
+  sleep 3
 done
-
-log "✗ 容器在 ${WAIT_HEALTHY_SECS}s 内未达到 healthy（当前: $(docker inspect atlas-workshop --format '{{.State.Health.Status}}' 2>/dev/null)）"
 docker inspect atlas-workshop --format '{{json .State.Health}}' 2>/dev/null \
   | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const h=JSON.parse(d);console.log("  FailingStreak:",h.FailingStreak);(h.Log||[]).slice(-3).forEach(l=>console.log("  -",String(l.Output||"").trim().slice(0,120)))}catch(e){}});' 2>/dev/null
 exit 1
