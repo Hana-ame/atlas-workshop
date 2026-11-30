@@ -243,7 +243,8 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 
 | Job | 部署形态 | 说明 |
 | --- | --- | --- |
-| `e2e-all-in-one` | **全在一个容器** | `atlas`、`git-gateway`、`s3proxy`、`elyfn`、`pi-runner`、`nginx` 全部内置于单容器；额外跑 Playwright UI 与“代理关闭 / 开启”两态边界 |
+| `ui-playwright` | **独立浏览器 Job** | Chromium + Playwright：拖节点、点选、拖画布、滚轮缩放、主题切换、Ctrl+K 搜索、导出下载、导入文件选择、HTTP/WS 断言（13 项） |
+| `e2e-all-in-one` | **全在一个容器** | `atlas`、`git-gateway`、`s3proxy`、`elyfn`、`pi-runner`、`nginx` 全部内置于单容器；额外跑“代理关闭 / 开启”两态边界 |
 | `e2e-hybrid` | **容器 + 宿主机混合** | 容器内置 `atlas`、`git-gateway`、`s3proxy`、`nginx`，宿主机外置 `elyfn`（`:3000`）与 `pi-runner`（`:4000`） |
 | `e2e-native` | **不在容器（纯宿主机原生）** | 通过 [`scripts/ci-host-stack.sh`](scripts/ci-host-stack.sh) 在宿主机原生构建并启动全部 5 服务 + `nginx`（含 stdio MCP 闭环） |
 
