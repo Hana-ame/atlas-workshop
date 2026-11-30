@@ -228,15 +228,45 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 
 ## CI 自动化测试与镜像构建说明
 
+### 测试分层
+
+| 层 | 入口 | 覆盖内容 |
+| --- | --- | --- |
+| 单元 / 语法 | `npm run test:unit`、`node --check`、`bash -n` | Node 18/20/22 矩阵；全部 JS 与 shell 语法 |
+| HTTP / WS 边界 | [`tests/boundaries.test.mjs`](tests/boundaries.test.mjs)（20 项） | 网关路由、Atlas Agent/WS CRDT、elyfn 读写隔离与异步 Job、git-gateway 克隆/防投毒/权限，含真实 WebSocket 握手、二进制帧拒绝、跨房隔离 |
+| 浏览器 UI | [`tests/ui/canvas.spec.ts`](tests/ui/canvas.spec.ts)、[`tests/ui/http-ws.spec.ts`](tests/ui/http-ws.spec.ts) | Playwright 真实鼠标操作：拖节点、点选、拖画布、滚轮缩放、主题切换；HTTP health/schema、未授权 401、WS 握手 |
+| 安全变异 | `scripts/security-mutations.mjs` | 把安全/配置防线逐个改回漏洞版本，测试必须变红 |
+
 ### 并行端到端测试矩阵（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）
 
 每次向 `main` 推送代码、提交 PR 或手动触发 `workflow_dispatch` 时，在基础单元测试与语法检查通过后，CI 会**并行**验证以下三种部署形态（均执行 `scripts/smoke-test.sh` 与 20 项 `scripts/run-boundaries.sh`）：
 
 | Job | 部署形态 | 说明 |
 | --- | --- | --- |
-| `e2e-all-in-one` | **全在一个容器** | `atlas`、`git-gateway`、`s3proxy`、`elyfn`、`pi-runner`、`nginx` 全部内置于单容器 |
+| `e2e-all-in-one` | **全在一个容器** | `atlas`、`git-gateway`、`s3proxy`、`elyfn`、`pi-runner`、`nginx` 全部内置于单容器；额外跑 Playwright UI 与“代理关闭 / 开启”两态边界 |
 | `e2e-hybrid` | **容器 + 宿主机混合** | 容器内置 `atlas`、`git-gateway`、`s3proxy`、`nginx`，宿主机外置 `elyfn`（`:3000`）与 `pi-runner`（`:4000`） |
 | `e2e-native` | **不在容器（纯宿主机原生）** | 通过 [`scripts/ci-host-stack.sh`](scripts/ci-host-stack.sh) 在宿主机原生构建并启动全部 5 服务 + `nginx`（含 stdio MCP 闭环） |
+
+#### 第三方代理：默认关闭，两态都测
+
+`ENABLE_THIRD_PARTY_PROXY` 默认保持 `false`，CI 不默认打开：
+
+1. 第一遍 boundaries 在**关闭态**运行：断言 `/api/proxy/status.enabled === false`，`/api/proxy/binary` 返回 **403**。
+2. `e2e-all-in-one` 随后 `docker compose down -v`，向 `.env` 追加 `ENABLE_THIRD_PARTY_PROXY=true` 重启，再跑一遍 boundaries：此时才断言 SSRF 细节（`file://` / 内嵌凭据 → 400，localhost / 元数据 → 403）。
+
+#### CI 专用环境变量
+
+以下值只写在 GitHub Actions 的 `.env` 里，不改变本地默认：
+
+| 变量 | CI 值 | 作用 |
+| --- | --- | --- |
+| `PROXY_RATE_LIMIT_PER_MIN` | `100000` | 边界套件高频请求，避免 Atlas 应用层 429 |
+| `ATLAS_DISABLE_RATE_LIMIT` | `1` | 启动时删除 nginx `limit_req`（elyfn 30r/m、git 10r/m），仅测试栈 |
+| `ENABLE_THIRD_PARTY_PROXY` | 先 `false`，重启阶段 `true` | 覆盖代理关闭 / 开启两种行为 |
+| `ELYFN_ADDR` / `PI_RUNNER_ADDR` | `0.0.0.0:3000` / `0.0.0.0:4000` | Hybrid 模式下宿主机服务必须对 host-gateway 可达（`*_ADDR` 优先级高于 `*_HOST`） |
+| `ELYFN_UPSTREAM` / `PI_RUNNER_UPSTREAM` | `host.docker.internal:3000/4000` | 覆盖 `.env.example` 里的 `127.0.0.1`，让容器 nginx 指向宿主机 |
+
+> Playwright 只在 GitHub Actions runner 上 `npm install --no-save @playwright/test` + `npx playwright install --with-deps chromium`，本地/WSL 不需要安装浏览器。
 
 ### 注意事项与边界
 
