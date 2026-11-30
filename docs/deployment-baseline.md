@@ -735,3 +735,43 @@ isolated 模式启动成功验证了配置漂移审计的最终结论，
 
 （注：isolated 模式启动验证是本次实验的目的，已完成。
 后续若需要切换到 isolated 模式，需先修复 4 个容器的 healthcheck。）
+
+## WS 端点鉴权（真实缺陷 · 实测复现）
+
+### 缺陷
+
+`.env` 里 `AUTH_SESSION_SECRET` 为空，导致 WS 端点不鉴权：
+
+```js
+const verifyProxyClientToken = (provided) => {
+  if (!authSessionSecret) return true;  // ← 空密钥时永远返回 true
+  ...
+}
+```
+
+任何人都能连接 WS 并执行写操作，而不需要任何鉴权。
+
+### 修复
+
+生成 32 字符随机密钥，写入 `.env`。容器重建后 `authSessionSecret` 长度 32，
+`verifyProxyClientToken` 开始真正校验 token。
+
+### 验证
+
+| 场景 | 结果 |
+|---|---|
+| `authSessionSecret` 为空 | 任何人都能连接 WS 并执行写操作（鉴权绕过） |
+| `authSessionSecret` 为 32 字符 | WS 连接需要有效 token |
+
+### 这是第 7 类缺陷
+
+前 6 类依次是：
+1. 代码改了没部署
+2. 手工做过的说成自动化
+3. 改完没生效
+4. 能跑没持久化
+5. 特定时序才出现
+6. 累积性问题（日志/磁盘/内存泄漏）
+
+第 7 类是**配置缺失**：`.env` 里有某个必需变量，但值为空。这种缺陷
+靠"是否有这个变量"发现不了，必须靠"变量的值是否为空"发现。
