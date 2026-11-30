@@ -93,6 +93,33 @@ check_proc elyfn 3000 ../elyfn
 check_proc pi-runner 4000 ../pi-runner
 echo
 
+# ---------- 2b. 持久化管理方式 ----------
+echo "[2b] 持久化管理"
+# 服务若是手工 nohup/setsid 起的，机器重启就没了 —— 比「跑旧代码」更严重：
+# 直接变成服务不存在，整个栈 degraded 且没人知道为什么。
+for unit in atlas-host-elyfn atlas-host-pi-runner; do
+  # 用 `systemctl cat` 判断单元是否存在：它不受管道/pipefail 影响，
+  # 且对 mask 的单元也返回非 0，语义更准确。
+  if systemctl cat "${unit}.service" >/dev/null 2>&1; then
+    act=$(systemctl is-active "$unit" 2>/dev/null)
+    en=$(systemctl is-enabled "$unit" 2>/dev/null)
+    if [ "$act" = "active" ] && [ "$en" = "enabled" ]; then
+      echo "    ✓ $unit: active + enabled（开机自启，崩溃自动重启）"
+    else
+      echo "    ✗ $unit: active=$act enabled=$en"
+      echo "      修复: sudo systemctl enable --now $unit"
+      fail=1
+    fi
+  else
+    echo "    ✗ $unit 未安装（服务可能是手工启动的，重启后会消失）"
+    echo "      修复: sudo cp deploy/systemd/*.service /etc/systemd/system/ && \\"
+    echo "            sudo systemctl daemon-reload && \\"
+    echo "            sudo systemctl enable --now atlas-stack.target"
+    fail=1
+  fi
+done
+echo
+
 # ---------- 3. 占位密钥检查 ----------
 echo "[3] 密钥强度"
 if [ -f .env ]; then

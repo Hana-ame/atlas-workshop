@@ -1,0 +1,39 @@
+# atlas-host-pi-runner.service — 宿主机 pi-runner 服务的 systemd 单元
+#
+# 见 atlas-host-elyfn.service 的说明。pi-runner 额外需要注意两点：
+#   1. 它必须绑定 0.0.0.0 或 172.17.0.1（容器经 host.docker.internal 访问）。
+#      代码默认 host 是 127.0.0.1，仅靠默认值会让 nginx 返回 502。
+#      本单元依赖 .env 里的 PI_RUNNER_ADDR=0.0.0.0:4000。
+#   2. 它持有 PI_ADMIN_KEY，鉴权边界是唯一的防护；跑旧代码可能意味着
+#      已知漏洞仍然可利用（本项目踩过 XFF 伪造绕过锁定的坑）。
+
+[Unit]
+Description=Atlas host pi-runner (agent bridge, host-deployed mode)
+Documentation=file:///mnt/e/atlas-workshop/docs/deployment-baseline.md
+After=network-online.target
+Wants=network-online.target
+PartOf=atlas-stack.target
+
+[Service]
+Type=simple
+User=lumin
+Group=lumin
+WorkingDirectory=/mnt/e/atlas-workshop
+
+# 必须用官方启动脚本：它会加载 .env、检测占位密钥、选择 pi 可执行文件
+ExecStart=/home/lumin/.nvm/versions/node/v22.23.1/bin/node scripts/start-host-pi-runner.mjs
+
+Restart=always
+RestartSec=5s
+
+StandardOutput=journal
+StandardError=journal
+
+# pi-runner 的 /pi/health 是真实存在的端点（与 elyfn 不同）
+ExecStartPost=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do if curl -fsS -m 3 http://127.0.0.1:4000/pi/health >/dev/null 2>&1; then exit 0; fi; sleep 1; done; echo "pi-runner did not become healthy within 10s"; exit 1'
+
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

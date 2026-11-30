@@ -1,0 +1,59 @@
+# atlas-host-elyfn.service — 宿主机 elyfn 服务的 systemd 单元
+#
+# 为什么需要：
+#   elyfn / pi-runner 作为宿主机进程运行（为了直接使用宿主机安装的 CLI 工具），
+#   但此前没有任何持久化机制 —— 用 `nohup node ...` 启动，WSL 重启或进程崩溃后
+#   就消失了，整个栈变成 degraded（nginx 返回 502，容器 unhealthy）。
+#
+#   更隐蔽的问题是「进程活着但跑的是旧代码」：改完代码没重启，漏洞修复不生效
+#   却看不出来（本项目实际踩过 XFF 修复晚 8 小时才生效的坑）。
+#
+# 部署：
+#   sudo cp deploy/systemd/atlas-host-elyfn.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now atlas-host-elyfn
+#
+# 查看状态/日志：
+#   systemctl status atlas-host-elyfn
+#   journalctl -u atlas-host-elyfn -f
+
+[Unit]
+Description=Atlas host elyfn (FaaS execution engine, host-deployed mode)
+Documentation=file:///mnt/e/atlas-workshop/docs/deployment-baseline.md
+After=network-online.target
+Wants=network-online.target
+# 被 docker 容器通过 host.docker.internal 调用；docker 起来后需要它在线
+PartOf=atlas-stack.target
+
+[Service]
+Type=simple
+# 以当前用户运行，复用其 nvm / node / gh 凭据
+User=lumin
+Group=lumin
+WorkingDirectory=/mnt/e/atlas-workshop
+
+# 启动脚本自带 .env 加载与 .env 缺失告警，不要绕过它直接 node index.js
+# （绕过会漏掉 PI_ADMIN_KEY 等环境变量，表现为 403 而非明确报错）
+ExecStart=/home/lumin/.nvm/versions/node/v22.23.1/bin/node scripts/start-host-elyfn.mjs
+
+# 崩溃自动重启
+Restart=always
+RestartSec=5s
+
+# 日志走 journald，便于 `journalctl -u` 统一查看
+StandardOutput=journal
+StandardError=journal
+
+# 健康检查：elyfn **没有** /health 端点（实测返回 404），可用的只读端点是
+# /catalog（函数目录）。这里只做「端口起来了且能响应」的确认；
+# 持续健康由 scripts/verify-runtime-freshness.sh 负责。
+# 用 -o /dev/null 且不要求 2xx：/catalog 在未配置 EXEC_KEY 时也可能返回非 200，
+# 但只要有 HTTP 响应就说明进程在正常监听。
+ExecStartPost=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do if curl -s -o /dev/null -m 3 http://127.0.0.1:3000/catalog; then exit 0; fi; sleep 1; done; echo "elyfn did not respond within 10s"; exit 1'
+
+# 优雅停止
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

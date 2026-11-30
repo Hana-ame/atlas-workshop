@@ -1,0 +1,17 @@
+# atlas-stack.target — 把 atlas 全栈作为一个整体管理的 target
+#
+# 用法：
+#   sudo systemctl start  atlas-stack.target   # 起整套
+#   sudo systemctl stop   atlas-stack.target   # 停整套
+#   sudo systemctl status atlas-stack.target
+#
+# 注意：docker 容器栈（atlas-workshop）仍由 compose 管理，不纳入本 target ——
+# 因为它有自己的 healthcheck 与依赖顺序，混进 systemd 反而更难排错。
+
+[Unit]
+Description=Atlas full stack (host services)
+Documentation=file:///mnt/e/atlas-workshop/docs/deployment-baseline.md
+Wants=atlas-host-elyfn.service atlas-host-pi-runner.service
+
+[Install]
+WantedBy=multi-user.target

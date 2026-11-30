@@ -189,3 +189,94 @@ admin token 有效性（防 401 被误当 403 bug）。
   但进程被杀时会留下 marker。检查方法：`GET /Hana-ame/elyfn/todo?format=json`。
 - 宿主机 `elyfn` / `pi-runner` 不受容器生命周期管理，容器重启不会重启它们；
   排查「服务不健康」时两者要分开看。
+
+## 宿主机服务的持久化（systemd）
+
+### 之前的状态：没有任何持久化
+
+elyfn 与 pi-runner 跑在宿主机上（为了直接用宿主机的 CLI 工具），但启动方式
+是手工 `nohup node ...`：
+
+- 机器重启后消失
+- 崩溃后不会自己回来
+- 没人知道它跑的是哪个版本的代码
+
+第三条正是本轮之前踩的坑：pi-runner 跑着修复前的旧进程，**XFF 伪造漏洞在
+线上真实可利用**（10 次暴力尝试 0 次锁定），而代码里"已修复"。
+
+前两条更糟：服务直接不存在，整个栈 degraded，nginx 返回 502，容器 unhealthy，
+但没有任何提示告诉你原因。
+
+### 现在的方案：systemd 单元
+
+三个单元文件在 `deploy/systemd/`：
+
+| 文件 | 作用 |
+|---|---|
+| `atlas-host-elyfn.service` | elyfn（Type=simple，Restart=always） |
+| `atlas-host-pi-runner.service` | pi-runner（同上） |
+| `atlas-stack.target` | 把两者当一个整体管理 |
+
+关键配置：
+
+```ini
+Restart=always
+RestartSec=5s
+# 启动脚本自带 .env 加载与占位密钥告警，不能绕过它直接 node index.js
+ExecStart=/home/lumin/.nvm/versions/node/v22.23.1/bin/node scripts/start-host-elyfn.mjs
+```
+
+### 两个健康检查的坑（都踩过）
+
+**坑 1：elyfn 没有 `/health`**。第一版单元写成
+`curl -fsS http://127.0.0.1:3000/health`，返回 404，systemd 判定启动失败，
+`ExecStartPost` 退出 → 服务被 SIGTERM → 循环重启。
+
+elyfn 可用的只读端点是 `/catalog`。改法是**不要求 2xx**，只要有 HTTP 响应
+就说明进程在监听：
+
+```sh
+for i in $(seq 1 10); do
+  if curl -s -o /dev/null -m 3 http://127.0.0.1:3000/catalog; then exit 0; fi
+  sleep 1
+done
+exit 1
+```
+
+（`/catalog` 在配置了 EXEC_KEY 时可能返回 401，这也是"在正常监听"。）
+
+**坑 2：不能用 `systemctl list-unit-files | grep -q` 判断单元存在**。
+在有 `set -o pipefail` 的脚本里这个组合会因 SIGPIPE 误判。改用
+`systemctl cat <unit> >/dev/null 2>&1`，语义更准且不受管道影响。
+
+### 部署
+
+```bash
+./scripts/install-systemd-units.sh --dry   # 先看预检
+./scripts/install-systemd-units.sh         # 安装 + 启用 + 启动
+```
+
+脚本做的事：
+
+1. **预检**（全部通过才动系统）：systemd 可用、用户存在、node 路径对、
+   启动脚本在、`.env` 无占位密钥、单元里的 `WorkingDirectory` 指向本仓库
+2. 复制单元 → `daemon-reload`
+3. 停掉占用 3000/4000 的手工进程（只停 atlas 相关的，避免误杀）
+4. `enable --now` 两个服务
+5. 验收：服务 active+enabled、`/catalog` 与 `/pi/health` 返回 200
+
+### 验证过的行为
+
+| 测试 | 结果 |
+|---|---|
+| `kill -9` 主进程 | 5s 内自动重启（elyfn 第 6 次检查、pi-runner 第 3 次） |
+| `systemctl stop atlas-stack.target` | 两个服务 inactive，端口 0 监听 |
+| `systemctl start atlas-stack.target` | 两个服务 active，端口 2 监听 |
+| 重启后 XFF 防护 | 第 4 次起 429，仍然有效 |
+| 重复执行安装脚本 | 正确停旧进程再起新的（幂等） |
+
+### 体检
+
+`scripts/verify-runtime-freshness.sh` 新增 `[2b] 持久化管理` 检查：
+单元是否安装、是否 active+enabled。若服务是手工启动的会明确报错并给出
+修复命令——因为那种状态下机器一重启就全没了。
