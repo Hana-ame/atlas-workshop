@@ -96,7 +96,7 @@ build_all() {
   echo "[native-stack] Building atlas-hybrid-canvas..."
   (
     cd "${SRC_DIR}/atlas-hybrid-canvas"
-    npm ci --no-audit --no-fund
+    npm ci --no-audit --no-fund --include=dev
     VITE_BACKEND_WS_URL="${VITE_BACKEND_WS_URL:-/ws}" \
     VITE_FORCE_BACKEND_PROXY="${VITE_FORCE_BACKEND_PROXY:-false}" \
     VITE_ENABLE_WEBRTC_P2P="${VITE_ENABLE_WEBRTC_P2P:-false}" \
