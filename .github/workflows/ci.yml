@@ -559,8 +559,12 @@ jobs:
       - name: Build and start full stack natively on host
         run: |
           chmod +x scripts/ci-host-stack.sh
-          PROXY_RATE_LIMIT_PER_MIN=100000
-          ATLAS_DISABLE_RATE_LIMIT=1 ./scripts/ci-host-stack.sh start
+          # Both variables must be exported: a bare `VAR=value` line is a no-op
+          # for child processes, so the proxy limiter stayed at its 30/min
+          # default and boundary tests tripped 429s.
+          export PROXY_RATE_LIMIT_PER_MIN=100000
+          export ATLAS_DISABLE_RATE_LIMIT=1
+          ./scripts/ci-host-stack.sh start
           ./scripts/ci-host-stack.sh status
 
       - name: Run smoke test

@@ -300,7 +300,10 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const assetRes = await httpReq(assetMatch[0]);
       assert.equal(assetRes.status, 200);
       assert.match(assetRes.headers['cache-control'] || '', /immutable/i);
-      assert.equal(assetRes.headers['x-content-type-options'], 'nosniff');
+      // Both the app and nginx may emit X-Content-Type-Options; a duplicated
+      // comma-joined value is still valid, so assert the token rather than
+      // exact equality.
+      assert.match(assetRes.headers['x-content-type-options'] || '', /nosniff/);
       assert.equal(assetRes.headers['x-frame-options'], 'SAMEORIGIN');
       assert.equal(assetRes.headers['referrer-policy'], 'strict-origin-when-cross-origin');
 
@@ -322,7 +325,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         '/pi/ must NOT carry X-Frame-Options; nginx must let pi-runner own its frame policy via CSP frame-ancestors'
       );
       // 但仍应保留其他安全头（证明我们没有粗暴地把整个 location 的头都去掉）
-      assert.equal(piHealth.headers['x-content-type-options'], 'nosniff');
+      assert.match(piHealth.headers['x-content-type-options'] || '', /nosniff/);
       assert.equal(piHealth.headers['referrer-policy'], 'strict-origin-when-cross-origin');
 
       // 2. X-Forwarded-Proto: https + outer Host passthrough -> git-gateway generates https:// links
