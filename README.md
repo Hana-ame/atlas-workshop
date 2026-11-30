@@ -277,4 +277,4 @@ Folder and function/file identifiers match `[a-zA-Z0-9_-]+` (source uploads requ
 3. **CI 脚本使用边界**：
    * `scripts/test-cold-start.sh` 依赖宿主机 `systemd` 单元，仅用于真实 Linux/WSL 服务器，不在 GitHub-hosted runner 上运行。
    * `scripts/smoke-test.sh` 不自动加载 `.env`，单独执行前需先导出环境变量（`set -a && source .env && set +a`）。
-   * Linux 下混合模式运行宿主机 `elyfn` / `pi-runner` 时，若容器使用 `docker compose` 自定义网桥，请将 `ELYFN_HOST=0.0.0.0`、`PI_RUNNER_HOST=0.0.0.0`（或显式绑定到对应网桥网关），确保 `host.docker.internal` 可达。
+   * Linux 下混合模式运行宿主机 `elyfn` / `pi-runner` 时，若容器使用 `docker compose` 自定义网桥，请将 `ELYFN_ADDR=0.0.0.0:3000`、`PI_RUNNER_ADDR=0.0.0.0:4000`（`*_ADDR` 优先于 `*_HOST`，也可显式绑定到对应网桥网关），确保 `host.docker.internal` 可达。
