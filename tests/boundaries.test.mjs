@@ -385,8 +385,9 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // JSON/API callers on /<GIT_OWNER>/admin & /fn/manage/list still enforce auth without HTML interference
       const adminJsonDenied = await httpReq(`/${GIT_OWNER}/admin/`, { headers: { Accept: 'application/json' } });
       assert.equal(adminJsonDenied.status, 401);
+      // git-gateway 与 pi-runner 的管理面鉴权约定一致：缺凭据 -> 401
       const manageListDenied = await httpReq('/fn/manage/list', { headers: { Accept: 'application/json' } });
-      assert.equal(manageListDenied.status, 403);
+      assert.equal(manageListDenied.status, 401);
 
       // /<GIT_OWNER>/health exposes borrowed GitHub token metadata cleanly
       const health = await httpReq(`/${GIT_OWNER}/health`);
@@ -1214,28 +1215,29 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       `;
 
       // 1. Anonymous visitor, mis-headered X-Admin-Key, & wrong Bearer rejected from management/upload/delete/source-read
+      // pi-runner 的管理面鉴权契约：缺少/错误 admin 凭据 -> 401（403 仅用于 PI_ADMIN_KEY 未配置或业务越权）
       const anonList = await httpReq('/fn/manage/list');
-      assert.equal(anonList.status, 403);
+      assert.equal(anonList.status, 401);
 
       const anonUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         body: buildUploadForm(cleanCode, 'clean.js'),
       });
-      assert.equal(anonUpload.status, 403);
+      assert.equal(anonUpload.status, 401);
 
       const nonBearerHeader = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         headers: { 'X-Admin-Key': ELYFN_ADMIN_KEY },
         body: buildUploadForm(cleanCode, 'clean.js'),
       });
-      assert.equal(nonBearerHeader.status, 403, 'elyfn must require Authorization: Bearer, not arbitrary header');
+      assert.equal(nonBearerHeader.status, 401, 'pi-runner must require Authorization: Bearer, not arbitrary header');
 
       const wrongKeyUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
         headers: { Authorization: 'Bearer wrong-admin-key-probe' },
         body: buildUploadForm(cleanCode, 'clean.js'),
       });
-      assert.equal(wrongKeyUpload.status, 403);
+      assert.equal(wrongKeyUpload.status, 401);
 
       // 2. Admin uploads successfully -> 201
       const adminUpload = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
@@ -1255,12 +1257,12 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(catRes.status, 200);
       assert.ok(catRes.json?.functions?.[ELYFN_TEST_FOLDER]?.includes('clean'));
 
-      // 4. Visitor CANNOT download source GET /:folder/:fn.js (403) or DELETE /manage/... (403)
+      // 4. Visitor CANNOT download source GET /:folder/:fn.js (401) or DELETE /manage/... (401)
       const anonSource = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`);
-      assert.equal(anonSource.status, 403);
+      assert.equal(anonSource.status, 401);
 
       const anonDelete = await httpReq(`/fn/manage/${ELYFN_TEST_FOLDER}/clean.js`, { method: 'DELETE' });
-      assert.equal(anonDelete.status, 403);
+      assert.equal(anonDelete.status, 401);
 
       // 5. Visitor CAN execute POST /:folder/:fn -> 200
       const execOk = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean`, {
@@ -1501,10 +1503,10 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
     });
 
     it('UC-ELYFN-05 OPTIONS 路由分发、空表单(4xx)、非法标识符拦截(400) 与删除即时下线闭环', async () => {
-      // 1. OPTIONS under /fn/* routes directly to pi-runner function engine (404 Endpoint Not Found), and vhost GET / greets
+      // 1. OPTIONS under /fn/* is answered by pi-runner's CORS preflight (204 + Access-Control-*), and vhost GET / greets
       const optPreflight = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/ephemeral`, { method: 'OPTIONS' });
-      assert.equal(optPreflight.status, 404);
-      assert.match(optPreflight.json?.error || '', /Endpoint Not Found/i);
+      assert.equal(optPreflight.status, 204);
+      assert.match(optPreflight.headers['access-control-allow-methods'] || '', /PUT|POST/i);
 
       const fnRoot = await httpReq('/', { hostHeader: 'fn.localhost:8080' });
       assert.equal(fnRoot.status, 200);
