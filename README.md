@@ -300,6 +300,7 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 | `S3_COLD_ACCESS_KEY` / `S3_COLD_SECRET_KEY` | 冷池凭据（与热池分开，可只给冷池写权限） |
 | `S3_PUBLIC_READ_BUCKETS` | 逗号分隔的桶名，列进去的桶允许匿名 `GET` |
 | `S3_WEBHOOK_URL` / `S3_WEBHOOK_SECRET` | 对象事件回调（`ObjectCreated:*` / `ObjectRemoved:*`），带 `X-S3-Signature: sha256=...` |
+| `S3_WEBHOOK_ALLOW_PRIVATE_IPS` | 默认 `0`。接收方在本栈私网容器上时必须置 `1`，否则默认 SSRF 防护会丢弃投递（仍拒绝 metadata 地址） |
 
 **怎么传 / 怎么取**
 

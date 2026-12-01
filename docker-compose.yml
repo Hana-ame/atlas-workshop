@@ -129,7 +129,7 @@ services:
       context: .
       target: target-git-gateway
       args:
-        GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-62ca1b2addfb56067f1a18451fd761914281b1bc}
+        GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-61f4dcbe0473c6b33c659f341ef46c00123fb6b2}
     image: atlas-workshop-git-gateway:latest
     container_name: atlas-git-gateway
     restart: unless-stopped
@@ -217,6 +217,7 @@ services:
       S3_PUBLIC_READ_BUCKETS: "${S3_PUBLIC_READ_BUCKETS:-}"
       S3_WEBHOOK_URL: "${S3_WEBHOOK_URL:-}"
       S3_WEBHOOK_SECRET: "${S3_WEBHOOK_SECRET:-}"
+      S3_WEBHOOK_ALLOW_PRIVATE_IPS: "${S3_WEBHOOK_ALLOW_PRIVATE_IPS:-0}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${S3_PORT:-9000}/healthz >/dev/null || curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:${S3_PORT:-9000}/ | grep -qE '^[234]'"]
       interval: 15s

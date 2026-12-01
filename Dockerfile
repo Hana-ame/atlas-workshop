@@ -43,7 +43,7 @@ RUN --mount=type=cache,target=/root/.npm \
 FROM git-base AS git-gateway-builder
 
 ARG GIT_GATEWAY_REPO=https://github.com/Hana-ame/git-gateway.git
-ARG GIT_GATEWAY_REF=62ca1b2addfb56067f1a18451fd761914281b1bc
+ARG GIT_GATEWAY_REF=61f4dcbe0473c6b33c659f341ef46c00123fb6b2
 ARG GIT_GATEWAY_CACHEBUST=latest
 
 WORKDIR /src/git-gateway

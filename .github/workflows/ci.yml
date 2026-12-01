@@ -258,7 +258,7 @@ jobs:
           for c in atlas-nginx atlas-canvas atlas-git-gateway atlas-s3proxy atlas-pi-runner; do
             test -n "$(docker ps -q --filter name=^/${c}$)" || { echo "container ${c} is not running" >&2; exit 1; }
           done
-          docker exec atlas-s3proxy sh -c 'test -f /data/s3/config.json'
+          docker exec atlas-s3proxy sh -c 'test -f /tmp/s3-config.json'
           docker exec atlas-canvas node -e '
             const net = require("net");
             // host 为逻辑服务名（走 compose 网络），127.0.0.1 则是「容器内是否还自带该进程」
