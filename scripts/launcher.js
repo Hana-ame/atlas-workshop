@@ -7,16 +7,35 @@
 const fs = require('fs');
 const { spawn } = require('child_process');
 
+function isLocalUpstream(val) {
+  if (!val) return true;
+  const cleaned = String(val).replace(/^https?:\/\//, '').replace(/\/.*$/, '').trim();
+  return /^(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:\d+)?$/i.test(cleaned);
+}
+
+function shouldStartBundled(flagEnv, upstreamEnv, defaultOn = true) {
+  const flag = process.env[flagEnv];
+  if (flag === 'false' || flag === '0') return false;
+  if (flag === 'true' || flag === '1') return true;
+  if (process.env[upstreamEnv] && !isLocalUpstream(process.env[upstreamEnv])) return false;
+  return defaultOn;
+}
+
 const enableS3Storage =
-  process.env.ENABLE_S3_STORAGE === undefined ||
-  process.env.ENABLE_S3_STORAGE === 'true' ||
-  process.env.ENABLE_S3_STORAGE === '1';
+  (process.env.ENABLE_S3_STORAGE === undefined ||
+    process.env.ENABLE_S3_STORAGE === 'true' ||
+    process.env.ENABLE_S3_STORAGE === '1') &&
+  shouldStartBundled('START_S3_PROXY', 'S3_UPSTREAM', true);
+
+const startAtlas = shouldStartBundled('START_ATLAS', 'ATLAS_UPSTREAM', true);
+const startGitGateway = shouldStartBundled('START_GIT_GATEWAY', 'GIT_GATEWAY_UPSTREAM', true);
 
 const startPiRunner =
   process.env.START_PI_RUNNER !== 'false' &&
   process.env.START_PI_RUNNER !== '0' &&
   process.env.DISABLE_BUNDLED_PI_RUNNER !== 'true' &&
-  process.env.DISABLE_BUNDLED_PI_RUNNER !== '1';
+  process.env.DISABLE_BUNDLED_PI_RUNNER !== '1' &&
+  shouldStartBundled('START_PI_RUNNER', 'PI_RUNNER_UPSTREAM', true);
 
 const nginxConfPath = fs.existsSync('/tmp/nginx.conf') ? '/tmp/nginx.conf' : '/etc/nginx/nginx.conf';
 
@@ -161,18 +180,26 @@ const SERVICES = [
         },
       ]
     : []),
-  {
-    name: 'atlas',
-    cmd: 'node',
-    args: ['/app/atlas/dist-server/server.mjs'],
-    cwd: '/app/atlas',
-  },
-  {
-    name: 'git-gateway',
-    cmd: 'node',
-    args: ['/app/git-gateway/index.js'],
-    cwd: '/app/git-gateway',
-  },
+  ...(startAtlas
+    ? [
+        {
+          name: 'atlas',
+          cmd: 'node',
+          args: ['/app/atlas/dist-server/server.mjs'],
+          cwd: '/app/atlas',
+        },
+      ]
+    : []),
+  ...(startGitGateway
+    ? [
+        {
+          name: 'git-gateway',
+          cmd: 'node',
+          args: ['/app/git-gateway/index.js'],
+          cwd: '/app/git-gateway',
+        },
+      ]
+    : []),
   ...(startPiRunner
     ? [
         {

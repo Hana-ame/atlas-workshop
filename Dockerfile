@@ -14,7 +14,6 @@ FROM git-base AS atlas-builder
 
 ARG ATLAS_REPO=https://github.com/Hana-ame/atlas-hybrid-canvas.git
 ARG ATLAS_REF=main
-# Relative "/ws" auto-resolves ws(s)://<current-host>/ws at runtime (no rebuild needed for HTTPS/custom domains)
 ARG VITE_BACKEND_WS_URL=/ws
 ARG VITE_FORCE_BACKEND_PROXY=false
 ARG VITE_ENABLE_WEBRTC_P2P=false
@@ -39,7 +38,7 @@ RUN (git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
     && npm prune --omit=dev \
     && npm cache clean --force
 
-# ── Build Stage 2: git-gateway (Zero-Dependency Node.js, ZERO Python!) ───────
+# ── Build Stage 2: git-gateway (Zero-Dependency Node.js) ─────────────────────
 FROM git-base AS git-gateway-builder
 
 ARG GIT_GATEWAY_REPO=https://github.com/Hana-ame/git-gateway.git
@@ -50,7 +49,7 @@ WORKDIR /src/git-gateway
 RUN git clone --depth 1 --branch "${GIT_GATEWAY_REF}" "${GIT_GATEWAY_REPO}" . \
     || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GIT_GATEWAY_REF}")
 
-# ── Build Stage 3: pi-runner (Node.js Pi RPC Bridge + Embedded Function Engine) ─
+# ── Build Stage 3: pi-runner (Control Plane + Embedded /fn Engine) ───────────
 FROM git-base AS pi-runner-builder
 
 ARG PI_RUNNER_REPO=https://github.com/Hana-ame/pi-runner.git
@@ -63,18 +62,13 @@ RUN (git clone --depth 1 --branch "${PI_RUNNER_REF}" "${PI_RUNNER_REPO}" . \
     && (npm install --omit=dev --no-audit --no-fund || true) \
     && (npm cache clean --force || true)
 
-# ── Build Stage 4: s3proxy (Zero-CGO Go S3 Storage Engine) ───────────────────
+# ── Build Stage 4: s3proxy (Zero-CGO Go Tiered S3 Engine) ────────────────────
 FROM golang:1.26-alpine AS s3proxy-builder
 ENV GOTOOLCHAIN=auto
 
 ARG S3PROXY_REPO=https://github.com/Hana-ame/s3proxy.git
 ARG S3PROXY_REF=main
 ARG S3PROXY_CACHEBUST=latest
-
-# GOPROXY: 默认直连 proxy.golang.org 在受限网络下会 dial tcp i/o timeout；
-# modernc.org/{sqlite,libc} 等大模块跨网传输偶发 `tls: bad record MAC`。
-# 故用国内镜像优先 + 官方回退，并对下载做 5 次重试。海外 CI 可
-# --build-arg GOPROXY=https://proxy.golang.org,direct 覆盖。
 ARG GOPROXY=https://goproxy.cn,https://goproxy.io,https://proxy.golang.org,direct
 
 WORKDIR /src/s3proxy
@@ -82,90 +76,121 @@ RUN apk add --no-cache git ca-certificates \
     && (git clone --depth 1 --branch "${S3PROXY_REF}" "${S3PROXY_REPO}" . \
         || (git clone "${S3PROXY_REPO}" . && git checkout "${S3PROXY_REF}")) \
     && for i in 1 2 3 4 5; do \
-         echo "go mod download attempt $$i"; \
+         echo "go mod download attempt $i"; \
          GOPROXY="${GOPROXY}" go mod download && break; \
-         [ "$$i" = "5" ] && exit 1; \
+         [ "$i" = "5" ] && exit 1; \
          sleep 3; \
        done \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-proxy ./cmd/s3-proxy \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-admin ./cmd/s3-admin
 
-# ── Stage 5: Assemble Final Rootfs Overlay (squashes 30+ COPY + chown layers) ─
-FROM ${NODE_BASE_IMAGE} AS rootfs
-
-RUN --mount=type=bind,from=atlas-builder,source=/src/atlas,target=/mnt/atlas \
-    --mount=type=bind,from=git-gateway-builder,source=/src/git-gateway,target=/mnt/git-gateway \
-    --mount=type=bind,from=pi-runner-builder,source=/src/pi-runner,target=/mnt/pi-runner \
-    --mount=type=bind,from=s3proxy-builder,source=/out,target=/mnt/s3proxy \
-    --mount=type=bind,source=.,target=/mnt/ctx \
-    set -eu \
-    && mkdir -p \
-         /rootfs/app/atlas \
-         /rootfs/app/git-gateway \
-         /rootfs/app/pi-runner \
-         /rootfs/app/defaults \
-         /rootfs/etc/nginx \
-         /rootfs/usr/local/bin \
-         /rootfs/data/atlas \
-         /rootfs/data/git-gateway/content \
-         /rootfs/data/git-gateway/bare-cache \
-         /rootfs/data/pi-runner/functions \
-         /rootfs/data/s3/state \
-         /rootfs/data/s3/hot \
-         /rootfs/home/node/.config/gh \
-    && cp -a /mnt/atlas/package.json /mnt/atlas/node_modules /mnt/atlas/dist /mnt/atlas/dist-server /rootfs/app/atlas/ \
-    && cp -a /mnt/git-gateway/package.json /mnt/git-gateway/index.js /mnt/git-gateway/src /mnt/git-gateway/repos.txt /rootfs/app/git-gateway/ \
-    && cp -a /mnt/pi-runner/package.json /mnt/pi-runner/index.js /mnt/pi-runner/src /rootfs/app/pi-runner/ \
-    && if [ -d /mnt/pi-runner/public ]; then cp -a /mnt/pi-runner/public /rootfs/app/pi-runner/; fi \
-    && if [ -d /mnt/pi-runner/node_modules ]; then cp -a /mnt/pi-runner/node_modules /rootfs/app/pi-runner/; fi \
-    && cp -a /mnt/s3proxy/s3-proxy /mnt/s3proxy/s3-admin /rootfs/usr/local/bin/ \
-    && cp -a /mnt/ctx/config/nginx.conf /rootfs/etc/nginx/nginx.conf \
-    && cp -a /mnt/ctx/config/repos.txt /rootfs/app/defaults/repos.txt \
-    && cp -a /mnt/ctx/elyfn-functions /rootfs/app/defaults/elyfn-functions \
-    && cp -a /mnt/ctx/scripts/entrypoint.sh /mnt/ctx/scripts/launcher.js /mnt/ctx/scripts/backup.sh /mnt/ctx/scripts/seed-elyfn-defaults.sh /rootfs/usr/local/bin/ \
-    && chmod 755 \
-         /rootfs/usr/local/bin/entrypoint.sh \
-         /rootfs/usr/local/bin/launcher.js \
-         /rootfs/usr/local/bin/backup.sh \
-         /rootfs/usr/local/bin/seed-elyfn-defaults.sh \
-         /rootfs/usr/local/bin/s3-proxy \
-         /rootfs/usr/local/bin/s3-admin \
-    && chown -R node:node \
-         /rootfs/app \
-         /rootfs/data \
-         /rootfs/home/node \
-         /rootfs/usr/local/bin/s3-proxy \
-         /rootfs/usr/local/bin/s3-admin
-
-# ── Runtime Stage: Minimal-Layer Pure-Node Single-Container Image (0 Python!) ─
-# Adds only 2 filesystem layers on top of node:22-bookworm-slim:
-#   1. System runtime packages (nginx, git, poppler-utils, ca-certificates, curl)
-#   2. Pre-owned, pre-chmodded application rootfs overlay
-FROM ${NODE_BASE_IMAGE} AS runtime
-
+# ── Target 1: atlas (Canvas + WS + MCP, Node + poppler-utils) ────────────────
+FROM ${NODE_BASE_IMAGE} AS target-atlas
 ENV NODE_ENV=production
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data/atlas && chown node:node /data/atlas
+COPY --from=atlas-builder --chown=node:node /src/atlas/dist /app/atlas/dist
+COPY --from=atlas-builder --chown=node:node /src/atlas/dist-server /app/atlas/dist-server
+COPY --from=atlas-builder --chown=node:node /src/atlas/node_modules /app/atlas/node_modules
+COPY --from=atlas-builder --chown=node:node /src/atlas/package.json /app/atlas/package.json
+USER node
+EXPOSE 8787
+ENTRYPOINT ["node", "/app/atlas/dist-server/server.mjs"]
 
+# ── Target 2: git-gateway (Node + git; sole container mounting gh:ro) ────────
+FROM ${NODE_BASE_IMAGE} AS target-git-gateway
+ENV NODE_ENV=production
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data/git-gateway/content /data/git-gateway/bare-cache /app/defaults /home/node/.config/gh \
+    && chown -R node:node /data/git-gateway /app/defaults /home/node
+COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/package.json /src/git-gateway/index.js /src/git-gateway/repos.txt /app/git-gateway/
+COPY --from=git-gateway-builder --chown=node:node /src/git-gateway/src /app/git-gateway/src
+COPY --chown=node:node config/repos.txt /app/defaults/repos.txt
+USER node
+EXPOSE 8000
+ENTRYPOINT ["node", "/app/git-gateway/index.js"]
+
+# ── Target 3: s3proxy (Pure Go on Alpine, ~15 MB) ────────────────────────────
+FROM alpine:3.21 AS target-s3proxy
+RUN apk add --no-cache ca-certificates curl \
+    && adduser -D -u 1000 s3 \
+    && mkdir -p /data/s3/state /data/s3/hot && chown -R s3:s3 /data/s3
+COPY --from=s3proxy-builder /out/s3-proxy /out/s3-admin /usr/local/bin/
+COPY scripts/s3-entrypoint.sh /usr/local/bin/s3-entrypoint.sh
+RUN chmod 755 /usr/local/bin/s3-proxy /usr/local/bin/s3-admin /usr/local/bin/s3-entrypoint.sh
+USER s3
+EXPOSE 9000
+ENTRYPOINT ["/usr/local/bin/s3-entrypoint.sh"]
+
+# ── Target 4: nginx (Minimal Alpine Edge Proxy, worker_processes 2) ──────────
+FROM nginx:1.27-alpine AS target-nginx
+RUN apk add --no-cache curl \
+    && mkdir -p /var/cache/nginx /tmp \
+    && chown -R nginx:nginx /var/cache/nginx /etc/nginx
+COPY config/nginx.isolated.conf /etc/nginx/nginx.conf.template
+COPY scripts/nginx-entrypoint.sh /usr/local/bin/nginx-entrypoint.sh
+RUN chmod 755 /usr/local/bin/nginx-entrypoint.sh
+USER nginx
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/nginx-entrypoint.sh"]
+
+# ── Target 5: pi-runner (Control Plane + /fn Pool, zero pi CLI inside) ───────
+FROM ${NODE_BASE_IMAGE} AS target-pi-runner
+ENV NODE_ENV=production
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data/pi-runner/functions /workspaces /app/defaults \
+    && chown -R node:node /data/pi-runner /workspaces /app/defaults
+COPY --from=pi-runner-builder --chown=node:node /src/pi-runner /app/pi-runner
+COPY --chown=node:node elyfn-functions /app/defaults/elyfn-functions
+COPY --chown=node:node scripts/seed-elyfn-defaults.sh /usr/local/bin/seed-elyfn-defaults.sh
+RUN chmod 755 /usr/local/bin/seed-elyfn-defaults.sh
+USER node
+EXPOSE 4000
+ENTRYPOINT ["/bin/sh", "-c", "/usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions \"${PI_FN_BASE_DIR:-/data/pi-runner/functions}\" && exec node /app/pi-runner/index.js"]
+
+# ── Target 6A: pi-sandbox-base (Shared Agent Cage Base + Custom Pi Overlay) ─
+FROM ${NODE_BASE_IMAGE} AS target-pi-sandbox-base
+ARG PI_AGENT_PACKAGE=@earendil-works/pi-coding-agent
+ARG EXTRA_APT_PACKAGES=""
+ARG EXTRA_NPM_GLOBALS=""
+ENV PATH="/opt/pi-custom/bin:/home/node/.local/bin:${PATH}"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       nginx \
-       git \
-       poppler-utils \
-       ca-certificates \
-       curl \
-    && rm -rf /var/lib/apt/lists/*
+       git ripgrep curl ca-certificates build-essential ${EXTRA_APT_PACKAGES} \
+    && rm -rf /var/lib/apt/lists/* \
+    && if [ -n "${PI_AGENT_PACKAGE}" ]; then npm install -g "${PI_AGENT_PACKAGE}"; fi \
+    && if [ -n "${EXTRA_NPM_GLOBALS}" ]; then npm install -g ${EXTRA_NPM_GLOBALS}; fi \
+    && npm cache clean --force \
+    && mkdir -p /workspace /workspaces /opt/pi-custom /home/node/.pi /home/node/.cache /home/node/.local/bin \
+    && chown -R node:node /workspace /workspaces /home/node
+USER node
+WORKDIR /workspace
+CMD ["sleep", "infinity"]
 
-COPY --from=rootfs /rootfs/ /
-
+# ── Target 6B: pi-sandbox-py (Base + Python / uv Layer) ──────────────────────
+FROM target-pi-sandbox-base AS target-pi-sandbox-py
+USER root
+ARG EXTRA_UV_TOOLS=""
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+RUN if [ -n "${EXTRA_UV_TOOLS}" ]; then \
+      su - node -c "for t in ${EXTRA_UV_TOOLS}; do uv tool install \"\$t\"; done"; \
+    fi
 USER node
 
-EXPOSE 8080
+# ── Target 6C: pi-sandbox-js (Base + JS/TS pnpm/yarn Layer) ──────────────────
+FROM target-pi-sandbox-base AS target-pi-sandbox-js
+USER root
+RUN corepack enable && corepack prepare pnpm@latest --activate
+USER node
 
-VOLUME ["/data"]
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8080/api/health >/dev/null \
-     && curl -fsS "http://127.0.0.1:8080/${GIT_OWNER:-Hana-ame}/health" >/dev/null \
-     && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null \
-     && curl -fsS http://127.0.0.1:8080/fn/health >/dev/null
-
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+# ── Target 6D: pi-sandbox-polyglot (Stacked: Base + Python/uv + JS/pnpm) ─────
+FROM target-pi-sandbox-py AS target-pi-sandbox-polyglot
+USER root
+RUN corepack enable && corepack prepare pnpm@latest --activate
+USER node

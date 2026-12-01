@@ -43,7 +43,8 @@ function isPrivateIpv4(host) {
 }
 
 function resolveTrustedServiceUrl(envVarName, fallbackUrl) {
-  const raw = String(process.env[envVarName] || fallbackUrl).trim().replace(/\/+$/, '');
+  const piVarName = envVarName.replace(/^ELYFN_FN_/, 'PI_FN_');
+  const raw = String(process.env[piVarName] || process.env[envVarName] || fallbackUrl).trim().replace(/\/+$/, '');
   let parsed;
   try {
     parsed = new URL(raw);
@@ -58,7 +59,7 @@ function resolveTrustedServiceUrl(envVarName, fallbackUrl) {
   }
   const host = parsed.hostname.toLowerCase();
   const extraAllowed = new Set(
-    String(process.env.ELYFN_FN_ALLOWED_HOSTS || '')
+    String(process.env.PI_FN_ALLOWED_HOSTS || process.env.ELYFN_FN_ALLOWED_HOSTS || '')
       .split(',')
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean)
@@ -217,7 +218,7 @@ module.exports = {
       };
     }
 
-    const adminKey = String(process.env.ELYFN_FN_PI_ADMIN_KEY || '').trim();
+    const adminKey = String((process.env.PI_FN_PI_ADMIN_KEY || process.env.ELYFN_FN_PI_ADMIN_KEY) || '').trim();
     if (!adminKey) {
       return { ok: false, error: 'ELYFN_FN_PI_ADMIN_KEY is not configured in elyfn environment' };
     }

@@ -89,7 +89,7 @@ module.exports = {
         inContainer: true,
         installed: false,
         error:
-          '当前 elyfn 运行在容器内；Pi Agent 需安装在宿主机。请启动宿主机 host-elyfn（./scripts/start-host-elyfn.sh）后再点安装，或在宿主机执行: npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
+          '当前 pi-runner 运行在容器内；Pi Agent 需安装在宿主机。请启动宿主机 pi-runner（./scripts/start-host-pi-runner.sh）后再通过 /fn/setup/install-pi 安装，或在宿主机执行: npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
       };
     }
 

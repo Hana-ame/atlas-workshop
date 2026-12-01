@@ -126,16 +126,16 @@ const MUTANTS = [
     description:
       '把 7 处 ${VAR:?msg} 必填校验退回 ${VAR:-change-me-*} 弱默认值',
     kind: 'static',
-    file: 'docker-compose.isolated.yml',
+    file: 'docker-compose.yml',
     mutate: (src) =>
       src
         .replace(/\$\{([A-Z_]+):\?[^}]*\}/g, '${$1:-change-me-weak-default}')
         // 上面会产生 ${VAR:-...} 形式；确保确实变了
         .replace(/\$\{BLUEPRINT_SAVE_KEY:-change-me-weak-default\}/, '${BLUEPRINT_SAVE_KEY:-change-me-save-key}'),
     verify: () => {
-      const src = readFileSync(path.join(ROOT, 'docker-compose.isolated.yml'), 'utf-8');
+      const src = readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf-8');
       if (/change-me-/.test(src)) {
-        return { ok: false, reason: 'docker-compose.isolated.yml 里仍有 change-me-* 弱默认值' };
+        return { ok: false, reason: 'docker-compose.yml 里仍有 change-me-* 弱默认值' };
       }
       const required = (src.match(/:\?/g) || []).length;
       if (required < 7) {
@@ -143,7 +143,7 @@ const MUTANTS = [
       }
       // 同时验证：真的缺密钥时 docker compose 会拒绝解析
       const res = spawnSync(
-        'docker compose -f docker-compose.isolated.yml config >/dev/null 2>&1',
+        'docker compose -f docker-compose.yml config >/dev/null 2>&1',
         { cwd: ROOT, shell: true, env: { ...process.env, BLUEPRINT_SAVE_KEY: '', AGENT_API_KEY: '' } }
       );
       if (res.status === 0) {

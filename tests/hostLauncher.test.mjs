@@ -155,3 +155,41 @@ test('elyfn setup helper functions pass dryRun & testCases cleanly', async () =>
     }
   }
 });
+
+test('Full-split 3-mode Compose defines outbound pi-cage, internal control-net, layered sandboxes, custom pi overlay, and PI_FN_* support', async () => {
+  const fs = await import('node:fs');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const composeYml = fs.readFileSync(path.join(REPO_ROOT, 'docker-compose.yml'), 'utf8');
+  assert.match(composeYml, /front-net:/);
+  assert.match(composeYml, /control-net:\s*\n\s*driver:\s*bridge\s*\n\s*internal:\s*true/);
+  assert.match(composeYml, /pi-cage:\s*\n\s*driver:\s*bridge\s*\n\s*\nservices:/);
+  assert.match(composeYml, /profiles:\s*\n\s*-\s*full-docker/);
+  assert.match(composeYml, /PI_TRUST_PROXY_HOPS:/);
+  assert.match(composeYml, /PI_CUSTOM_AGENT_DIR/);
+  assert.match(composeYml, /\.env\.sandbox/);
+  assert.match(composeYml, /pi-sandbox-polyglot:/);
+  assert.match(composeYml, /pi-sandbox-py:/);
+  assert.match(composeYml, /pi-sandbox-js:/);
+  const dockerfile = fs.readFileSync(path.join(REPO_ROOT, 'Dockerfile'), 'utf8');
+  assert.match(dockerfile, /AS target-pi-sandbox-base/);
+  assert.match(dockerfile, /FROM target-pi-sandbox-base AS target-pi-sandbox-py/);
+  assert.match(dockerfile, /FROM target-pi-sandbox-base AS target-pi-sandbox-js/);
+  assert.match(dockerfile, /FROM target-pi-sandbox-py AS target-pi-sandbox-polyglot/);
+  const nginxIso = fs.readFileSync(path.join(REPO_ROOT, 'config/nginx.isolated.conf'), 'utf8');
+  assert.match(nginxIso, /^worker_processes\s+2;/m);
+  const prevUrl = process.env.PI_FN_PI_RUNNER_URL;
+  const prevKey = process.env.PI_FN_PI_ADMIN_KEY;
+  try {
+    process.env.PI_FN_PI_RUNNER_URL = 'http://10.0.0.8:4000';
+    process.env.PI_FN_PI_ADMIN_KEY = 'ci-test-key';
+    const mod = await import(pathToFileURL(path.join(REPO_ROOT, 'elyfn-functions/pi/trigger-session.js')).href);
+    const fn = mod.default || mod;
+    const res = await fn.main({ nodeId: '' });
+    assert.equal(res.ok, false);
+    assert.match(String(res.error), /nodeId/);
+  } finally {
+    if (prevUrl === undefined) delete process.env.PI_FN_PI_RUNNER_URL; else process.env.PI_FN_PI_RUNNER_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.PI_FN_PI_ADMIN_KEY; else process.env.PI_FN_PI_ADMIN_KEY = prevKey;
+  }
+});
