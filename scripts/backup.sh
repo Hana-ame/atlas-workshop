@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 # Lightweight hot backup for Atlas Workshop /data volume (excludes transient .tmp-* files).
-# Usage:
-#   Inside container: /usr/local/bin/backup.sh [/backup/dir]
-#   From host:        docker exec atlas-workshop /usr/local/bin/backup.sh /tmp && docker cp ...
-#   Or host volume:   DATA_DIR=./data ./scripts/backup.sh ./backups
+# Usage (v1.6.0 Full-Split named volumes):
+#   Backup a local directory: DATA_DIR=./data ./scripts/backup.sh ./backups
+#   Backup a Docker volume:   docker run --rm -v atlas_data:/data:ro -v "$(pwd)/backups:/backups" -v "$(pwd)/scripts/backup.sh:/backup.sh:ro" alpine:3.21 sh /backup.sh /backups
+#   Core 4 volumes:           atlas_data, gitgw_data, s3_data, pi_runner_data
 set -eu
 
 DATA_DIR="${DATA_DIR:-/data}"

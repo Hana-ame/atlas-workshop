@@ -13,7 +13,7 @@ RUN apt-get update \
 FROM git-base AS atlas-builder
 
 ARG ATLAS_REPO=https://github.com/Hana-ame/atlas-hybrid-canvas.git
-ARG ATLAS_REF=main
+ARG ATLAS_REF=b6341c5d00fba2a5d92f1cbb9eed5914b9d0c4f2
 ARG VITE_BACKEND_WS_URL=/ws
 ARG VITE_FORCE_BACKEND_PROXY=false
 ARG VITE_ENABLE_WEBRTC_P2P=false
@@ -23,7 +23,8 @@ ARG VITE_MOCK_SAVE_KEY=""
 ARG ATLAS_CACHEBUST=latest
 
 WORKDIR /src/atlas
-RUN (git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
+RUN --mount=type=cache,target=/root/.npm \
+    (git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
       || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")) \
     && npm ci --no-audit --no-fund \
     && VITE_BACKEND_WS_URL="${VITE_BACKEND_WS_URL}" \
@@ -42,7 +43,7 @@ RUN (git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
 FROM git-base AS git-gateway-builder
 
 ARG GIT_GATEWAY_REPO=https://github.com/Hana-ame/git-gateway.git
-ARG GIT_GATEWAY_REF=main
+ARG GIT_GATEWAY_REF=62ca1b2addfb56067f1a18451fd761914281b1bc
 ARG GIT_GATEWAY_CACHEBUST=latest
 
 WORKDIR /src/git-gateway
@@ -53,7 +54,7 @@ RUN git clone --depth 1 --branch "${GIT_GATEWAY_REF}" "${GIT_GATEWAY_REPO}" . \
 FROM git-base AS pi-runner-builder
 
 ARG PI_RUNNER_REPO=https://github.com/Hana-ame/pi-runner.git
-ARG PI_RUNNER_REF=main
+ARG PI_RUNNER_REF=74c4e975d67201a689678de9c37843cb4c72ce68
 ARG PI_RUNNER_CACHEBUST=latest
 
 WORKDIR /src/pi-runner
@@ -67,12 +68,14 @@ FROM golang:1.26-alpine AS s3proxy-builder
 ENV GOTOOLCHAIN=auto
 
 ARG S3PROXY_REPO=https://github.com/Hana-ame/s3proxy.git
-ARG S3PROXY_REF=main
+ARG S3PROXY_REF=c094db16f37c02b2f88f223f73ace8ccb7bde6e3
 ARG S3PROXY_CACHEBUST=latest
 ARG GOPROXY=https://goproxy.cn,https://goproxy.io,https://proxy.golang.org,direct
 
 WORKDIR /src/s3proxy
-RUN apk add --no-cache git ca-certificates \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    apk add --no-cache git ca-certificates \
     && (git clone --depth 1 --branch "${S3PROXY_REF}" "${S3PROXY_REPO}" . \
         || (git clone "${S3PROXY_REPO}" . && git checkout "${S3PROXY_REF}")) \
     && for i in 1 2 3 4 5; do \
@@ -91,10 +94,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends poppler-utils ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data/atlas && chown node:node /data/atlas
-COPY --from=atlas-builder --chown=node:node /src/atlas/dist /app/atlas/dist
-COPY --from=atlas-builder --chown=node:node /src/atlas/dist-server /app/atlas/dist-server
-COPY --from=atlas-builder --chown=node:node /src/atlas/node_modules /app/atlas/node_modules
+# Ordered by change frequency (low -> high) so app rebuilds reuse the node_modules layer
 COPY --from=atlas-builder --chown=node:node /src/atlas/package.json /app/atlas/package.json
+COPY --from=atlas-builder --chown=node:node /src/atlas/node_modules /app/atlas/node_modules
+COPY --from=atlas-builder --chown=node:node /src/atlas/dist-server /app/atlas/dist-server
+COPY --from=atlas-builder --chown=node:node /src/atlas/dist /app/atlas/dist
 USER node
 EXPOSE 8787
 ENTRYPOINT ["node", "/app/atlas/dist-server/server.mjs"]
@@ -119,9 +123,8 @@ FROM alpine:3.21 AS target-s3proxy
 RUN apk add --no-cache ca-certificates curl \
     && adduser -D -u 1000 s3 \
     && mkdir -p /data/s3/state /data/s3/hot && chown -R s3:s3 /data/s3
-COPY --from=s3proxy-builder /out/s3-proxy /out/s3-admin /usr/local/bin/
-COPY scripts/s3-entrypoint.sh /usr/local/bin/s3-entrypoint.sh
-RUN chmod 755 /usr/local/bin/s3-proxy /usr/local/bin/s3-admin /usr/local/bin/s3-entrypoint.sh
+COPY --from=s3proxy-builder --chmod=755 /out/s3-proxy /out/s3-admin /usr/local/bin/
+COPY --chmod=755 scripts/s3-entrypoint.sh /usr/local/bin/s3-entrypoint.sh
 USER s3
 EXPOSE 9000
 ENTRYPOINT ["/usr/local/bin/s3-entrypoint.sh"]
@@ -132,8 +135,7 @@ RUN apk add --no-cache curl \
     && mkdir -p /var/cache/nginx /tmp \
     && chown -R nginx:nginx /var/cache/nginx /etc/nginx
 COPY config/nginx.conf /etc/nginx/nginx.conf.template
-COPY scripts/nginx-entrypoint.sh /usr/local/bin/nginx-entrypoint.sh
-RUN chmod 755 /usr/local/bin/nginx-entrypoint.sh
+COPY --chmod=755 scripts/nginx-entrypoint.sh /usr/local/bin/nginx-entrypoint.sh
 USER nginx
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/nginx-entrypoint.sh"]
@@ -148,8 +150,7 @@ RUN apt-get update \
     && chown -R node:node /data/pi-runner /workspaces /app/defaults
 COPY --from=pi-runner-builder --chown=node:node /src/pi-runner /app/pi-runner
 COPY --chown=node:node elyfn-functions /app/defaults/elyfn-functions
-COPY --chown=node:node scripts/seed-elyfn-defaults.sh /usr/local/bin/seed-elyfn-defaults.sh
-RUN chmod 755 /usr/local/bin/seed-elyfn-defaults.sh
+COPY --chown=node:node --chmod=755 scripts/seed-elyfn-defaults.sh /usr/local/bin/seed-elyfn-defaults.sh
 USER node
 EXPOSE 4000
 ENTRYPOINT ["/bin/sh", "-c", "/usr/local/bin/seed-elyfn-defaults.sh /app/defaults/elyfn-functions \"${PI_FN_BASE_DIR:-/data/pi-runner/functions}\" && exec node /app/pi-runner/index.js"]
@@ -177,7 +178,7 @@ CMD ["sleep", "infinity"]
 FROM target-pi-sandbox-base AS target-pi-sandbox-py
 USER root
 ARG EXTRA_UV_TOOLS=""
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /uvx /usr/local/bin/
 RUN if [ -n "${EXTRA_UV_TOOLS}" ]; then \
       su - node -c "for t in ${EXTRA_UV_TOOLS}; do uv tool install \"\$t\"; done"; \
     fi
@@ -186,11 +187,28 @@ USER node
 # ── Target 6C: pi-sandbox-js (Base + JS/TS pnpm/yarn Layer) ──────────────────
 FROM target-pi-sandbox-base AS target-pi-sandbox-js
 USER root
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@10.6.5 --activate
 USER node
 
 # ── Target 6D: pi-sandbox-polyglot (Stacked: Base + Python/uv + JS/pnpm) ─────
 FROM target-pi-sandbox-py AS target-pi-sandbox-polyglot
 USER root
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@10.6.5 --activate
 USER node
+
+# ── Target 7A/7B/7C: Read-Only Per-Room Language Toolchains (0 overlay2 lowerdir cost) ──
+# Mount into any room container via:
+#   - Docker 28+ Image Volume: --mount type=image,source=atlas-toolchain-py312:latest,destination=/opt/py,readonly
+#   - Universal Named Volume:  -v toolchain_py312:/opt/py:ro (seeded once from these images)
+FROM alpine:3.21 AS target-toolchain-py312
+COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /uvx /opt/py/bin/
+RUN mkdir -p /opt/py/bin /opt/py/python && chmod 755 /opt/py/bin/uv /opt/py/bin/uvx
+
+FROM node:22-bookworm-slim AS target-toolchain-node22
+RUN corepack enable && corepack prepare pnpm@10.6.5 --activate \
+    && mkdir -p /opt/node/bin \
+    && cp -a /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/node/bin/ \
+    && cp -a /usr/local/lib/node_modules /opt/node/lib_node_modules
+
+FROM golang:1.26-alpine AS target-toolchain-go126
+RUN mkdir -p /opt/go && cp -a /usr/local/go/. /opt/go/

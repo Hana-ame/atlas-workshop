@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# scripts/ensure-container-healthy.sh — 确保容器在宿主服务就绪后达到 healthy。
+# scripts/ensure-container-healthy.sh — 确保 v1.6.0 Core 4 容器在宿主 pi-runner 就绪后达到 healthy。
 #
 # 本脚本由 atlas-stack-compose.service 与 atlas-stack-health.timer 调用：
 #   - 使用 flock 互斥锁避免定时任务与开机启动并发重入
 #   - 总等待预算控制在 240s 内（匹配 systemd TimeoutStartSec=300）
-#   - 幂等：容器已经 healthy 时立即返回 0
+#   - 幂等：全部 Core 4 容器已经 healthy 时立即返回 0
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
@@ -30,14 +30,14 @@ BASE="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE="${BASE%/}"
 
 COMPOSE_ARGS=(-f docker-compose.yml -f docker-compose.host-pi-runner.yml)
-# 总等待预算 <= 240s（60 + 90 + 80 = 230s < TimeoutStartSec=300s）
+CORE_CONTAINERS=(atlas-nginx atlas-canvas atlas-git-gateway atlas-s3proxy)
 WAIT_HOST_SECS=${WAIT_HOST_SECS:-60}
 WAIT_HEALTHY_SECS=${WAIT_HEALTHY_SECS:-90}
 WAIT_RESTART_SECS=${WAIT_RESTART_SECS:-80}
 
 log() { echo "[ensure-container] $*"; }
 
-# ---------- 1. 等宿主服务端口就绪 ----------
+# ---------- 1. 等宿主 pi-runner 服务端口就绪 ----------
 log "等待宿主 pi-runner 服务就绪（最多 ${WAIT_HOST_SECS}s）…"
 deadline=$(( $(date +%s) + WAIT_HOST_SECS ))
 host_ok=0
@@ -60,49 +60,67 @@ if [ "$host_ok" != "1" ]; then
 fi
 log "✓ 宿主 pi-runner 服务就绪"
 
-# ---------- 2. 确保容器在运行 ----------
-state=$(docker inspect atlas-workshop --format '{{.State.Status}}' 2>/dev/null || echo "missing")
-if [ "$state" = "missing" ]; then
-  log "容器不存在，用 compose 创建…"
-  docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps workshop || { log "✗ compose up 失败"; exit 1; }
-elif [ "$state" != "running" ]; then
-  log "容器状态=$state，启动它…"
-  docker start atlas-workshop >/dev/null 2>&1 || {
-    log "docker start 失败，改用 compose up -d"
-    docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps workshop || { log "✗ compose up 失败"; exit 1; }
-  }
+# ---------- 2. 确保 Core 4 容器全部在运行 ----------
+need_up=0
+for c in "${CORE_CONTAINERS[@]}"; do
+  st=$(docker inspect "$c" --format '{{.State.Status}}' 2>/dev/null || echo "missing")
+  if [ "$st" != "running" ]; then
+    log "容器 $c 状态=$st，准备通过 compose 拉起 Core 4…"
+    need_up=1
+    break
+  fi
+done
+if [ "$need_up" = "1" ]; then
+  docker compose "${COMPOSE_ARGS[@]}" up -d nginx atlas git-gateway s3proxy || { log "✗ compose up 失败"; exit 1; }
 else
-  log "✓ 容器在运行"
+  log "✓ Core 4 容器均在运行"
 fi
 
-# ---------- 3. 等 healthy；若已 unhealthy 则重启容器重走 start_period ----------
-log "等待容器 healthy（首次预算 ${WAIT_HEALTHY_SECS}s，重启预算 ${WAIT_RESTART_SECS}s，入口 ${BASE}）…"
+# ---------- 3. 等全部 Core 4 容器达到 healthy ----------
+all_healthy() {
+  for c in "${CORE_CONTAINERS[@]}"; do
+    h=$(docker inspect "$c" --format '{{.State.Health.Status}}' 2>/dev/null || echo "none")
+    if [ "$h" != "healthy" ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+log "等待 Core 4 容器 healthy（首次预算 ${WAIT_HEALTHY_SECS}s，重启预算 ${WAIT_RESTART_SECS}s，入口 ${BASE}）…"
 deadline=$(( $(date +%s) + WAIT_HEALTHY_SECS ))
 restarted=0
 while :; do
-  h=$(docker inspect atlas-workshop --format '{{.State.Health.Status}}' 2>/dev/null || echo "none")
-  if [ "$h" = "healthy" ]; then
-    log "✓ 容器 healthy"
+  if all_healthy; then
+    log "✓ Core 4 容器全部 healthy"
     exit 0
   fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
     if [ "$restarted" = "0" ]; then
-      log "首次预算用完（当前: $h），重启容器重走 start_period…"
-      docker restart atlas-workshop >/dev/null 2>&1 || true
+      log "首次预算用完，重启未就绪容器重走 start_period…"
+      for c in "${CORE_CONTAINERS[@]}"; do
+        h=$(docker inspect "$c" --format '{{.State.Health.Status}}' 2>/dev/null || echo "none")
+        if [ "$h" != "healthy" ]; then
+          log "  restart $c (当前: $h)"
+          docker restart "$c" >/dev/null 2>&1 || true
+        fi
+      done
       restarted=1
       deadline=$(( $(date +%s) + WAIT_RESTART_SECS ))
       continue
     fi
-    h=$(docker inspect atlas-workshop --format '{{.State.Health.Status}}' 2>/dev/null || echo "none")
-    if [ "$h" = "healthy" ]; then
-      log "✓ 容器 healthy（边界确认）"
+    if all_healthy; then
+      log "✓ Core 4 容器全部 healthy（边界确认）"
       exit 0
     fi
-    log "✗ 容器在两段预算内未达到 healthy（当前: $h）"
+    log "✗ Core 4 容器在两段预算内未全部达到 healthy"
     break
   fi
   sleep 3
 done
-docker inspect atlas-workshop --format '{{json .State.Health}}' 2>/dev/null \
-  | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const h=JSON.parse(d);console.log("  FailingStreak:",h.FailingStreak);(h.Log||[]).slice(-3).forEach(l=>console.log("  -",String(l.Output||"").trim().slice(0,120)))}catch(e){}});' 2>/dev/null
+
+for c in "${CORE_CONTAINERS[@]}"; do
+  h=$(docker inspect "$c" --format '{{.State.Health.Status}}' 2>/dev/null || echo "none")
+  log "  $c: $h"
+done
 exit 1

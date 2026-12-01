@@ -87,19 +87,46 @@ docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml up -d
 docker compose --profile full-docker up -d
 ```
 
-需要沙箱隔离时可额外叠加语言 profile。注意 `full-docker` 本身已带 `atlas-pi-sandbox-polyglot`，`sandbox-py` / `sandbox-js` 是**追加**单语言沙箱，不会替换 polyglot：
+需要沙箱隔离时再显式叠加 profile。`full-docker` **只**带 `atlas-pi-runner`；沙箱全部是 opt-in：
 
 ```bash
-docker compose --profile full-docker --profile sandbox-py --profile sandbox-js up -d
+# 全容器 + 多语言沙箱 + 单语言沙箱
+docker compose --profile full-docker --profile experimental-sandbox \
+               --profile sandbox-py --profile sandbox-js up -d
 ```
 
-| profile | 启动的沙箱 |
+| profile | 启动的服务 |
 | --- | --- |
-| `full-docker` | `atlas-pi-runner` + `atlas-pi-sandbox-polyglot`（多语言：py + js + 常用 CLI） |
+| `full-docker` | `atlas-pi-runner`（控制面） |
+| `experimental-sandbox` | 追加 `atlas-pi-sandbox-polyglot`（py + js + 常用 CLI） |
 | `sandbox-py` | 追加 `atlas-pi-sandbox-py`（仅 Python） |
 | `sandbox-js` | 追加 `atlas-pi-sandbox-js`（仅 Node） |
+| `toolchain-init` | 一次性构建只读语言工具链镜像/卷（见 [只读工具链](#只读语言工具链)） |
+
+> `atlas-pi-sandbox-polyglot` 之所以收进 `experimental-sandbox`：pi-runner 的 `/internal/llm/*` 代理与容器调度器还没接通，沙箱起来后无法被 pi-runner 真正驱动。默认启动它只会白占内存。
 
 沙箱只接 `pi-cage` 出网网桥，**不接** `front-net` / `control-net`。
+
+### 只读语言工具链
+
+房间里的 Agent 经常要 `python` / `node` / `go`，但每给一个容器装一套就是一份 overlay2 层。`docker-compose.toolchains.yml` 把工具链做成**只读卷**，多个房间共享同一份字节（页缓存也共享）：
+
+```bash
+# 1. 一次性把工具链灌进命名卷（--profile toolchain-init）
+docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
+  --profile toolchain-init up --build
+
+# 2. 起栈时挂载（pi-runner 以 ro 方式拿到 /opt/py、/opt/node、/opt/go）
+docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
+  --profile full-docker up -d
+
+# 3. 或者只为某个房间生成 docker run 参数（支持 Docker 28+ Image Volume）
+./scripts/mount-room-toolchains.sh --room my-room --langs py,node,go --mode image --dry-run
+./scripts/mount-room-toolchains.sh --room my-room --langs py,go --mode volume --dry-run
+```
+
+`--mode image` 用 Docker 28+ 的 `--mount type=image,source=...,destination=...,readonly`，连卷都不用建；`--mode volume` 兼容所有版本，首次使用时自动建卷并从镜像灌数据。
+
 
 ### 3. 验证
 
@@ -112,7 +139,11 @@ docker compose --profile full-docker --profile sandbox-py --profile sandbox-js u
 
 ### 构建前置条件
 
-[`Dockerfile`](Dockerfile) 使用 BuildKit `--mount=type=bind` 聚合阶段。Docker 23+ 与 Compose v2 默认开启 BuildKit；旧版本请 `export DOCKER_BUILDKIT=1`。
+[`Dockerfile`](Dockerfile) 按变更频率排布多 target 分层：`COPY --chown` / `--chmod` 省掉 `chown` / `chmod` 层，npm 与 Go 依赖走 BuildKit `--mount=type=cache`，改业务代码不会重下依赖。Docker 23+ 与 Compose v2 默认开启 BuildKit；旧版本请 `export DOCKER_BUILDKIT=1`。
+
+四个子仓库默认**钉在固定 commit**（`ATLAS_REF` / `GIT_GATEWAY_REF` / `PI_RUNNER_REF` / `S3PROXY_REF`），同一份代码任何时间构建出同一个镜像。
+
+要跟随上游，把这四项在 **`.env` 里改成 `main`**（或任意分支 / tag / SHA）即可覆盖，不必改 Dockerfile。这几个值同时写在 `.env.example`、`docker-compose.yml` 的 `${X:-默认值}`、`Dockerfile` 的 `ARG` 默认值三处；`node scripts/ci-env-contract.mjs` 会校验三处一致，漂移直接让 CI 的 `Config contract` job 变红。
 
 ## 服务、镜像与数据卷
 
@@ -123,8 +154,9 @@ docker compose --profile full-docker --profile sandbox-py --profile sandbox-js u
 | `atlas-git-gateway` | [git-gateway](https://github.com/Hana-ame/git-gateway) | `:8000` | `atlas-workshop-git-gateway:latest` | 无（常驻） | `front-net` | `gitgw_data` → `/data/git-gateway` |
 | `atlas-s3proxy` | [s3proxy](https://github.com/Hana-ame/s3proxy) | `:9000` | `atlas-workshop-s3proxy:latest` | 无（常驻） | `front-net` | `s3_data` → `/data/s3` |
 | `atlas-pi-runner` | [pi-runner](https://github.com/Hana-ame/pi-runner)（含 `/fn` 函数引擎） | `:4000` | `atlas-workshop-pi-runner:latest` | `full-docker` | `front-net` + `control-net` + `pi-cage` | `pi_runner_data`、`pi_workspaces`、`pi_tool_cache`、`pi_agent_home` |
-| `atlas-pi-sandbox-polyglot` | 多语言沙箱 | — | `atlas-workshop-pi-sandbox-polyglot:latest` | `full-docker` | `pi-cage` | 共享 `pi_tool_cache` |
+| `atlas-pi-sandbox-polyglot` | 多语言沙箱 | — | `atlas-workshop-pi-sandbox-polyglot:latest` | `experimental-sandbox` | `pi-cage` | 共享 `pi_tool_cache` |
 | `atlas-pi-sandbox-py` / `-js` | 单语言沙箱 | — | `atlas-workshop-pi-sandbox-{py,js}:latest` | `sandbox-py` / `sandbox-js` | `pi-cage` | 共享 `pi_tool_cache` |
+| `atlas-toolchain-{py312,node22,go126}` | 只读语言工具链 | — | `atlas-toolchain-*:latest` | `toolchain-init` | —（仅构建/灌卷） | `toolchain_*` → `/opt/{py,node,go}`（`ro`） |
 
 **网络隔离**
 
@@ -258,7 +290,16 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 
 ### 5. `s3proxy`（`:9000`）
 
-默认开启（`ENABLE_S3_STORAGE=true`）。首次启动由 [`scripts/s3-entrypoint.sh`](scripts/s3-entrypoint.sh) 按 `.env` 生成 `/data/s3/config.json`（`umask 077`），`S3_SECRET_KEY` 缺失时**拒绝启动**。填 `S3_COLD_ENDPOINT` + `S3_COLD_BUCKET` 可启用远程 S3/R2 冷池分层。
+默认开启（`ENABLE_S3_STORAGE=true`）。[`scripts/s3-entrypoint.sh`](scripts/s3-entrypoint.sh) **每次启动都重新渲染**配置到 `/tmp/s3-config.json`（tmpfs、`umask 077`，容器 `read_only`，不落盘），`S3_SECRET_KEY` 缺失时**拒绝启动**。
+
+这意味着改 `.env` 里的 `S3_SECRET_KEY` / `S3_COLD_*` / `S3_WEBHOOK_*` 后 `docker compose restart s3proxy` 立刻生效，**不需要**再进容器手改 `/data/s3/config.json`（那份旧文件现在已无人读取）。
+
+| 变量 | 作用 |
+| --- | --- |
+| `S3_COLD_ENDPOINT` + `S3_COLD_BUCKET` | 启用远程 S3/R2 冷池（`tiering.cold`），热池空闲对象按 `scan_interval` 下沉 |
+| `S3_COLD_ACCESS_KEY` / `S3_COLD_SECRET_KEY` | 冷池凭据（与热池分开，可只给冷池写权限） |
+| `S3_PUBLIC_READ_BUCKETS` | 逗号分隔的桶名，列进去的桶允许匿名 `GET` |
+| `S3_WEBHOOK_URL` / `S3_WEBHOOK_SECRET` | 对象事件回调（`ObjectCreated:*` / `ObjectRemoved:*`），带 `X-S3-Signature: sha256=...` |
 
 **怎么传 / 怎么取**
 

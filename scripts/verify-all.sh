@@ -58,6 +58,16 @@ if [ "$UNIT" -eq 1 ]; then
   [ "$fail" -eq 0 ] && exit 0 || exit 1
 fi
 
+# 没网就不用跑 Docker 与 s3proxy 相关测试
+has_network() {
+  [ "${OFFLINE:-0}" != "1" ] && curl -fsS -m 2 https://github.com >/dev/null 2>&1
+}
+if ! has_network; then
+  echo
+  echo "ℹ 检测到无外网连接（或设置 OFFLINE=1），跳过 Docker 与 s3proxy 相关测试。"
+  [ "$fail" -eq 0 ] && exit 0 || exit 1
+fi
+
 # ---------- 阶段 2：运行态新鲜度 ----------
 banner "阶段 2 · 运行态新鲜度"
 if [ -x scripts/verify-runtime-freshness.sh ]; then

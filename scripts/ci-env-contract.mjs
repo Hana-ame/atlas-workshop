@@ -142,6 +142,47 @@ for (const [name, entries] of declared) {
 if (leaked.length) bad('疑似真实密钥被写进模板', leaked.join('; '));
 else ok('未发现真实密钥字样');
 
+// ---------------------------------------------------------------- 5. REF 钉版本
+// 四个子仓库的 commit 钉在三处：.env.example（compose 取值来源）、docker-compose.yml
+// （无 .env 时的兜底）、Dockerfile（裸 docker build 时的 ARG 默认值）。
+// 三处任何一处漂移都会让"可复现构建"变成谎言：最快踩到的形态是 .env.example 写着
+// main，于是照 README 复制 .env 的人永远拿到浮动版本，而 Dockerfile 里那串 SHA 从未生效。
+console.log(`\n[5] 子仓库 REF 三处是否一致（.env.example / compose / Dockerfile）`);
+const REF_NAMES = ['ATLAS_REF', 'GIT_GATEWAY_REF', 'PI_RUNNER_REF', 'S3PROXY_REF'];
+const composeMain = fs.existsSync(path.join(ROOT, 'docker-compose.yml'))
+  ? readText(path.join(ROOT, 'docker-compose.yml'))
+  : '';
+const dockerfileText = fs.existsSync(path.join(ROOT, 'Dockerfile')) ? readText(path.join(ROOT, 'Dockerfile')) : '';
+const refDrift = [];
+for (const name of REF_NAMES) {
+  const envEntry = (declared.get(name) || []).find((e) => e.active);
+  if (!envEntry) {
+    refDrift.push(`${name}: .env.example 未声明`);
+    continue;
+  }
+  const composeMatch = composeMain.match(new RegExp(`${name}:\\s*\\$\\{${name}:-([^}]*)\\}`));
+  const argMatch = dockerfileText.match(new RegExp(`ARG ${name}=([^\\s]+)`));
+  if (!composeMatch) refDrift.push(`${name}: docker-compose.yml 未以 \${${name}:-<默认值>} 形式引用`);
+  if (!argMatch) refDrift.push(`${name}: Dockerfile 无 ARG ${name}=<默认值>`);
+  if (composeMatch && argMatch) {
+    const values = { '.env.example': envEntry.value, 'docker-compose.yml': composeMatch[1], Dockerfile: argMatch[1] };
+    const distinct = new Set(Object.values(values));
+    if (distinct.size > 1) {
+      refDrift.push(`${name}: 三处不一致 → ${Object.entries(values).map(([k, v]) => `${k}=${v}`).join(', ')}`);
+    } else {
+      const v = envEntry.value;
+      if (!/^[0-9a-f]{40}$/.test(v) && v !== 'main') {
+        refDrift.push(`${name}: 取值既不是 40 位 SHA 也不是 main（${v}）`);
+      }
+    }
+  }
+}
+if (refDrift.length) {
+  bad('REF 钉版本存在漂移', refDrift.join('; '));
+} else {
+  ok(`4 个子仓库 REF 三处一致`, REF_NAMES.map((n) => `${n}=${(declared.get(n) || []).find((e) => e.active)?.value.slice(0, 9)}`).join(', '));
+}
+
 // ---------------------------------------------------------------- 汇总
 console.log(`\n${'-'.repeat(60)}`);
 if (failures.length) {

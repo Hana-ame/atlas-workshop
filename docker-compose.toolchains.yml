@@ -1,0 +1,52 @@
+# Per-room read-only language toolchain overlay (0 overlay2 lowerdir cost, shared host page cache).
+#
+# 1. Build/seed toolchain volumes once:
+#    docker compose -f docker-compose.yml -f docker-compose.toolchains.yml --profile toolchain-init up --build
+# 2. Run stack with read-only toolchain mounts on pi-runner:
+#    docker compose -f docker-compose.yml -f docker-compose.toolchains.yml --profile full-docker up -d
+# 3. Or generate per-room dynamic mount flags (supports Docker 28+ Image Volumes & Named Volumes):
+#    ./scripts/mount-room-toolchains.sh --room my-room --langs py,node,go --mode image --dry-run
+
+services:
+  toolchain-init-py312:
+    profiles: ["toolchain-init"]
+    build:
+      context: .
+      target: target-toolchain-py312
+    image: atlas-toolchain-py312:latest
+    command: ["sh", "-c", "true"]
+    volumes:
+      - toolchain_py312:/opt/py
+
+  toolchain-init-node22:
+    profiles: ["toolchain-init"]
+    build:
+      context: .
+      target: target-toolchain-node22
+    image: atlas-toolchain-node22:latest
+    command: ["sh", "-c", "true"]
+    volumes:
+      - toolchain_node22:/opt/node
+
+  toolchain-init-go126:
+    profiles: ["toolchain-init"]
+    build:
+      context: .
+      target: target-toolchain-go126
+    image: atlas-toolchain-go126:latest
+    command: ["sh", "-c", "true"]
+    volumes:
+      - toolchain_go126:/opt/go
+
+  pi-runner:
+    environment:
+      PATH: "/opt/py/bin:/opt/node/bin:/opt/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    volumes:
+      - toolchain_py312:/opt/py:ro
+      - toolchain_node22:/opt/node:ro
+      - toolchain_go126:/opt/go:ro
+
+volumes:
+  toolchain_py312:
+  toolchain_node22:
+  toolchain_go126:

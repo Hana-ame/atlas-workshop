@@ -68,7 +68,7 @@ services:
       context: .
       target: target-atlas
       args:
-        ATLAS_REF: ${ATLAS_REF:-main}
+        ATLAS_REF: ${ATLAS_REF:-b6341c5d00fba2a5d92f1cbb9eed5914b9d0c4f2}
         VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-/ws}
         VITE_FORCE_BACKEND_PROXY: ${VITE_FORCE_BACKEND_PROXY:-false}
         VITE_ENABLE_WEBRTC_P2P: ${VITE_ENABLE_WEBRTC_P2P:-false}
@@ -129,7 +129,7 @@ services:
       context: .
       target: target-git-gateway
       args:
-        GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-main}
+        GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-62ca1b2addfb56067f1a18451fd761914281b1bc}
     image: atlas-workshop-git-gateway:latest
     container_name: atlas-git-gateway
     restart: unless-stopped
@@ -191,7 +191,7 @@ services:
       context: .
       target: target-s3proxy
       args:
-        S3PROXY_REF: ${S3PROXY_REF:-main}
+        S3PROXY_REF: ${S3PROXY_REF:-c094db16f37c02b2f88f223f73ace8ccb7bde6e3}
     image: atlas-workshop-s3proxy:latest
     container_name: atlas-s3proxy
     restart: unless-stopped
@@ -209,6 +209,14 @@ services:
       S3_REGION: "${S3_REGION:-us-east-1}"
       S3_ACCESS_KEY: "${S3_ACCESS_KEY:-atlas-local}"
       S3_SECRET_KEY: "${S3_SECRET_KEY:?S3_SECRET_KEY must be set}"
+      S3_COLD_ENDPOINT: "${S3_COLD_ENDPOINT:-}"
+      S3_COLD_REGION: "${S3_COLD_REGION:-auto}"
+      S3_COLD_BUCKET: "${S3_COLD_BUCKET:-}"
+      S3_COLD_ACCESS_KEY: "${S3_COLD_ACCESS_KEY:-}"
+      S3_COLD_SECRET_KEY: "${S3_COLD_SECRET_KEY:-}"
+      S3_PUBLIC_READ_BUCKETS: "${S3_PUBLIC_READ_BUCKETS:-}"
+      S3_WEBHOOK_URL: "${S3_WEBHOOK_URL:-}"
+      S3_WEBHOOK_SECRET: "${S3_WEBHOOK_SECRET:-}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${S3_PORT:-9000}/healthz >/dev/null || curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:${S3_PORT:-9000}/ | grep -qE '^[234]'"]
       interval: 15s
@@ -230,7 +238,7 @@ services:
       context: .
       target: target-pi-runner
       args:
-        PI_RUNNER_REF: ${PI_RUNNER_REF:-main}
+        PI_RUNNER_REF: ${PI_RUNNER_REF:-74c4e975d67201a689678de9c37843cb4c72ce68}
     image: atlas-workshop-pi-runner:latest
     container_name: atlas-pi-runner
     restart: unless-stopped
@@ -291,9 +299,11 @@ services:
       - control-net
       - pi-cage
 
+  # NOTE: Experimental sandbox container — pi-runner `/internal/llm/*` proxy & container dispatcher
+  # are not yet wired. Opt in explicitly with `--profile experimental-sandbox`.
   pi-sandbox-polyglot:
     profiles:
-      - full-docker
+      - experimental-sandbox
     build:
       context: .
       target: target-pi-sandbox-polyglot
