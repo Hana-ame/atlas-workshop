@@ -109,9 +109,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build split service images
-        run: docker compose --profile full-docker build
-
       - name: Prepare .env
         run: |
           cp .env.example .env
@@ -142,6 +139,9 @@ jobs:
           PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
+
+      - name: Build split service images
+        run: docker compose --profile full-docker build
 
       - name: Start two-container stack (workshop + pi-runner)
         run: docker compose --profile full-docker up -d --wait --wait-timeout 180
@@ -214,9 +214,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build split service images
-        run: docker compose --profile full-docker build
-
       - name: Prepare .env (two-container mode, workshop + pi-runner)
         run: |
           cp .env.example .env
@@ -248,6 +245,9 @@ jobs:
           PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
+
+      - name: Build split service images
+        run: docker compose --profile full-docker build
 
       - name: Start two-container stack and wait healthy
         run: docker compose --profile full-docker up -d --wait --wait-timeout 180
@@ -365,16 +365,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build split service images
-        run: docker compose --profile full-docker build
-
-      - name: Extract pi-runner from image for host execution
-        run: |
-          mkdir -p /tmp/host-services
-          docker compose --profile full-docker build pi-runner && cid=$(docker create atlas-workshop-pi-runner:latest)
-          docker cp "${cid}:/app/pi-runner" /tmp/host-services/pi-runner
-          docker rm -f "${cid}" >/dev/null
-
       - name: Prepare .env (external host pi-runner)
         run: |
           cp .env.example .env
@@ -411,6 +401,16 @@ jobs:
           PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
           GH_TOKEN=${{ github.token }}
           EOF
+
+      - name: Build split service images
+        run: docker compose --profile full-docker build
+
+      - name: Extract pi-runner from image for host execution
+        run: |
+          mkdir -p /tmp/host-services
+          docker compose --profile full-docker build pi-runner && cid=$(docker create atlas-workshop-pi-runner:latest)
+          docker cp "${cid}:/app/pi-runner" /tmp/host-services/pi-runner
+          docker rm -f "${cid}" >/dev/null
 
       - name: Start host pi-runner
         run: |
