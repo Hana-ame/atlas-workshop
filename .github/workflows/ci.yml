@@ -143,7 +143,7 @@ jobs:
       - name: Build split service images
         run: docker compose --profile full-docker build
 
-      - name: Start two-container stack (workshop + pi-runner)
+      - name: Start full-docker stack (Core 4 + pi-runner container)
         run: docker compose --profile full-docker up -d --wait --wait-timeout 180
 
       - name: Install Playwright (CI only)
@@ -166,10 +166,11 @@ jobs:
         if: always()
         run: docker compose --profile full-docker down -v
 
-  # ── 3A. 模式三（并行）：双容器模式（workshop 容器 + 独立 pi-runner 容器） ──
-  # workshop 容器跑 canvas + git-gateway + s3proxy + nginx；atlas-pi-runner 容器跑 pi + /fn/*
+  # ── 3A. 模式三（并行）：全容器模式（Core 4 容器 + 独立 pi-runner 容器，--profile full-docker）
+  # atlas-nginx / atlas-canvas / atlas-git-gateway / atlas-s3proxy 各跑一个进程，
+  # atlas-pi-runner 独占 pi + /fn/*（job 名沿用历史的 "Two Containers" 叫法）
   e2e-two-containers:
-    name: E2E · Two Containers (workshop + pi-runner)
+    name: E2E · Two Containers (Core 4 + pi-runner)
     runs-on: ubuntu-latest
     needs: [test]
     timeout-minutes: 25
@@ -249,24 +250,36 @@ jobs:
       - name: Build split service images
         run: docker compose --profile full-docker build
 
-      - name: Start two-container stack and wait healthy
+      - name: Start full-docker stack and wait healthy
         run: docker compose --profile full-docker up -d --wait --wait-timeout 180
 
-      - name: Verify two-container topology (s3-proxy in workshop, pi-runner in separate container)
+      - name: Verify split-container topology (s3-proxy & git-gateway out of canvas, pi-runner in own container)
         run: |
-          test -n "$(docker ps -q --filter name=^/atlas-nginx$)" && test -n "$(docker ps -q --filter name=^/atlas-canvas$)" && test -n "$(docker ps -q --filter name=^/atlas-git-gateway$)" && test -n "$(docker ps -q --filter name=^/atlas-s3proxy$)"
-          test -n "$(docker ps -q --filter name=^/atlas-pi-runner$)"
+          for c in atlas-nginx atlas-canvas atlas-git-gateway atlas-s3proxy atlas-pi-runner; do
+            test -n "$(docker ps -q --filter name=^/${c}$)" || { echo "container ${c} is not running" >&2; exit 1; }
+          done
           docker exec atlas-s3proxy sh -c 'test -f /data/s3/config.json'
           docker exec atlas-canvas node -e '
             const net = require("net");
-            const check = (port, expectOpen) => new Promise((resolve, reject) => {
-              const s = net.connect(port, "127.0.0.1");
-              s.on("connect", () => { s.end(); expectOpen ? resolve() : reject(new Error(`port ${port} unexpectedly open in workshop`)); });
-              s.on("error", () => { expectOpen ? reject(new Error(`port ${port} not open in workshop`)) : resolve(); });
+            // host 为逻辑服务名（走 compose 网络），127.0.0.1 则是「容器内是否还自带该进程」
+            const probe = (host, port) => new Promise((resolve) => {
+              const s = net.connect({ host, port });
+              s.setTimeout(3000);
+              s.on("connect", () => { s.end(); resolve(true); });
+              s.on("timeout", () => { s.destroy(); resolve(false); });
+              s.on("error", () => resolve(false));
             });
-            Promise.all([check(9000, true), check(4000, false)])
-              .then(() => console.log("Two-container topology verified: s3-proxy in workshop, pi-runner in atlas-pi-runner."))
-              .catch((e) => { console.error(e.message); process.exit(1); });
+            (async () => {
+              const s3Up = await probe("s3proxy", 9000);
+              if (!s3Up) throw new Error("s3proxy:9000 unreachable from atlas-canvas over front-net");
+              const gitUp = await probe("git-gateway", 8000);
+              if (!gitUp) throw new Error("git-gateway:8000 unreachable from atlas-canvas over front-net");
+              const localS3 = await probe("127.0.0.1", 9000);
+              if (localS3) throw new Error("port 9000 still listening inside atlas-canvas (s3proxy should be split out)");
+              const localPi = await probe("127.0.0.1", 4000);
+              if (localPi) throw new Error("port 4000 listening inside atlas-canvas (pi-runner should be external)");
+              console.log("Split topology verified: canvas reaches s3proxy:9000 and git-gateway:8000 over front-net; no in-canvas s3/pi process.");
+            })().catch((e) => { console.error(e.message); process.exit(1); });
           '
 
       - name: Run smoke test
@@ -300,9 +313,11 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-mcp/dist-server/mcp-server.mjs
         run: |
-          docker compose down -v
+          # pi-runner 在 --profile full-docker 下，down/up 必须带上同一个 profile，
+          # 否则重启后 atlas-pi-runner 不会回来，边界用例会因为 /pi/* 502 全红。
+          docker compose --profile full-docker down -v
           printf '\nENABLE_THIRD_PARTY_PROXY=true\n' >> .env
-          docker compose up -d --no-build --wait --wait-timeout 180
+          docker compose --profile full-docker up -d --no-build --wait --wait-timeout 180
           set -a
           source .env
           set +a
@@ -318,7 +333,7 @@ jobs:
         if: always()
         run: docker compose --profile full-docker down -v
 
-  # ── 3B. 模式二（并行）：混合模式（容器内置 canvas/gitproxy/s3proxy，外置 pi-runner）
+  # ── 3B. 模式二（并行）：混合模式（Core 4 容器：nginx/atlas/git-gateway/s3proxy，pi-runner 外置宿主机）
   e2e-hybrid:
     name: E2E · Hybrid (Host pi-runner)
     runs-on: ubuntu-latest
@@ -429,25 +444,34 @@ jobs:
           cat /tmp/host-pi-runner.log || true
           exit 1
 
-      - name: Start container (canvas + git-gateway + s3proxy + nginx) and wait healthy
+      - name: Start hybrid stack (Core 4 containers, no pi-runner) and wait healthy
         run: |
           docker compose up -d --wait --wait-timeout 180
 
-      - name: Verify hybrid topology (s3-proxy in container, pi-runner on host, no atlas-pi-runner container)
+      - name: Verify hybrid topology (s3-proxy in its own container, pi-runner on host)
         run: |
           test -z "$(docker ps -aq --filter name=^/atlas-pi-runner$)"
           kill -0 "$(cat /tmp/host-pi-runner.pid)"
           docker exec atlas-canvas node -e '
             const net = require("net");
-            const check = (port, expectOpen) => new Promise((resolve, reject) => {
-              const s = net.connect(port, "127.0.0.1");
-              s.on("connect", () => { s.end(); expectOpen ? resolve() : reject(new Error(`port ${port} unexpectedly open in container`)); });
-              s.on("error", () => { expectOpen ? reject(new Error(`port ${port} not open in container`)) : resolve(); });
+            const probe = (host, port) => new Promise((resolve) => {
+              const s = net.connect({ host, port });
+              s.setTimeout(3000);
+              s.on("connect", () => { s.end(); resolve(true); });
+              s.on("timeout", () => { s.destroy(); resolve(false); });
+              s.on("error", () => resolve(false));
             });
-            Promise.all([check(9000, true), check(4000, false)])
-              .then(() => console.log("Hybrid topology verified: s3-proxy in container, pi-runner external."))
-              .catch((e) => { console.error(e.message); process.exit(1); });
+            (async () => {
+              const s3Up = await probe("s3proxy", 9000);
+              if (!s3Up) throw new Error("s3proxy:9000 unreachable from atlas-canvas over front-net");
+              const localPi = await probe("127.0.0.1", 4000);
+              if (localPi) throw new Error("port 4000 listening inside atlas-canvas (pi-runner must run on host)");
+              console.log("Hybrid topology verified: s3-proxy in its own container, pi-runner external.");
+            })().catch((e) => { console.error(e.message); process.exit(1); });
           '
+          # 宿主机 pi-runner 必须真的被 nginx 反代到（而不是容器内回环）
+          curl -fsS http://127.0.0.1:8080/pi/health >/dev/null
+          curl -fsS http://127.0.0.1:8080/fn/health >/dev/null
 
       - name: Run smoke test
         run: |
@@ -493,7 +517,7 @@ jobs:
             kill -TERM "$(cat /tmp/host-pi-runner.pid)" 2>/dev/null || true
           fi
 
-  # ── 3C. 模式三（并行）：不在容器模式（纯宿主机原生运行，无 Docker） ───────
+  # ── 3C. 模式一（并行）：全宿主机原生运行（无 Docker） ───────
   e2e-native:
     name: E2E · Native Host (No Container)
     runs-on: ubuntu-latest

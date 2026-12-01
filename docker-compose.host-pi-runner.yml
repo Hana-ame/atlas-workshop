@@ -1,16 +1,33 @@
-# Compose override for host-deployed `pi-runner` mode (Linux / macOS / Windows; recommended when `pi` CLI is installed on host):
-#   1. Run host `pi-runner` on the host (uses host-installed `@earendil-works/pi-coding-agent`):
-#        Linux / macOS :  ./scripts/start-host-pi-runner.sh    (or: node scripts/start-host-pi-runner.mjs)
-#        Windows (PS)  :  ./scripts/start-host-pi-runner.ps1   (or: node scripts/start-host-pi-runner.mjs)
+# Compose override for host-deployed `pi-runner` mode (Linux / macOS / Windows; recommended when `pi` CLI is installed on host).
+#
+# 自 Full-Split 三模式架构起，「宿主机 pi-runner」已经是 `docker-compose.yml` 的默认行为：
+# 默认 `docker compose up -d` 只拉起 Core 4（nginx / atlas / git-gateway / s3proxy），
+# 不含 pi-runner；容器内的 s3proxy、pi-runner 均已拆成独立服务。
+#
+# 因此本文件现在是一个**显式声明式别名**，作用仅是把「宿主 pi-runner」模式写清楚，
+# 并允许通过环境变量覆盖上游地址。保留它是为了兼容旧的部署脚本 / 文档：
+#   `docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml up -d`
+#
+# 使用方式：
+#   1. 在宿主机起 pi-runner：
+#        Linux / macOS :  ./scripts/start-host-pi-runner.sh    (或: node scripts/start-host-pi-runner.mjs)
+#        Windows (PS)  :  ./scripts/start-host-pi-runner.ps1   (或: node scripts/start-host-pi-runner.mjs)
 #        Windows (cmd) :  scripts\start-host-pi-runner.cmd
-#   2. Start Docker without bundled `pi-runner`, proxying :8080/pi/* and zero-prefix fn paths to host:
+#   2. 起容器（宿主机 :4000 由 nginx 以 host.docker.internal:4000 反代）：
 #        docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml up -d
+#
+# 注意：本文件不得再声明 `services.workshop` —— 那是 v1.5 单容器时代的服务名，
+# 在新 compose 中不存在，会让 `docker compose up` 直接报
+# "service workshop has neither an image nor a build context specified"。
 
 services:
-  workshop:
+  nginx:
+    # extra_hosts / host-gateway 已内置在主 compose 的 nginx 服务上，这里只做上游显式化。
+    environment:
+      PI_RUNNER_UPSTREAM: "${PI_RUNNER_UPSTREAM:-host.docker.internal:4000}"
+
+  atlas:
+    # canvas 容器内的 pi-runner 已彻底拆出；保留该开关仅为兼容旧 .env 的语义。
     environment:
       START_PI_RUNNER: "false"
       DISABLE_BUNDLED_PI_RUNNER: "true"
-      PI_RUNNER_UPSTREAM: "${PI_RUNNER_UPSTREAM:-host.docker.internal:4000}"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"

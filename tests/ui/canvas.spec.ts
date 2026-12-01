@@ -8,6 +8,21 @@ async function openCanvas(page: Page) {
   await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 20_000 });
 }
 
+/**
+ * v114 起「导入 / 导出 JSON」收进了底部浮动工具条的「工程诊断」浮层（默认折叠），
+ * 不再是画布顶栏上的常驻按钮。所以先展开诊断面板，再点面板内的按钮。
+ */
+async function openDiagnostics(page: Page) {
+  const panel = page.getByText('工程诊断与工具', { exact: false }).first();
+  if (await panel.isVisible().catch(() => false)) return;
+  await page.locator('button[title*="工程诊断"]').first().click();
+  await expect(panel).toBeVisible({ timeout: 5_000 });
+}
+
+async function isDarkDoc(page: Page) {
+  return page.evaluate(() => document.documentElement.classList.contains('dark'));
+}
+
 test.describe('Canvas UI · real click & drag', () => {
   test('loads canvas with seed nodes', async ({ page }) => {
     await openCanvas(page);
@@ -71,10 +86,17 @@ test.describe('Canvas UI · real click & drag', () => {
 
   test('theme toggle reacts to click', async ({ page }) => {
     await openCanvas(page);
-    const btn = page.locator('button[aria-label*="切换"]').first();
-    const before = await btn.getAttribute('aria-label');
+    // v114 的浮动工具条用 title 标注主题按钮（不再有 aria-label）
+    const btn = page.locator('button[title*="主题"]').first();
+    await expect(btn).toBeVisible({ timeout: 5_000 });
+    const before = await isDarkDoc(page);
     await btn.click();
-    await expect(btn).not.toHaveAttribute('aria-label', before ?? '');
+    await page.waitForFunction(
+      (wasDark) => document.documentElement.classList.contains('dark') !== wasDark,
+      before,
+      { timeout: 5_000 }
+    );
+    expect(await isDarkDoc(page)).not.toBe(before);
   });
 
 
@@ -86,16 +108,18 @@ test.describe('Canvas UI · real click & drag', () => {
 
   test('export blueprint triggers a JSON download', async ({ page }) => {
     await openCanvas(page);
+    await openDiagnostics(page);
     const downloadPromise = page.waitForEvent('download', { timeout: 10_000 });
-    await page.locator('button[title*="导出"]').first().click();
+    await page.locator('button', { hasText: '导出 JSON' }).first().click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/json/i);
   });
 
   test('import button opens a file chooser', async ({ page }) => {
     await openCanvas(page);
+    await openDiagnostics(page);
     const chooserPromise = page.waitForEvent('filechooser', { timeout: 5_000 });
-    await page.locator('button[title*="导入"]').first().click();
+    await page.locator('button', { hasText: '导入 JSON' }).first().click();
     expect(await chooserPromise).toBeTruthy();
   });
 
