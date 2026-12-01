@@ -30,8 +30,9 @@ echo
 
 # ---------- 1. 容器镜像 vs 仓库代码 ----------
 # v1.6 Full-Split 后是 Core 4 分容器（atlas-nginx / atlas-canvas / atlas-git-gateway /
-# atlas-s3proxy），每个容器只含自己那份构建输入。旧版的单一 `atlas-workshop` 容器
-# 与 launcher.js / entrypoint.sh 已不存在，这里按容器逐个比对。
+# atlas-s3proxy），每个容器只含自己那份构建输入。旧版的单一 `atlas-workshop` 容器已不存在，
+# `launcher.js` / `entrypoint.sh` 也不再进任何镜像（文件仍在 scripts/ 下，属 v1.5 遗留），
+# 所以这里按容器逐个比对，而不是探一个总容器。
 echo "[1] 容器镜像（构建输入 vs 镜像内文件）"
 if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
   stale=0
