@@ -38,7 +38,7 @@
 | **Full-Docker 全容器** | Core 4 + `atlas-pi-runner` 容器（可再加沙箱） | 无需宿主机装 Node/Agent；CI 端到端 | `docker compose --profile full-docker up -d` |
 | **Native 纯宿主机** | 5 个进程全部原生运行，无 Docker | 无 Docker 环境；CI 原生全栈验证 | `./scripts/ci-host-stack.sh` |
 
-> **默认不再是「单容器 All-in-One」。** v1.5 的 `workshop` 单容器（`scripts/launcher.js` 在容器内守护 4 个进程）已拆除，改为一个进程一个容器。`launcher.js` 不再参与容器编排（文件与其单测 `tests/hostLauncher.test.mjs` 仍保留，`npm run test:unit` 会跑）。
+> **默认不再是「单容器 All-in-One」。** v1.5 的 `workshop` 单容器（容器内由 `scripts/launcher.js` 守护 4 个进程，`scripts/entrypoint.sh` 做入口）已拆除，改为一个进程一个容器。这两个文件连同只服务它们的代码路径已删除；`tests/hostLauncher.test.mjs` 仍在，但它测的是宿主机启动器（`scripts/lib/host-launcher-utils.mjs` 与 `scripts/start-host-pi-runner.mjs`），与已删除的容器内启动器无关。
 
 `pi-runner` 与三个沙箱都挂在 compose profile 上，**不带 `--profile` 不会启动**。
 
