@@ -385,4 +385,5 @@ CI 专用变量：`ATLAS_DISABLE_RATE_LIMIT=1` 与 `PROXY_RATE_LIMIT_PER_MIN=100
 
 - **`docker-compose.isolated.yml` 未随 Full-Split 更新**：它仍引用 v1.5 时代的单一镜像 `atlas-workshop:latest`（新 Dockerfile 只产出 `atlas-workshop-{atlas,git-gateway,s3proxy,nginx,pi-runner}:latest` 等分镜像），且 entrypoint 里还调 `seed-elyfn-defaults.sh`。**当前不可直接使用**，改用 `--profile full-docker`。
 - **`docs/path-ownership.svg` 仍是 v1.5 的图**，与本文路由表不一致，请以文字表为准。
+- **`docs/deployment-baseline.md` 与 `docs/project-proposal-revised.md` 有大量 v1.5 口径**：仍按「`workshop` 单容器 + 宿主 `elyfn`（`:3000`）」描述拓扑与实测数据（共数十处），不要照此部署。本文与 [`changelog/v1.6.0.md`](changelog/v1.6.0.md) 是当前准确来源。
 - **未覆盖的测试面**：`s3proxy` 在此仓库只验证配置与端口存活（对象读写/预签名/webhook 由 s3proxy 上游仓库测试）；`pi-runner` 单测使用模拟后端；浏览器测试仅覆盖桌面 Chromium。
