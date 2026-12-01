@@ -19,7 +19,7 @@
 #
 # 阶段（每个失败即停止，并给出修复提示）：
 #   1. 单元测试（node --test）
-#   2. 运行态新鲜度（18 项：镜像内容、进程版本、密钥、绑定地址、
+#   2. 运行态新鲜度（镜像内容、进程版本、密钥、绑定地址、
 #      healthcheck 覆盖度、start_period、日志轮转、XFF 防护、/pi/ 头、
 #      旧 token 失效）
 #   3. 变异校验（5 仓 18 变异体，删除守护测试后必须失败）
@@ -59,7 +59,7 @@ if [ "$UNIT" -eq 1 ]; then
 fi
 
 # ---------- 阶段 2：运行态新鲜度 ----------
-banner "阶段 2 · 运行态新鲜度（18 项）"
+banner "阶段 2 · 运行态新鲜度"
 if [ -x scripts/verify-runtime-freshness.sh ]; then
   if timeout 300 ./scripts/verify-runtime-freshness.sh >/tmp/verify-all-fresh.log 2>&1; then
     n=$(grep -c '✓' /tmp/verify-all-fresh.log)
@@ -149,7 +149,7 @@ echo
 echo "✓ 全部验证通过。"
 echo "  各阶段单独复跑："
 echo "    npm test                            # 单元测试"
-echo "    ./scripts/verify-runtime-freshness.sh  # 运行态新鲜度（18 项）"
+echo "    ./scripts/verify-runtime-freshness.sh  # 运行态新鲜度"
 echo "    npm run test:mutation                  # 变异校验"
 echo "    ./scripts/run-boundaries.sh            # 全栈边界测试"
 echo "    ./scripts/test-cold-start.sh           # 冷启动全链路"

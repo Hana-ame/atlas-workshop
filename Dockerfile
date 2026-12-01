@@ -131,7 +131,7 @@ FROM nginx:1.27-alpine AS target-nginx
 RUN apk add --no-cache curl \
     && mkdir -p /var/cache/nginx /tmp \
     && chown -R nginx:nginx /var/cache/nginx /etc/nginx
-COPY config/nginx.isolated.conf /etc/nginx/nginx.conf.template
+COPY config/nginx.conf /etc/nginx/nginx.conf.template
 COPY scripts/nginx-entrypoint.sh /usr/local/bin/nginx-entrypoint.sh
 RUN chmod 755 /usr/local/bin/nginx-entrypoint.sh
 USER nginx

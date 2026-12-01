@@ -1,5 +1,11 @@
 # 部署基线实测记录
 
+> ⚠️ **本文是 v1.5.x 架构的历史实测快照，不是当前部署指南。**
+> 文中描述的拓扑是「`workshop` 单容器（内含 `elyfn` / `atlas` / `git-gateway` / `s3proxy` / `nginx` 五进程，由 `scripts/launcher.js` 守护）+ 独立 `pi-runner` 容器」，
+> 其中引用的下列文件已在 **v1.6.0 删除**：`docker-compose.isolated.yml`、`config/nginx.isolated.conf`、`docker-compose.host-elyfn.yml`、`scripts/start-host-elyfn.*`、`elyfn/` 目录。
+> v1.6.0 起改为「Core 4 独立容器 + `pi-runner` 可外置/内置」，部署请以仓库 [README](../README.md) 与 [`changelog/v1.6.0.md`](../changelog/v1.6.0.md) 为准。
+> 本文保留的价值在于：其中的排障案例、竞态推演与「配置漂移」方法论仍然适用，只需把「isolated 副本」理解为「各容器分镜像」。
+
 > 数据来源：本机真实运行的 `atlas-workshop` 容器栈，2026-11-29 采集。
 > 目的：把审计报告里「归档真实 docker images 体积与 docker stats 内存基线」
 > 这一项落成可复现的数字，而不是估计值。
@@ -621,6 +627,9 @@ elyfn / git-gateway compose：
 isolated 模式验证。这是配置漂移审计里剩下的最大缺口。
 
 ### isolated 模式实测
+
+> 📌 **以下为历史记录，命令不可再执行**：`docker-compose.isolated.yml` 已在 v1.6.0 删除。
+> 现在需要多容器隔离请用 `docker compose --profile full-docker up -d`（Core 4 + `atlas-pi-runner`，全部 `read_only`）。
 
 只执行 `docker compose -f docker-compose.isolated.yml up -d`：
 

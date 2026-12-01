@@ -348,7 +348,7 @@ docker exec -i atlas-canvas \
 
 ```bash
 ./scripts/verify-all.sh --unit    # 阶段 1：单元测试
-./scripts/verify-all.sh --quick   # 阶段 1–3：单元 + 运行态新鲜度（18 项）+ 变异校验
+./scripts/verify-all.sh --quick   # 阶段 1–3：单元 + 运行态新鲜度 + 变异校验
 ./scripts/verify-all.sh           # 全部 5 阶段：另加 20 项边界测试 + 4 场景冷启动（需 systemd）
 ```
 
@@ -383,7 +383,6 @@ CI 专用变量：`ATLAS_DISABLE_RATE_LIMIT=1` 与 `PROXY_RATE_LIMIT_PER_MIN=100
 
 ## 已知限制
 
-- **`docker-compose.isolated.yml` 未随 Full-Split 更新**：它仍引用 v1.5 时代的单一镜像 `atlas-workshop:latest`（新 Dockerfile 只产出 `atlas-workshop-{atlas,git-gateway,s3proxy,nginx,pi-runner}:latest` 等分镜像），且 entrypoint 里还调 `seed-elyfn-defaults.sh`。**当前不可直接使用**，改用 `--profile full-docker`。
 - **`docs/path-ownership.svg` 仍是 v1.5 的图**，与本文路由表不一致，请以文字表为准。
-- **`docs/deployment-baseline.md` 与 `docs/project-proposal-revised.md` 有大量 v1.5 口径**：仍按「`workshop` 单容器 + 宿主 `elyfn`（`:3000`）」描述拓扑与实测数据（共数十处），不要照此部署。本文与 [`changelog/v1.6.0.md`](changelog/v1.6.0.md) 是当前准确来源。
+- **`docs/deployment-baseline.md` 与 `docs/project-proposal-revised.md` 是 v1.5 时期的历史快照**：仍按「`workshop` 单容器 + 宿主 `elyfn`（`:3000`）」描述拓扑与实测数据，不要照此部署。两份文件顶部都已加过期声明，当前准确来源是本文与 [`changelog/v1.6.0.md`](changelog/v1.6.0.md)。
 - **未覆盖的测试面**：`s3proxy` 在此仓库只验证配置与端口存活（对象读写/预签名/webhook 由 s3proxy 上游仓库测试）；`pi-runner` 单测使用模拟后端；浏览器测试仅覆盖桌面 Chromium。

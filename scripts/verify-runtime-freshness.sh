@@ -29,31 +29,42 @@ echo "=== 运行态新鲜度检查 (${BASE}) ==="
 echo
 
 # ---------- 1. 容器镜像 vs 仓库代码 ----------
-echo "[1] 容器镜像"
-if docker inspect atlas-workshop >/dev/null 2>&1; then
-  echo "    镜像构建: $(docker image inspect atlas-workshop:latest --format '{{.Created}}' 2>/dev/null)"
+# v1.6 Full-Split 后是 Core 4 分容器（atlas-nginx / atlas-canvas / atlas-git-gateway /
+# atlas-s3proxy），每个容器只含自己那份构建输入。旧版的单一 `atlas-workshop` 容器
+# 与 launcher.js / entrypoint.sh 已不存在，这里按容器逐个比对。
+echo "[1] 容器镜像（构建输入 vs 镜像内文件）"
+if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
   stale=0
-  while IFS='|' read -r local dest; do
+  checked=0
+  skipped=""
+  while IFS='|' read -r cname local dest; do
     [ -f "$local" ] || continue
-    img_content=$(docker exec atlas-workshop cat "$dest" 2>/dev/null)
+    if ! docker ps -q --filter "name=^/${cname}$" | grep -q .; then
+      skipped="$skipped $cname"
+      continue
+    fi
+    img_content=$(docker exec "$cname" cat "$dest" 2>/dev/null)
     local_content=$(cat "$local")
+    checked=$((checked + 1))
     if [ "$img_content" != "$local_content" ]; then
-      echo "    ✗ $local 与镜像内 $dest 不一致（镜像未含最新内容）"
+      echo "    ✗ $local ≠ ${cname}:${dest}（镜像未含最新内容）"
       stale=1
     fi
   done <<'PAIRS'
-config/nginx.conf|/etc/nginx/nginx.conf
-scripts/launcher.js|/usr/local/bin/launcher.js
-scripts/entrypoint.sh|/usr/local/bin/entrypoint.sh
+atlas-nginx|config/nginx.conf|/etc/nginx/nginx.conf.template
+atlas-nginx|scripts/nginx-entrypoint.sh|/usr/local/bin/nginx-entrypoint.sh
+atlas-s3proxy|scripts/s3-entrypoint.sh|/usr/local/bin/s3-entrypoint.sh
+atlas-pi-runner|scripts/seed-elyfn-defaults.sh|/usr/local/bin/seed-elyfn-defaults.sh
 PAIRS
   if [ "$stale" -eq 0 ]; then
-    echo "    ✓ 镜像内的构建输入与本地文件内容一致"
+    echo "    ✓ 已比对 ${checked} 个构建输入，与镜像内内容一致"
+    [ -n "$skipped" ] && echo "    · 跳过未运行的容器:${skipped}"
   else
-    echo "      修复: docker compose -f docker-compose.yml build --no-cache && up -d"
+    echo "      修复: docker compose --profile full-docker build --no-cache && docker compose --profile full-docker up -d"
     fail=1
   fi
 else
-  echo "    ! 容器 atlas-workshop 不存在"
+  echo "    ! 未发现 Core 4 容器（atlas-nginx 未运行）——当前可能是 Native 模式，跳过"
 fi
 echo
 
@@ -127,11 +138,13 @@ fi
 echo
 
 # ---------- 2c. healthcheck 覆盖度 ----------
-echo "[2c] healthcheck 覆盖度"
-if docker inspect atlas-workshop >/dev/null 2>&1; then
-  test_cmd=$(docker inspect atlas-workshop --format '{{json .Config.Healthcheck.Test}}' 2>/dev/null)
+# v1.6 起对外的 healthcheck 挂在 atlas-nginx 上（Core 4 的其余容器各查自己的端口）。
+# 注意 healthcheck 里 owner 段是未展开的 `${GIT_OWNER:-...}/health`，用 `}/health` 特征匹配。
+echo "[2c] healthcheck 覆盖度（atlas-nginx）"
+if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
+  test_cmd=$(docker inspect atlas-nginx --format '{{json .Config.Healthcheck.Test}}' 2>/dev/null)
   missing=""
-  for ep in /api/health /health /pi/health /fn/health; do
+  for ep in /api/health '}/health' /pi/health /fn/health; do
     case "$test_cmd" in
       *"$ep"*) ;;
       *) missing="$missing $ep" ;;
@@ -141,11 +154,11 @@ if docker inspect atlas-workshop >/dev/null 2>&1; then
     echo "    ✓ healthcheck 覆盖 /api/health + /${GIT_OWNER_VAL}/health + /pi/health + /fn/health"
   else
     echo "    ✗ healthcheck 未覆盖:$missing"
-    echo "      修复: 在 docker-compose.yml 的 healthcheck.test 里补上这些端点"
+    echo "      修复: 在 docker-compose.yml 的 nginx.healthcheck.test 里补上这些端点"
     fail=1
   fi
 
-  sp=$(docker inspect atlas-workshop --format '{{.Config.Healthcheck.StartPeriod}}' 2>/dev/null)
+  sp=$(docker inspect atlas-nginx --format '{{.Config.Healthcheck.StartPeriod}}' 2>/dev/null)
   secs=$(node -e '
     const raw = process.argv[1] || "";
     let total = 0;
@@ -165,14 +178,15 @@ if docker inspect atlas-workshop >/dev/null 2>&1; then
     }
     console.log(matched ? Math.round(total) : 0);
   ' "$sp" 2>/dev/null)
-  if [ "${secs:-0}" -ge 60 ] 2>/dev/null; then
-    echo "    ✓ start_period=${sp}（约 ${secs}s，够覆盖宿主服务启动）"
+  # nginx 自身启动很快，30s 的 start_period 足够；阈值从旧版的 60s 下调到 30s。
+  if [ "${secs:-0}" -ge 30 ] 2>/dev/null; then
+    echo "    ✓ start_period=${sp}（约 ${secs}s）"
   else
-    echo "    ✗ start_period=${sp}（约 ${secs:-0}s）偏短，开机时可能在宿主服务就绪前就判 unhealthy"
+    echo "    ✗ start_period=${sp}（约 ${secs:-0}s）偏短，宿主 pi-runner 慢启动时可能提前判 unhealthy"
     fail=1
   fi
 else
-  echo "    ! 容器不存在，跳过"
+  echo "    ! atlas-nginx 未运行，跳过"
 fi
 echo
 

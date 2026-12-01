@@ -176,8 +176,8 @@ test('Full-split 3-mode Compose defines outbound pi-cage, internal control-net, 
   assert.match(dockerfile, /FROM target-pi-sandbox-base AS target-pi-sandbox-py/);
   assert.match(dockerfile, /FROM target-pi-sandbox-base AS target-pi-sandbox-js/);
   assert.match(dockerfile, /FROM target-pi-sandbox-py AS target-pi-sandbox-polyglot/);
-  const nginxIso = fs.readFileSync(path.join(REPO_ROOT, 'config/nginx.isolated.conf'), 'utf8');
-  assert.match(nginxIso, /^worker_processes\s+2;/m);
+  const nginxConf = fs.readFileSync(path.join(REPO_ROOT, 'config/nginx.conf'), 'utf8');
+  assert.match(nginxConf, /^worker_processes\s+2;/m);
   const prevUrl = process.env.PI_FN_PI_RUNNER_URL;
   const prevKey = process.env.PI_FN_PI_ADMIN_KEY;
   try {

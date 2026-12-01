@@ -1,5 +1,10 @@
 # 项目立项申报报告（修订版）· 轻量级人机协同研发基础设施
 
+> ⚠️ **本文是立项阶段的方案快照，描述的「单容器 + 宿主 elyfn」形态已不是当前实现。**
+> v1.6.0 起改为「Nginx 入口 + Core 4 独立容器 + `pi-runner`（含内置函数引擎 `/fn`）可外置/内置」，
+> 文中提到的 `docker-compose.isolated.yml` 与 `elyfn` 独立服务已删除（前者想解决的「按服务拆分只读容器」现已是默认形态，用 `docker compose --profile full-docker`）。
+> 当前实现以 [README](../README.md) 与 [`changelog/v1.6.0.md`](../changelog/v1.6.0.md) 为准。
+
 # Atlas Workshop：面向零凭据 AI Agent 安全协作的轻量级可视化工作台
 
 > 基于混合渲染无限画布、零凭据 Git 补丁安全网关与轻量函数托管的纯 Node.js 协同方案

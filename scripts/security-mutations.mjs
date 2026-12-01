@@ -87,7 +87,7 @@ const MUTANTS = [
      * 但「没有 X-Frame-Options」。这正是防回归的核心不变量。
      */
     verify: () => {
-      const files = ['config/nginx.conf', 'config/nginx.isolated.conf'];
+      const files = ['config/nginx.conf'];
       for (const f of files) {
         const src = readFileSync(path.join(ROOT, f), 'utf-8');
         const i = src.indexOf('location ^~ /pi/');
