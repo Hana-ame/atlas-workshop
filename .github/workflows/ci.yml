@@ -147,7 +147,9 @@ jobs:
         run: docker compose --profile full-docker build
 
       - name: Start full-docker stack (Core 4 + pi-runner container)
-        run: docker compose --profile full-docker up -d --wait --wait-timeout 180
+        run: |
+          ./scripts/init-host-dirs.sh
+          docker compose --profile full-docker up -d --wait --wait-timeout 180
 
       - name: Install Playwright (CI only)
         run: |
@@ -261,7 +263,9 @@ jobs:
           fi
 
       - name: Start full-docker stack and wait healthy
-        run: docker compose --profile full-docker up -d --wait --wait-timeout 180
+        run: |
+          ./scripts/init-host-dirs.sh
+          docker compose --profile full-docker up -d --wait --wait-timeout 180
 
       - name: Verify split-container topology (s3-proxy & git-gateway out of canvas, pi-runner in own container)
         run: |
@@ -322,6 +326,7 @@ jobs:
         run: |
           docker compose --profile full-docker down -v
           sed -i -E 's|^ATLAS_ENABLE_PROXY=.*|ATLAS_ENABLE_PROXY=true|' .env
+          ./scripts/init-host-dirs.sh
           docker compose --profile full-docker up -d --no-build --wait --wait-timeout 180
           set -a
           source .env
@@ -461,6 +466,7 @@ jobs:
 
       - name: Start hybrid stack (Core 4 containers, no pi-runner) and wait healthy
         run: |
+          ./scripts/init-host-dirs.sh
           docker compose up -d --wait --wait-timeout 180
 
       - name: Verify hybrid topology (s3-proxy in its own container, pi-runner on host)

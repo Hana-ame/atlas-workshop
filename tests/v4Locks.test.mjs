@@ -17,22 +17,31 @@ test('LOCK-1: docker-compose.yml enforces 0 env_file, 8 logging blocks, and pi-r
   assert.match(dc, /pi-runner:[\s\S]*?profiles:\s*\n\s*-\s*full-docker/);
 });
 
-test('LOCK-2: nginx.conf enables streaming and permanently retires legacy /api/* and /admin/* with 410 Gone', () => {
+test('LOCK-2: nginx.conf routes /admin through git-gateway with rate limiting and retires legacy /api/* with 410 Gone', () => {
   const ng = fs.readFileSync(path.join(ROOT, 'config', 'nginx.conf'), 'utf8');
-  for (const retired of [
-    'location ^~ /api/pdf/',
-    'location ^~ /api/storage/',
-    'location ^~ /api/proxy/',
-    'location ~* "^/admin(/|$)"',
-    'location ~* "^/__GIT_OWNER__/admin(/|$)"',
-  ]) {
+  assert.match(ng, /zone=git_admin_zone:2m\s+rate=10r\/m/);
+  // git-gateway v3.3.0 起 /admin 是正式命名空间：根 /admin 与 owner 下的 /admin
+  // 都必须转给网关并吃限流；把它们写成 return 410 会把管理页整页打死。
+  const rootAdminAt = ng.indexOf('location ~* "^/admin(/|$)"');
+  assert.ok(rootAdminAt >= 0, 'root /admin must route to git-gateway');
+  const rootAdminBlock = ng.slice(rootAdminAt, rootAdminAt + 500);
+  assert.match(rootAdminBlock, /limit_req\s+zone=git_admin_zone/, 'root /admin must be rate limited');
+  assert.match(rootAdminBlock, /proxy_pass\s+http:\/\/__GIT_GATEWAY_UPSTREAM__/, 'root /admin must proxy to git-gateway');
+  const ownerAdminAt = ng.indexOf('location ~* "^/__GIT_OWNER__/admin(/|$)"');
+  assert.ok(ownerAdminAt >= 0, 'owner-scoped /admin route missing');
+  assert.match(
+    ng.slice(ownerAdminAt, ownerAdminAt + 400),
+    /proxy_pass\s+http:\/\/__GIT_GATEWAY_UPSTREAM__/,
+    'owner-scoped /admin must proxy to git-gateway'
+  );
+  // 服务端已退役的 PDF/存储/代理端点：nginx 侧直接 410，别再回落给 atlas
+  for (const retired of ['location ^~ /api/pdf/', 'location ^~ /api/storage/', 'location ^~ /api/proxy/']) {
     const idx = ng.indexOf(retired);
     assert.ok(idx >= 0, `missing 410 Gone block for ${retired}`);
-    const snippet = ng.slice(idx, idx + 160);
-    assert.match(snippet, /return\s+410;/, `${retired} must return 410 Gone`);
+    assert.match(ng.slice(idx, idx + 120), /return\s+410;/, `${retired} must return 410 Gone`);
   }
   const streamCount = (ng.match(/proxy_request_buffering\s+off;/g) || []).length;
-  assert.ok(streamCount >= 6, `expected >= 6 streaming locations in nginx.conf, got ${streamCount}`);
+  assert.ok(streamCount >= 8, `expected >= 8 streaming locations in nginx.conf, got ${streamCount}`);
 });
 
 test('LOCK-3: elyfn-functions/pi/*.js uses ONLY PI_FN_* / PI_ATLAS_AGENT_API_KEY with zero legacy fallbacks', () => {
