@@ -130,7 +130,7 @@ services:
       start_period: 15s
       retries: 3
     volumes:
-      - ${ATLAS_HOST_DATA_DIR:-./data/atlas}:/data/atlas
+      - atlas_data:/data/atlas
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     networks:
@@ -195,7 +195,7 @@ services:
       start_period: 15s
       retries: 3
     volumes:
-      - ${GITGW_HOST_DATA_DIR:-./data/git-gateway}:/data/git-gateway
+      - gitgw_data:/data/git-gateway
       - ${GITGW_GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
@@ -246,7 +246,7 @@ services:
       start_period: 10s
       retries: 3
     volumes:
-      - ${S3_HOST_DATA_DIR:-./data/s3}:/data/s3
+      - s3_data:/data/s3
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=128m
     networks:
@@ -320,8 +320,8 @@ services:
       start_period: 15s
       retries: 3
     volumes:
-      - ${PI_HOST_DATA_DIR:-./data/pi-runner}:/data/pi-runner
-      - ${PI_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
+      - pi_runner_data:/data/pi-runner
+      - pi_workspaces:/workspaces
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     networks:
@@ -364,9 +364,9 @@ services:
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
       NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
-      - ${SANDBOX_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
-      - ${SANDBOX_HOST_TOOL_CACHE_DIR:-./data/pi-tool-cache}:/home/node/.cache
-      - ${SANDBOX_HOST_AGENT_HOME_DIR:-./data/pi-agent-home}:/home/node/.pi
+      - pi_workspaces:/workspaces
+      - pi_tool_cache:/home/node/.cache
+      - pi_agent_home:/home/node/.pi
       - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
@@ -406,9 +406,9 @@ services:
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
       NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
-      - ${SANDBOX_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
-      - ${SANDBOX_HOST_TOOL_CACHE_DIR:-./data/pi-tool-cache}:/home/node/.cache
-      - ${SANDBOX_HOST_AGENT_HOME_DIR:-./data/pi-agent-home}:/home/node/.pi
+      - pi_workspaces:/workspaces
+      - pi_tool_cache:/home/node/.cache
+      - pi_agent_home:/home/node/.pi
       - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
@@ -447,13 +447,20 @@ services:
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
       NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
-      - ${SANDBOX_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
-      - ${SANDBOX_HOST_TOOL_CACHE_DIR:-./data/pi-tool-cache}:/home/node/.cache
-      - ${SANDBOX_HOST_AGENT_HOME_DIR:-./data/pi-agent-home}:/home/node/.pi
+      - pi_workspaces:/workspaces
+      - pi_tool_cache:/home/node/.cache
+      - pi_agent_home:/home/node/.pi
       - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
     networks:
       - pi-cage
 
-# All persistent data is bind-mounted from explicit host directories (zero Docker-managed named volumes).
+volumes:
+  atlas_data:
+  gitgw_data:
+  s3_data:
+  pi_runner_data:
+  pi_workspaces:
+  pi_tool_cache:
+  pi_agent_home:
