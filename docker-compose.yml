@@ -297,7 +297,8 @@ services:
       PI_FN_ASYNC_TIMEOUT_MS: "${PI_FN_ASYNC_TIMEOUT_MS:-300000}"
       PI_ATLAS_BASE_URL: "${PI_ATLAS_BASE_URL:-http://atlas:8787}"
       PI_ATLAS_AGENT_API_KEY: "${PI_ATLAS_AGENT_API_KEY:?PI_ATLAS_AGENT_API_KEY must be set}"
-      PI_PATH: "${PI_PATH:-pi}"
+      # pi-runner 只读 PI_BIN_PATH；旧名 PI_PATH 传进去是死键（会被静默忽略并退回 PATH 查找）
+      PI_BIN_PATH: "${PI_BIN_PATH:-pi}"
       PI_ALLOWED_HOSTS: "${PI_ALLOWED_HOSTS:-}"
       PI_FRAME_ANCESTORS: "${PI_FRAME_ANCESTORS:-'self'}"
       PI_MONACO_BASE_URL: "${PI_MONACO_BASE_URL:-}"

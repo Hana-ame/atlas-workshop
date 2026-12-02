@@ -20,14 +20,14 @@ test('parseDotEnv() handles CRLF, quotes, inline comments, and ignores invalid k
       '# comment line',
       'PI_FN_ADMIN_KEY="secret#123" # comment',
       "AGY_PATH='C:\\Program Files\\Agy\\agy.exe'",
-      'PI_PATH=C:\\Users\\alice\\AppData\\Roaming\\npm\\pi.cmd   # trailing comment',
+      'PI_BIN_PATH=C:\\Users\\alice\\AppData\\Roaming\\npm\\pi.cmd   # trailing comment',
       'bad-key=ignored',
       '',
     ].join('\r\n')
   );
   assert.equal(parsed.PI_FN_ADMIN_KEY, 'secret#123');
   assert.equal(parsed.AGY_PATH, 'C:\\Program Files\\Agy\\agy.exe');
-  assert.equal(parsed.PI_PATH, 'C:\\Users\\alice\\AppData\\Roaming\\npm\\pi.cmd');
+  assert.equal(parsed.PI_BIN_PATH, 'C:\\Users\\alice\\AppData\\Roaming\\npm\\pi.cmd');
   assert.equal(parsed['bad-key'], undefined);
 });
 

@@ -136,6 +136,8 @@ jobs:
           set_env PI_ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
           set_env PI_FN_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
           set_env PI_FN_TRIGGER_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          # /fn/* 执行面 fail-closed：不配这个键，/fn/catalog 与函数调用都会 403
+          set_env PI_FN_EXEC_KEY "ci-fn-exec-4b8d1f6a2c9e7350"
           mkdir -p "${HOME}/.config/gh"
 
       - name: Build split service images
@@ -238,6 +240,8 @@ jobs:
           set_env PI_ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
           set_env PI_FN_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
           set_env PI_FN_TRIGGER_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          # /fn/* 执行面 fail-closed：不配这个键，/fn/catalog 与函数调用都会 403
+          set_env PI_FN_EXEC_KEY "ci-fn-exec-4b8d1f6a2c9e7350"
           mkdir -p "${HOME}/.config/gh"
 
       - name: Build split service images
@@ -409,6 +413,8 @@ jobs:
           set_env PI_ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
           set_env PI_FN_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
           set_env PI_FN_TRIGGER_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          # /fn/* 执行面 fail-closed：不配这个键，/fn/catalog 与函数调用都会 403
+          set_env PI_FN_EXEC_KEY "ci-fn-exec-4b8d1f6a2c9e7350"
           mkdir -p "${HOME}/.config/gh"
 
       - name: Build split service images
@@ -575,6 +581,8 @@ jobs:
           set_env PI_ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
           set_env PI_FN_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
           set_env PI_FN_TRIGGER_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          # /fn/* 执行面 fail-closed：不配这个键，/fn/catalog 与函数调用都会 403
+          set_env PI_FN_EXEC_KEY "ci-fn-exec-4b8d1f6a2c9e7350"
           mkdir -p "${HOME}/.config/gh"
 
       - name: Build and start full stack natively on host
