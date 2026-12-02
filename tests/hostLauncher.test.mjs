@@ -178,18 +178,6 @@ test('Full-split 3-mode Compose defines outbound pi-cage, internal control-net, 
   assert.match(dockerfile, /FROM target-pi-sandbox-py AS target-pi-sandbox-polyglot/);
   const nginxConf = fs.readFileSync(path.join(REPO_ROOT, 'config/nginx.conf'), 'utf8');
   assert.match(nginxConf, /^worker_processes\s+2;/m);
-  const prevUrl = process.env.PI_FN_PI_RUNNER_URL;
-  const prevKey = process.env.PI_FN_PI_ADMIN_KEY;
-  try {
-    process.env.PI_FN_PI_RUNNER_URL = 'http://10.0.0.8:4000';
-    process.env.PI_FN_PI_ADMIN_KEY = 'ci-test-key';
-    const mod = await import(pathToFileURL(path.join(REPO_ROOT, 'elyfn-functions/pi/trigger-session.js')).href);
-    const fn = mod.default || mod;
-    const res = await fn.main({ nodeId: '' });
-    assert.equal(res.ok, false);
-    assert.match(String(res.error), /nodeId/);
-  } finally {
-    if (prevUrl === undefined) delete process.env.PI_FN_PI_RUNNER_URL; else process.env.PI_FN_PI_RUNNER_URL = prevUrl;
-    if (prevKey === undefined) delete process.env.PI_FN_PI_ADMIN_KEY; else process.env.PI_FN_PI_ADMIN_KEY = prevKey;
-  }
+  // elyfn-functions/pi/* (trigger-session, watch-canvas-tasks, watch-ci-and-dispatch) retired to Canvas frontend
+  assert.equal(fs.existsSync(path.join(process.cwd(), 'elyfn-functions', 'pi', 'trigger-session.js')), false);
 });

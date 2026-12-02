@@ -367,8 +367,8 @@ services:
     environment:
       OPENAI_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
       ANTHROPIC_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
-      OPENAI_API_KEY: "sandbox-ephemeral-token"
-      ANTHROPIC_API_KEY: "sandbox-ephemeral-token"
+      OPENAI_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
+      ANTHROPIC_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
       HTTP_PROXY: "${SANDBOX_HTTP_PROXY:-}"
       HTTPS_PROXY: "${SANDBOX_HTTPS_PROXY:-}"
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
@@ -409,8 +409,8 @@ services:
     environment:
       OPENAI_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
       ANTHROPIC_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
-      OPENAI_API_KEY: "sandbox-ephemeral-token"
-      ANTHROPIC_API_KEY: "sandbox-ephemeral-token"
+      OPENAI_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
+      ANTHROPIC_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
       HTTP_PROXY: "${SANDBOX_HTTP_PROXY:-}"
       HTTPS_PROXY: "${SANDBOX_HTTPS_PROXY:-}"
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
@@ -450,8 +450,8 @@ services:
     environment:
       OPENAI_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
       ANTHROPIC_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
-      OPENAI_API_KEY: "sandbox-ephemeral-token"
-      ANTHROPIC_API_KEY: "sandbox-ephemeral-token"
+      OPENAI_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
+      ANTHROPIC_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
       HTTP_PROXY: "${SANDBOX_HTTP_PROXY:-}"
       HTTPS_PROXY: "${SANDBOX_HTTPS_PROXY:-}"
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"

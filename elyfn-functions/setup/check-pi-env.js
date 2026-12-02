@@ -68,7 +68,7 @@ module.exports = {
       };
     }
 
-    const piBin = String(process.env.PI_PATH || 'pi').trim();
+    const piBin = String(process.env.PI_BIN_PATH || 'pi').trim();
     const ghBin = String(process.env.GH_CLI_PATH || 'gh').trim();
     const bwrapBin = String(process.env.BWRAP_PATH || 'bwrap').trim();
 
