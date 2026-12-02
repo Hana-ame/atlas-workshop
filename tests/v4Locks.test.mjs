@@ -53,11 +53,24 @@ test('LOCK-2: nginx.conf routes /admin through git-gateway with rate limiting an
   assert.ok(streamCount >= 8, `expected >= 8 streaming locations in nginx.conf, got ${streamCount}`);
 });
 
-test('LOCK-3: elyfn-functions/pi/* backend dispatch scripts are retired (orchestration lives in Canvas frontend)', () => {
-  for (const name of ['trigger-session.js', 'watch-canvas-tasks.js', 'watch-ci-and-dispatch.js']) {
-    const p = path.join(ROOT, 'elyfn-functions', 'pi', name);
-    assert.equal(fs.existsSync(p), false, `${name} should be retired from backend /fn`);
+test('LOCK-3: elyfn-functions/pi/*.js uses ONLY PI_FN_* / PI_ATLAS_AGENT_API_KEY with zero legacy fallbacks', () => {
+  const fnDir = path.join(ROOT, 'elyfn-functions', 'pi');
+  const files = ['trigger-session.js', 'watch-canvas-tasks.js', 'watch-ci-and-dispatch.js'];
+  // ELYFN_FN_* 允许出现在注释和「旧名→新名」的一次性映射里（trigger-session.js
+  // 用 envVarName.replace(/^ELYFN_FN_/, 'PI_FN_') 迁移老用户配置），但不允许
+  // 任何 process.env.ELYFN_FN_* 的活读取。
+  const forbidden = ['ELYFN_DEDUP_DIR', 'ELYFN_BASE_DIR', 'PI_FN_PI_ADMIN_KEY', 'PI_FN_PI_RUNNER_URL', 'PI_FN_GIT_GATEWAY_URL'];
+  for (const name of files) {
+    const body = fs.readFileSync(path.join(fnDir, name), 'utf8');
+    for (const tok of forbidden) {
+      assert.equal(body.includes(tok), false, `${name} still contains legacy env ${tok}`);
+    }
+    assert.equal(/process\.env\.ELYFN_FN_/.test(body), false, `${name} still reads a legacy ELYFN_FN_* env`);
+    assert.equal(/(?<![A-Z0-9_])AGENT_API_KEY\b/.test(body), false, `${name} still contains legacy AGENT_API_KEY`);
   }
+  const tsBody = fs.readFileSync(path.join(fnDir, 'trigger-session.js'), 'utf8');
+  assert.ok(tsBody.includes('PI_FN_SELF_URL'));
+  assert.ok(tsBody.includes('PI_FN_TRIGGER_KEY'));
 });
 
 test('LOCK-4: s3-entrypoint.sh fails closed on change-me-* and escapes JSON cleanly', () => {
