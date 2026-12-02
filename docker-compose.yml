@@ -195,7 +195,7 @@ services:
       start_period: 15s
       retries: 3
     volumes:
-      - gitgw_data:/data/git-gateway
+      - ${GITGW_HOST_DATA_DIR:-./data/git-gateway}:/data/git-gateway
       - ${GITGW_GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
@@ -364,9 +364,9 @@ services:
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
       NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
-      - pi_workspaces:/workspaces
-      - pi_tool_cache:/home/node/.cache
-      - pi_agent_home:/home/node/.pi
+      - ${SANDBOX_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
+      - ${SANDBOX_HOST_TOOL_CACHE_DIR:-./data/pi-tool-cache}:/home/node/.cache
+      - ${SANDBOX_HOST_AGENT_HOME_DIR:-./data/pi-agent-home}:/home/node/.pi
       - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
@@ -406,9 +406,9 @@ services:
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
       NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
-      - pi_workspaces:/workspaces
-      - pi_tool_cache:/home/node/.cache
-      - pi_agent_home:/home/node/.pi
+      - ${SANDBOX_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
+      - ${SANDBOX_HOST_TOOL_CACHE_DIR:-./data/pi-tool-cache}:/home/node/.cache
+      - ${SANDBOX_HOST_AGENT_HOME_DIR:-./data/pi-agent-home}:/home/node/.pi
       - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
@@ -447,9 +447,9 @@ services:
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
       NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
-      - pi_workspaces:/workspaces
-      - pi_tool_cache:/home/node/.cache
-      - pi_agent_home:/home/node/.pi
+      - ${SANDBOX_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
+      - ${SANDBOX_HOST_TOOL_CACHE_DIR:-./data/pi-tool-cache}:/home/node/.cache
+      - ${SANDBOX_HOST_AGENT_HOME_DIR:-./data/pi-agent-home}:/home/node/.pi
       - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
