@@ -130,7 +130,7 @@ services:
       start_period: 15s
       retries: 3
     volumes:
-      - atlas_data:/data/atlas
+      - ${ATLAS_HOST_DATA_DIR:-./data/atlas}:/data/atlas
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     networks:
@@ -246,7 +246,7 @@ services:
       start_period: 10s
       retries: 3
     volumes:
-      - s3_data:/data/s3
+      - ${S3_HOST_DATA_DIR:-./data/s3}:/data/s3
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=128m
     networks:
@@ -320,8 +320,8 @@ services:
       start_period: 15s
       retries: 3
     volumes:
-      - pi_runner_data:/data/pi-runner
-      - pi_workspaces:/workspaces
+      - ${PI_HOST_DATA_DIR:-./data/pi-runner}:/data/pi-runner
+      - ${PI_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     networks:
@@ -456,11 +456,4 @@ services:
     networks:
       - pi-cage
 
-volumes:
-  atlas_data:
-  gitgw_data:
-  s3_data:
-  pi_runner_data:
-  pi_workspaces:
-  pi_tool_cache:
-  pi_agent_home:
+# All persistent data is bind-mounted from explicit host directories (zero Docker-managed named volumes).
