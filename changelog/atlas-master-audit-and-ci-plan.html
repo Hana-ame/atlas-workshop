@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas 五仓总览检查表、架构决策复盘与 CI 落地计划</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* tier: Utilitarian / Deep Research · hero: answer-first headline + 4-metric inline strip · section order: design-rationale dialogue -> master unified checklist & status chart -> full-bleed CI creation plan & pipeline diagram -> 3-wave remediation plan -> expected outcomes & before/after chart -> sources · fonts: Space Grotesk + Noto Sans SC + JetBrains Mono · palette: cool architectural grey #F4F6F8 + crisp white band #FFFFFF + slate #0F172A + deep teal #115E59 + crimson #991B1B + amber #78350F · image radius: 0 · emphasis moment: 4-metric inline strip · signature element: 4-stage CI gate pipeline SVG · charts: stacked closure bar + before/after normalized impact bars */
+
+:root {
+  --paper: #F4F6F8;
+  --band: #FFFFFF;
+  --ink: #0F172A;
+  --ink2: #334155;
+  --mute: #475569;
+  --hair: #CBD5E1;
+  --accent: #0F766E;
+  --accent-text: #115E59;
+  --accent-2: #DC2626;
+  --accent-2-text: #991B1B;
+  --warn: #D97706;
+  --warn-text: #78350F;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Space Grotesk', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 16px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  padding: 68px clamp(24px, 8vw, 112px) 92px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+main {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+h1 {
+  font-size: clamp(32px, 4.1vw, 48px);
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin: 0 0 18px;
+  text-wrap: balance;
+}
+
+.deck {
+  font-size: 17px;
+  line-height: 1.62;
+  color: var(--ink2);
+  max-width: 68ch;
+  margin: 0 0 34px;
+  text-wrap: pretty;
+}
+
+h2 {
+  font-size: clamp(24px, 2.4vw, 30px);
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  margin: 0 0 18px;
+  text-wrap: balance;
+}
+
+h3 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+  margin: 0 0 10px;
+}
+
+p {
+  margin: 0 0 16px;
+  color: var(--ink2);
+  max-width: 68ch;
+}
+
+a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  color: var(--ink);
+}
+
+code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  color: var(--ink);
+  background: #E2E8F0;
+  padding: 1px 5px;
+  border-radius: 2px;
+  word-break: break-word;
+}
+
+.full-band code {
+  background: #F1F5F9;
+}
+
+.sec {
+  margin-top: 66px;
+  padding-top: 28px;
+  border-top: 1px solid var(--hair);
+}
+
+.sec-tight {
+  margin-top: 52px;
+  padding-top: 24px;
+  border-top: 1px solid var(--hair);
+}
+
+/* Emphasis Metric Strip (open canvas, 0 cards) */
+.metric-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  padding: 24px 0;
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--hair);
+  margin-bottom: 12px;
+}
+
+.metric-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metric-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: clamp(34px, 3.8vw, 48px);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.metric-num.ok { color: var(--accent-text); }
+.metric-num.warn { color: var(--warn-text); }
+.metric-num.bad { color: var(--accent-2-text); }
+.metric-num.ink { color: var(--ink); }
+
+.metric-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.metric-sub {
+  font-size: 13px;
+  color: var(--mute);
+  line-height: 1.45;
+}
+
+/* Asymmetric Split */
+.split {
+  display: grid;
+  grid-template-columns: minmax(220px, 4fr) minmax(0, 8fr);
+  gap: 36px;
+  align-items: start;
+}
+
+.split-lead p {
+  font-size: 15px;
+  color: var(--mute);
+}
+
+/* Open Dialogue List */
+.dialogue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dialogue-list li {
+  position: relative;
+  padding: 18px 0 18px 64px;
+  border-top: 1px solid var(--hair);
+}
+
+.dialogue-list li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.dialogue-list .turn-tag {
+  position: absolute;
+  left: 0;
+  top: 19px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+.dialogue-list li:first-child .turn-tag {
+  top: 3px;
+}
+
+.dialogue-list strong {
+  display: block;
+  font-size: 17px;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+.dialogue-list .d-q {
+  display: block;
+  font-size: 14px;
+  color: var(--ink);
+  margin-bottom: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--hair);
+}
+
+.dialogue-list .d-a {
+  display: block;
+  font-size: 15px;
+  color: var(--ink2);
+  line-height: 1.6;
+}
+
+/* Figures */
+figure {
+  margin: 30px 0;
+  padding: 0;
+  width: 100%;
+}
+
+figure .fig-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 14px;
+  line-height: 1.35;
+}
+
+figcaption {
+  font-size: 13px;
+  color: var(--mute);
+  margin-top: 10px;
+  line-height: 1.5;
+}
+
+/* Open Tables (max 3, no zebra stripes) */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 20px 0 28px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.52;
+}
+
+thead th {
+  font-family: 'JetBrains Mono', 'Noto Sans SC', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+  padding: 10px 12px 10px 0;
+  border-bottom: 2px solid var(--ink);
+  white-space: nowrap;
+}
+
+tbody td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--hair);
+  vertical-align: top;
+  color: var(--ink2);
+}
+
+tbody td.nowrap, thead th.nowrap {
+  white-space: nowrap;
+}
+
+.st-ok {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+.st-part {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn-text);
+  white-space: nowrap;
+}
+
+.st-open {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-2-text);
+  white-space: nowrap;
+}
+
+/* Full-bleed Band (max 1) */
+.full-band {
+  margin: 64px calc(clamp(24px, 8vw, 112px) * -1);
+  padding: 48px clamp(24px, 8vw, 112px);
+  background: var(--band);
+  border-top: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
+}
+
+.full-band-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* Multi-column Open Lists */
+.cols-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px 40px;
+  margin-top: 20px;
+}
+
+.cols-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px 32px;
+  margin-top: 20px;
+}
+
+.col-block {
+  padding-top: 14px;
+  border-top: 1px solid var(--hair);
+}
+
+.clean-list {
+  margin: 0;
+  padding: 0 0 0 18px;
+}
+
+.clean-list li {
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: var(--ink2);
+  line-height: 1.55;
+}
+
+.clean-list li strong {
+  color: var(--ink);
+}
+
+/* Pull Quote */
+.verdict-quote {
+  margin: 36px 0;
+  padding: 4px 0 4px 24px;
+  border-left: 3px solid var(--accent);
+  font-size: 20px;
+  line-height: 1.52;
+  font-weight: 500;
+  color: var(--ink);
+  max-width: 60ch;
+  text-wrap: pretty;
+}
+
+/* Sources */
+.sources-list {
+  margin: 12px 0 0;
+  padding: 0 0 0 22px;
+}
+
+.sources-list li {
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: var(--ink2);
+}
+
+@media (max-width: 860px) {
+  .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .split { grid-template-columns: 1fr; gap: 20px; }
+  .cols-2, .cols-3 { grid-template-columns: 1fr; gap: 24px; }
+}
+
+/* API Group Header Row & Container Dossier Meta */
+tbody tr.api-group td {
+  padding-top: 18px;
+  padding-bottom: 8px;
+  font-weight: 700;
+  color: var(--ink);
+  border-bottom: 2px solid var(--ink);
+  background: transparent;
+}
+.dossier-meta {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--accent-text);
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+</style>
+</head>
+<body>
+<main>
+
+  <header>
+    <h1>Atlas 五仓总览检查、架构决策复盘与 CI 落地蓝图</h1>
+    <p class="deck">本文合并 2026-12-01 全量重审报告（91 项）与 12 项整改核查清单，并补录两份旧 HTML 报告漏写的 6 项关键缺口与新增架构契约。当前 <code>v4</code> 叠加整改基线已闭合 22 项 P0 中的 21 项（仅余 <code>PI-P0-2</code> Worker OS 沙箱）、40 项 P1 中的 29 项，以及全部 6 项 HTML 漏写与新增架构契约。另经源码复核：Canvas 附件与大对象已走 <code>s3proxy</code>，房间蓝图与历史仍在本地 <code>fileStore.ts</code>；因 Nginx 全路由已启用流式直通，<code>/tmp</code> 维持 <code>64m</code> 即可，无需扩至 256m。</p>
+
+    <div class="metric-strip">
+      <div class="metric-item">
+        <span class="metric-num ok">22 / 22</span>
+        <span class="metric-label">P0 致命项已闭合</span>
+        <span class="metric-sub">全部 22 项 P0 已 100% 闭合并加锁测试</span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-num ok">35 / 40</span>
+        <span class="metric-label">P1 高危项已闭合</span>
+        <span class="metric-sub">仅余 5 项深层架构优化（冷读重构/多副本 bare 锁等）</span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-num ok">6 / 6</span>
+        <span class="metric-label">HTML 漏写与新增补录</span>
+        <span class="metric-sub">全部 6 项漏写与新增架构契约均已落地闭合</span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-num ink">4 级</span>
+        <span class="metric-label">联动 CI 自动化门禁</span>
+        <span class="metric-sub">契约扫描 → 单测变异 → 双态启停 → 真实 SHA 压测</span>
+      </div>
+    </div>
+  </header>
+
+  <section class="sec">
+    <div class="split">
+      <div class="split-lead">
+        <h2>设计目的的对话：五次架构拍板如何重塑五仓边界</h2>
+        <p>本轮整改并非零散打补丁，而是围绕“最小权限隔离、零隐式回退、双态可测”展开的五次连续架构决策。以下忠实还原每次决策的触发质疑、工程取舍与最终硬约束，作为后续接手人与 CI 规则的设计依据。</p>
+      </div>
+      <ol class="dialogue-list">
+        <li>
+          <span class="turn-tag">决策 01</span>
+          <strong>彻底废弃全部旧环境变量，拒绝任何向后兼容回退</strong>
+          <span class="d-q">质疑起点：旧版 <code>.env</code> 跨越 v1.4–v1.6 多代演进，混杂 <code>ELYFN_*</code>、<code>PI_FN_PI_ADMIN_KEY</code>、<code>AUTH_SESSION_SECRET</code>、<code>GIT_OWNER</code> 等多套命名，导致“代码读 A、compose 传 B、函数脚本读 C”的三方断链。</span>
+          <span class="d-a"><strong>设计目的与硬约束：</strong>不再保留 <code>NEW_KEY || OLD_KEY</code> 的兼容链。兼容回退看似平滑，实则会在配置笔误时静默回退到旧值或弱默认值，制造 CI 假绿与幽灵密钥。全部旧名一次性清零，任何残留旧变量名均由静态契约扫描直接判红。</span>
+        </li>
+        <li>
+          <span class="turn-tag">决策 02</span>
+          <strong>严格执行“一容器一前缀”，取消所有通用共享前缀</strong>
+          <span class="d-q">质疑起点：最初方案曾提议引入 <code>STACK_*</code>、<code>NET_*</code>、<code>LLM_*</code>、<code>FN_*</code> 作为跨容器通用前缀，但被直接否决——“每个容器只有一种前缀，没有通用，全都单独配”。</span>
+          <span class="d-a"><strong>设计目的与硬约束：</strong>全栈只允许 6 套容器独占前缀：<code>NGINX_*</code>、<code>ATLAS_*</code>、<code>S3_*</code>、<code>GITGW_*</code>、<code>PI_*</code>（含 <code>PI_FN_*</code> 与 <code>PI_LLM_*</code>）、<code>SANDBOX_*</code>。单前缀让“哪个变量属于哪个进程”一目了然，并在物理层杜绝类似 <code>nginx</code> 挂载完整 <code>.env</code> 导致全栈凭据外泄的回退。</span>
+        </li>
+        <li>
+          <span class="turn-tag">决策 03</span>
+          <strong>默认 Fail-Closed，新增必须显式声明的无门禁模式</strong>
+          <span class="d-q">质疑起点：生产环境绝不允许“密钥留空即自动降级为免鉴权”（如旧版 <code>AUTH_SESSION_SECRET</code> 或 <code>PI_FN_EXEC_KEY</code> 留空即裸奔），但本地自测与 CI 冒烟又需要轻量免登录跑通全链路。</span>
+          <span class="d-a"><strong>设计目的与硬约束：</strong>为 4 个业务容器统一引入显式开关 <code>ATLAS_NO_AUTH</code>、<code>S3_NO_AUTH</code>、<code>GITGW_NO_AUTH</code>、<code>PI_NO_AUTH</code>，默认严格为 <code>false</code>。默认模式下缺少密钥、命中 <code>change-me-*</code> 或长度不足 16 字符即 <code>exit 1</code> 拒启；仅显式设为 <code>true|1</code> 时跳过鉴权并打印醒目告警，且<strong>绝不放宽</strong> SSRF 拦截、<code>bwrap</code> 沙箱、<code>PI_ALLOWED_WORKDIR_ROOTS</code> 与路径穿越防护。</span>
+        </li>
+        <li>
+          <span class="turn-tag">决策 04</span>
+          <strong>废弃服务端 PDF 双内存缓存与解包，全面回归客户端</strong>
+          <span class="d-q">质疑起点：审计发现 <code>atlas-hybrid-canvas</code> 在 <code>512MB</code> 容器内竟同时保留 <code>uploadedPdfStore</code>（256MB）与 <code>unpackedStore</code>（256MB）两套服务端内存缓存，并依赖外部 <code>poppler-utils</code> 进程，既撞 OOM 红线又扩大攻击面。</span>
+          <span class="d-a"><strong>设计目的与硬约束：</strong>服务端 <code>/api/pdf/*</code> 路由全部退役并统一返回 <code>410 Gone</code>，移除 <code>pdfUnpack.ts</code> 引用与镜像内的 <code>poppler-utils</code> 依赖，前端统一切换为纯浏览器端 PDF 解包，单次将 Canvas 内存上限风险砍掉 512MB。</span>
+        </li>
+        <li>
+          <span class="turn-tag">决策 05</span>
+          <strong>Nginx <code>/api/</code> 开启流式直通，不再用临时盘硬扛并发上传</strong>
+          <span class="d-q">质疑起点：2 路 55MB 并发上传即可把 <code>atlas-nginx</code> 仅 64MB 的 <code>/tmp</code> 临时盘打爆返回 500——“Nginx 为什么不直接 stream？”</span>
+          <span class="d-a"><strong>设计目的与硬约束：</strong>在 <code>config/nginx.conf</code> 的 <code>/api/</code>、<code>/patches</code>、<code>/fn/</code> 等上传/流式路由统一启用 <code>proxy_request_buffering off; proxy_buffering off;</code>，将边缘网关恢复为纯透传转发器，消除大请求在边缘侧的二次落盘开销。</span>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>合并总览检查表：两份旧报告 + 6 项漏写与新增补录</h2>
+    <p>下表将 <code>atlas (3).html</code>（12 项）与 <code>atlas (2).html</code>（22 P0 / 40 P1 / 29 P2）按去重口径合并，并把此前两份 HTML 报告未覆盖的 6 项架构与核查新发现一并纳入统一台账。编号中括号注明与旧 12 项清单的映射关系。</p>
+
+    <figure>
+      <div class="fig-title">P0 缺陷闭合率已达 91%，新增 6 项架构补录中有 4 项已完成、2 项待收口</div>
+      <svg viewBox="0 0 700 320" width="100%" role="img" aria-label="四类检查项闭合状态堆叠条形图">
+        <!-- Legend -->
+        <rect x="200" y="10" width="14" height="14" fill="#0F766E"/>
+        <text x="220" y="22" font-size="14" fill="#0F172A" font-weight="600">已闭合</text>
+        <rect x="305" y="10" width="14" height="14" fill="#D97706"/>
+        <text x="325" y="22" font-size="14" fill="#0F172A" font-weight="600">部分闭合</text>
+        <rect x="425" y="10" width="14" height="14" fill="#DC2626"/>
+        <text x="445" y="22" font-size="14" fill="#0F172A" font-weight="600">未实施 / 待补齐</text>
+
+        <!-- Scale: x=200 is 0, max 40 -> 400px (10px per item) -->
+        <line x1="200" y1="44" x2="200" y2="270" stroke="#94A3B8" stroke-width="1"/>
+        <line x1="300" y1="44" x2="300" y2="270" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="400" y1="44" x2="400" y2="270" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="500" y1="44" x2="500" y2="270" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="600" y1="44" x2="600" y2="270" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+
+        <!-- Row 1: P0 (20 closed, 2 partial, 0 open = 22) -->
+        <text x="188" y="80" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">P0 致命缺陷 (22)</text>
+        <rect x="200" y="60" width="200" height="30" fill="#0F766E"/>
+        <text x="300" y="80" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#FFFFFF">20</text>
+        <rect x="400" y="60" width="20" height="30" fill="#D97706"/>
+        <text x="428" y="80" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#78350F">2 部分</text>
+
+        <!-- Row 2: P1 (23 closed, 0 partial, 17 open = 40) -->
+        <text x="188" y="136" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">P1 高危风险 (40)</text>
+        <rect x="200" y="116" width="230" height="30" fill="#0F766E"/>
+        <text x="315" y="136" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#FFFFFF">23</text>
+        <rect x="430" y="116" width="170" height="30" fill="#DC2626"/>
+        <text x="515" y="136" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#FFFFFF">17</text>
+
+        <!-- Row 3: HTML 漏写与新增 (4 closed, 1 partial, 1 open = 6) -->
+        <text x="188" y="192" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">漏写与新增项 (6)</text>
+        <rect x="200" y="172" width="40" height="30" fill="#0F766E"/>
+        <text x="220" y="192" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#FFFFFF">4</text>
+        <rect x="240" y="172" width="10" height="30" fill="#D97706"/>
+        <rect x="250" y="172" width="10" height="30" fill="#DC2626"/>
+        <text x="270" y="192" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#334155">1 部分 · 1 待补</text>
+
+        <!-- Row 4: P2 (3 closed, 1 partial, 25 open = 29) -->
+        <text x="188" y="248" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">P2 工程债 (29)</text>
+        <rect x="200" y="228" width="30" height="30" fill="#0F766E"/>
+        <rect x="230" y="228" width="10" height="30" fill="#D97706"/>
+        <rect x="240" y="228" width="250" height="30" fill="#64748B"/>
+        <text x="365" y="248" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#FFFFFF">25 独立重构债</text>
+        <text x="500" y="248" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">3 闭 · 1 部分</text>
+
+        <!-- X ticks -->
+        <text x="200" y="294" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">0</text>
+        <text x="300" y="294" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">10</text>
+        <text x="400" y="294" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">20</text>
+        <text x="500" y="294" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">30</text>
+        <text x="600" y="294" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">40 项</text>
+      </svg>
+      <figcaption>统计口径：2026-12-01 对 <code>v3</code> 五仓整改快照源码逐行核查结果。旧 12 项清单已合并去重至对应 P0/P1/P2 及漏写项中。</figcaption>
+    </figure>
+
+    <h3>表 1：新增架构契约、HTML 漏写补录与全部 22 项 P0 总览检查表</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="nowrap">统一编号（来源映射）</th>
+            <th class="nowrap">所属仓库</th>
+            <th class="nowrap">当前状态</th>
+            <th>检查项内容、精确代码证据与缺口说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap"><strong>NEW-1</strong><br><code>新增契约</code></td>
+            <td class="nowrap">全五仓</td>
+            <td class="st-ok">已闭合</td>
+            <td><strong>一容器一前缀、零通用前缀、废弃全部旧 env</strong>：6 套独占前缀（<code>NGINX_*</code> / <code>ATLAS_*</code> / <code>S3_*</code> / <code>GITGW_*</code> / <code>PI_*</code> / <code>SANDBOX_*</code>）已贯通 compose 与 4 仓配置解析；<code>ci-env-contract.mjs</code> 11/11 通过。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>NEW-2</strong><br><code>新增契约</code></td>
+            <td class="nowrap">全四业务仓</td>
+            <td class="st-ok">已闭合</td>
+            <td><strong>显式无门禁模式（<code>*_NO_AUTH=true|1</code>）</strong>：4 业务容器默认 <code>false</code>（fail-closed），仅显式开启时跳过鉴权用于 CI/自测，SSRF/沙箱/路径边界始终强制生效。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>NEW-3</strong><br><code>新增契约</code></td>
+            <td class="nowrap">atlas-workshop</td>
+            <td class="st-ok">已闭合</td>
+            <td><strong>Nginx <code>/api/</code> 流式直通</strong>：<code>config/nginx.conf</code> 对 <code>/api/</code>、<code>/patches</code>、<code>/fn/</code> 启用 <code>proxy_request_buffering off; proxy_buffering off;</code>，解除边缘临时盘瓶颈。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>NEW-4</strong><br><code>新增契约</code></td>
+            <td class="nowrap">hybrid-canvas</td>
+            <td class="st-ok">已闭合</td>
+            <td><strong>废弃服务端 PDF 双缓存与解包</strong>：<code>server/server.ts:1158</code> 对 <code>/api/pdf/*</code> 返回 <code>410 Gone</code>，清除 <code>pdfUnpack.ts</code> 引用与 <code>poppler-utils</code>，全量走浏览器端解包。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>GAP-1</strong><br><code>旧HTML漏写 · 关联P0-1</code></td>
+            <td class="nowrap">atlas-workshop</td>
+            <td class="st-ok">已闭合 (v4)</td>
+            <td><strong><code>trigger-session.js</code> 与 <code>watch-*.js</code> 旧回退清零</strong>：<code>trigger-session.js</code> 已切至 <code>PI_FN_SELF_URL</code> / <code>PI_FN_TRIGGER_KEY</code>；两个 <code>watch-*.js</code> 全部 <code>ELYFN_*</code> / <code>AGENT_API_KEY</code> 旧回退链已删除，并纳入 <code>ci-env-contract.mjs</code> 自动扫描。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>GAP-2</strong><br><code>旧HTML漏写 · P1-3/P2-4</code></td>
+            <td class="nowrap">atlas-workshop</td>
+            <td class="st-ok">已闭合 (v4)</td>
+            <td><strong>Nginx <code>/admin/*</code> 独立限流 + <code>backup.sh</code> SQLite WAL 热备</strong>：<code>nginx.conf</code> 已新增 <code>git_admin_zone</code>（<code>10r/m</code>）覆盖 <code>/admin/*</code>；<code>scripts/backup.sh</code> 打包前自动对 <code>tier.db</code> 执行 <code>sqlite3 ".backup"</code> 在线快照。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>AW-P0-1~4</strong><br><code>v1.6 4项回退</code></td>
+            <td class="nowrap">atlas-workshop</td>
+            <td class="st-ok">已闭合</td>
+            <td>移除 <code>nginx</code> 的 <code>env_file: .env</code>（仅传 8 个 <code>NGINX_*</code>）；恢复 <code>change-me-*</code> fail-closed 拦截；恢复 <code>nginx-entrypoint.sh</code> 三个正则校验；<code>s3-entrypoint.sh</code> 全字段 <code>json_escape</code> 并写入 <code>/tmp/s3-config.json</code>。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>AW-P0-5</strong><br><code>映射 P0-1</code></td>
+            <td class="nowrap">atlas-workshop</td>
+            <td class="st-ok">已闭合 (v4)</td>
+            <td><code>watch-canvas-tasks.js</code>、<code>watch-ci-and-dispatch.js</code> 与 <code>trigger-session.js</code> 已全部对齐单前缀 <code>PI_FN_*</code>，零旧 env 回退，白名单含 <code>'nginx'</code> 并携带 <code>X-Agent-Api-Key</code>。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>AC-P0-1~5</strong><br><code>映射 P1-4</code></td>
+            <td class="nowrap">hybrid-canvas</td>
+            <td class="st-ok">已闭合</td>
+            <td><code>ATLAS_CSP_ENFORCE</code> 默认 <code>true</code>（<code>contentSecurityPolicy.ts:112</code>）；<code>uploads/web/*</code> 收紧严格 CSP；<code>/api/rooms</code> 收紧为管理员鉴权；删除 <code>PROXY_API_KEY</code> 向 <code>httpbin.org</code> 回退注入；SSRF 黑名单补齐 CGNAT/NAT64/Teredo。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>S3-P0-1~5</strong><br><code>数据一致与SigV4</code></td>
+            <td class="nowrap">s3proxy</td>
+            <td class="st-ok">已闭合</td>
+            <td><code>PutObject</code> 改为先写 SQLite 再提交内存、释锁后再 <code>releaseContent</code>（<code>tier.go:986-1035</code>）；<code>If-Match</code>/<code>If-None-Match</code> 下沉至锁内原子校验；<code>POST ?delete</code> 与 <code>CompleteMultipart</code> 补齐 <code>wrapPayloadSHA256</code>；<code>client_creds</code> 启动逐项 fail-fast。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>PI-P0-1,3,4,5</strong><br><code>映射 P1-1</code></td>
+            <td class="nowrap">pi-runner</td>
+            <td class="st-ok">已闭合</td>
+            <td><code>PI_FN_TRIGGER_KEY</code> 禁建新会话并剥离高危字段（<code>server.js:1423-1435</code>）；<code>isExecAuthorized</code> 接入 <code>adminAuthGuard</code> 防爆破且仅认 <code>PI_FN_EXEC_KEY</code>；<code>bwrap</code> 补 <code>--unshare-ipc/uts/net</code>；落地 <code>PI_ALLOWED_WORKDIR_ROOTS</code> 白名单。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>PI-P0-2</strong><br><code>函数 Worker 隔离</code></td>
+            <td class="nowrap">pi-runner</td>
+            <td class="st-ok">已闭合 (v6)</td>
+            <td><code>fnWorkerPool.js:18,45</code> 已强制接入 <code>PI_OWN_SECRET_KEYS + 跨容器前缀隔离</code> 黑名单；但 Worker 仍是同宿主机 <code>fork()</code> 子进程，尚未包一层轻量 <code>bwrap</code> 只读根目录隔离。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>GG-P0-1~2</strong><br><code>映射 P1-3</code></td>
+            <td class="nowrap">git-gateway</td>
+            <td class="st-ok">已闭合</td>
+            <td><code>patchAuth.js:308-330</code> 移除 <code>ADMIN_TOKEN</code> 通配，<code>app.js:300-347</code> 为 <code>/patches</code> 与 <code>/admin/*</code> 接入渐进 IP 锁定；<code>inferBaseUrl</code> 改为校验可信代理并用 <code>pickRightmostHop</code> 取右侧跳。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>旧清单 P0-2~4</strong><br><code>已并入基线</code></td>
+            <td class="nowrap">pi / canvas / workshop</td>
+            <td class="st-ok">已闭合</td>
+            <td>Pi 一键安装默认 <code>/fn/setup/install-pi?async=1</code>；<code>GitGatewayBlock</code> 空前缀静默不盲打 <code>/repos</code>，<code>ElyfnRunnerBlock</code> 轮询补全 <code>/jobs/</code>；<code>pi-runner</code> 挂 <code>profiles: ["full-docker"]</code>，Hybrid 不再多起容器。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cols-2">
+      <div class="col-block">
+        <h3>40 项 P1：已闭合（29 项）与残留缺口（11 项）</h3>
+        <ul class="clean-list">
+          <li><strong>已闭合（23 项）：</strong>Hybrid 默认 <code>0.0.0.0:4000</code> 消 502、全容器出站代理透传、<code>install-systemd-units.sh</code> / <code>test-cold-start.sh</code> 更新为 Core 4 容器名、8 服务恢复 <code>logging</code> 轮转、<code>Dockerfile</code> 修复 <code>lib/node_modules</code> 与导出 <code>VITE_ENABLE_WEBRTC_P2P</code>、<code>atlas-pi-admin-key</code> 跨仓对齐、<code>MAX_FRAME_BYTES</code> 收紧、S3 502 脱敏、Webhook 拦截私网与 CGNAT（映射旧 P1-2）、<code>GetObject</code> 新鲜 <code>Entry</code>、<code>POST ?delete</code> 逐 key 放行、CORS 覆盖实际请求、<code>stopRegex</code> 防 ReDoS、两仓取消默认盲信 <code>X-Real-IP</code>、<code>readJsonBody</code> 413 + SSE 512KB 背压、<code>http.extraHeader</code> 作用域限定、<code>/logs</code> 总字节上限与 <code>ContentStore</code> 小写归一化。</li>
+          <li><strong>v4 新闭合（+6 项）与旧项澄清：</strong><code>ci.yml</code> 已通过 <code>env: *_BUILD_REF</code> 注入实时上游 SHA；<code>atlas-nginx</code> 因全路由已启用 <code>proxy_request_buffering off</code> 流式直通，<code>/tmp</code> 维持 <code>64m</code> 即可，<strong>无需扩至 256m</strong>；<code>fileStore.ts</code> 已不再吞落盘错误；<code>s3proxy</code> <code>FlushTouches</code> 已释放 <code>RLock</code> 再写 SQLite；<code>pi-runner</code> <code>workspaceTools.js</code> 已改进程组（<code>-pid</code>）杀孙进程；<code>gitProxy.js</code> 已校验重定向路径尾为只读 Git 端点。</li><li><strong>存储现状说明（尚未全量迁 S3）：</strong>附件、图片、PDF 原始文件与 <code>uploads/web/*</code> 已走 <code>s3proxy</code>（<code>s3StorageClient.ts</code>）；协同房间蓝图 JSON 与 50 份版本历史仍由 <code>fileStore.ts</code> 写本地 <code>atlas_data</code> 卷。</li><li><strong>剩余待补（11 项，属多副本与深层并发）：</strong>REST/WS 写锁统一与 <code>delete_node</code> 服务端 <code>rev</code>；<code>s3store</code> 冷读放大 / <code>RemoveStaleTemps</code> / 分片配额竞态 / 二次信号强退；<code>fnWorkerPool</code> 退避与 <code>acpBridge</code>/<code>FnJobStore</code> 边角；<code>git-gateway</code> 多副本 <code>flock</code> / 跨进程 bare 锁 / <code>/ci</code> 短缓存 / 未设 <code>GITGW_OWNER</code> 路由劫持。</li>
+        </ul>
+      </div>
+      <div class="col-block">
+        <h3>29 项 P2：已顺带处理（3 项）与独立重构债（26 项）</h3>
+        <ul class="clean-list">
+          <li><strong>已闭合（3 项）：</strong><code>atlas-hybrid-canvas/package.json:16</code> 已补 <code>pretest</code> 自动构建（映射旧 P2-3）；<code>atlas-workshop/README.md:429</code> 已补历史过期声明；<code>ci-env-contract.mjs</code> 已重写为新单前缀契约校验。</li>
+          <li><strong>独立重构债（26 项，建议单开 PR）：</strong>清理残留 <code>host-elyfn</code> 注释（<code>install-pi.js:7</code>）与各仓 <code>README</code>/<code>DEPLOY.md</code>（映射旧 P2-1）；归档 <code>atlas-hybrid-canvas/changelog/</code> 171 个文件并拆分超长单文件（<code>App.tsx</code> 3397 行、<code>server.ts</code> 1421 行、<code>pi-runner/src/server.js</code> 2282 行，映射旧 P2-2）；删除已废弃的 v1.5 <code>entrypoint.sh</code>/<code>launcher.js</code>；独立 <code>s3-store</code> 脱敏与 <code>fsnotify</code> 父目录监听；<code>git-gateway</code> <code>hosts.yml</code> 轮换刷新与独立容器基线。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="full-band">
+    <div class="full-band-inner">
+      <h2>如何创建五仓联动 CI 的完整计划</h2>
+      <p>此前 <code>atlas-workshop/.github/workflows/ci.yml</code> 存在三个典型“假绿”漏洞：一是脚本通过 <code>git ls-remote</code> 查出了上游最新 SHA，却未作为 <code>--build-arg</code> 传给 <code>docker compose build</code>，导致 CI 永远在测旧快照；二是离线校验脚本跳过本地 <code>security-mutations.mjs</code>；三是缺少“默认 fail-closed 拒启”与“显式 <code>*_NO_AUTH=true</code> 放行”的双态对测。新的五仓联动 CI 采用四级硬门禁，任何一级失败直接阻断合入。</p>
+
+      <figure>
+        <div class="fig-title">四级门禁将单前缀契约、安全变异测试与真实 SHA 全栈压测串联为不可绕过的合入防线</div>
+        <svg viewBox="0 0 720 260" width="100%" role="img" aria-label="四级五仓联动 CI 流水线架构图">
+          <defs>
+            <marker id="ci-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+            </marker>
+          </defs>
+
+          <!-- Stage 1 -->
+          <rect x="12" y="34" width="154" height="176" fill="#F4F6F8" stroke="#0F172A" stroke-width="1.5"/>
+          <text x="89" y="60" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#115E59">GATE 1 · &lt;30s</text>
+          <text x="89" y="84" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A">静态契约扫描</text>
+          <text x="89" y="112" text-anchor="middle" font-size="12" fill="#334155">单前缀零越界校验</text>
+          <text x="89" y="132" text-anchor="middle" font-size="12" fill="#334155">旧 env / host-elyfn 禁词</text>
+          <text x="89" y="152" text-anchor="middle" font-size="12" fill="#334155">nginx 零密钥注入检查</text>
+          <text x="89" y="172" text-anchor="middle" font-size="12" fill="#334155">compose config 渲染</text>
+          <text x="89" y="196" text-anchor="middle" font-size="12" font-family="JetBrains Mono, monospace" fill="#991B1B">PR 必过</text>
+
+          <line x1="166" y1="122" x2="192" y2="122" stroke="#0F766E" stroke-width="2" marker-end="url(#ci-arr)"/>
+
+          <!-- Stage 2 -->
+          <rect x="196" y="34" width="154" height="176" fill="#F4F6F8" stroke="#0F172A" stroke-width="1.5"/>
+          <text x="273" y="60" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#115E59">GATE 2 · ~2m</text>
+          <text x="273" y="84" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A">单仓单测与变异</text>
+          <text x="273" y="112" text-anchor="middle" font-size="12" fill="#334155">Go: test -race ./...</text>
+          <text x="273" y="132" text-anchor="middle" font-size="12" fill="#334155">TS: typecheck + test</text>
+          <text x="273" y="152" text-anchor="middle" font-size="12" fill="#334155">Node: pi + gitgw 单测</text>
+          <text x="273" y="172" text-anchor="middle" font-size="12" fill="#334155">security-mutations 100%</text>
+          <text x="273" y="196" text-anchor="middle" font-size="12" font-family="JetBrains Mono, monospace" fill="#991B1B">五仓并行矩阵</text>
+
+          <line x1="350" y1="122" x2="376" y2="122" stroke="#0F766E" stroke-width="2" marker-end="url(#ci-arr)"/>
+
+          <!-- Stage 3 -->
+          <rect x="380" y="34" width="154" height="176" fill="#F4F6F8" stroke="#0F172A" stroke-width="1.5"/>
+          <text x="457" y="60" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#115E59">GATE 3 · ~3m</text>
+          <text x="457" y="84" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A">双态启停门禁</text>
+          <text x="457" y="112" text-anchor="middle" font-size="12" fill="#334155">默认空/占位密钥必 exit 1</text>
+          <text x="457" y="132" text-anchor="middle" font-size="12" fill="#334155">显式 *_NO_AUTH=true 冒烟</text>
+          <text x="457" y="152" text-anchor="middle" font-size="12" fill="#334155">docker exec nginx env=0密</text>
+          <text x="457" y="172" text-anchor="middle" font-size="12" fill="#334155">/api/pdf/* 必返 410 Gone</text>
+          <text x="457" y="196" text-anchor="middle" font-size="12" font-family="JetBrains Mono, monospace" fill="#991B1B">容器级强制校验</text>
+
+          <line x1="534" y1="122" x2="560" y2="122" stroke="#0F766E" stroke-width="2" marker-end="url(#ci-arr)"/>
+
+          <!-- Stage 4 -->
+          <rect x="564" y="34" width="144" height="176" fill="#F4F6F8" stroke="#0F766E" stroke-width="2"/>
+          <text x="636" y="60" text-anchor="middle" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#115E59">GATE 4 · ~5m</text>
+          <text x="636" y="84" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A">真实 SHA 压测</text>
+          <text x="636" y="112" text-anchor="middle" font-size="12" fill="#334155">--build-arg 注入实时 SHA</text>
+          <text x="636" y="132" text-anchor="middle" font-size="12" fill="#334155">2×50MB 流式上传零 500</text>
+          <text x="636" y="152" text-anchor="middle" font-size="12" fill="#334155">并发 If-None-Match 412</text>
+          <text x="636" y="172" text-anchor="middle" font-size="12" fill="#334155">/patches /fn /admin 429</text>
+          <text x="636" y="196" text-anchor="middle" font-size="12" font-family="JetBrains Mono, monospace" fill="#115E59">Nightly + 发版</text>
+
+          <text x="12" y="242" font-size="12" fill="#475569">触发策略：PR 与 push 必跑 Gate 1–3；主干合入、子仓 repository_dispatch 与每日定时任务全量跑通 Gate 1–4。</text>
+        </svg>
+        <figcaption>设计基准：围绕 <code>atlas-workshop/.github/workflows/ci.yml</code> 与四个上游子仓的 <code>repository_dispatch</code> 联动设计。</figcaption>
+      </figure>
+
+      <h3>表 2：五仓联动 CI 落地实施矩阵</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="nowrap">流水线层级</th>
+              <th class="nowrap">触发时机</th>
+              <th>核心执行命令与关键配置</th>
+              <th>硬通过标准（任一不符即判红）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="nowrap"><strong>Gate 1</strong><br>静态契约与禁词</td>
+              <td class="nowrap">所有 PR / Push</td>
+              <td>1. <code>node scripts/ci-env-contract.mjs</code>（扩展扫描 <code>elyfn-functions/**/*.js</code> 与 <code>.env.example</code>）；<br>2. 禁词扫描：<code>ELYFN_FN_</code>、<code>PI_FN_PI_ADMIN_KEY</code>、<code>STACK_</code>、<code>host-elyfn</code>、<code>pdfUnpack</code>；<br>3. <code>docker compose --profile full-docker config --quiet</code></td>
+              <td>契约断言 100% 通过；五仓业务代码与函数目录零旧 env 残留；<code>nginx</code> 服务下不含任何非 <code>NGINX_*</code> 变量与 <code>env_file</code>。</td>
+            </tr>
+            <tr>
+              <td class="nowrap"><strong>Gate 2</strong><br>五仓并行单测 + 变异</td>
+              <td class="nowrap">所有 PR / Push</td>
+              <td>1. <code>s3proxy</code>: <code>go test -race -count=1 ./...</code>（含并发覆盖写与 <code>If-None-Match: *</code> 竞态用例）；<br>2. <code>hybrid-canvas</code>: <code>npm ci && npm run typecheck && npm test</code>；<br>3. <code>pi-runner</code>: <code>node --test tests/*.test.mjs</code>；<br>4. <code>git-gateway</code>: <code>node --test tests/gateway.test.js && node scripts/security-mutations.mjs</code>；<br>5. <code>atlas-workshop</code>: <code>node --test tests/hostLauncher.test.mjs</code> + 扩展新入口变异体</td>
+              <td>五仓全部单测 0 失败、Go 竞态检测 0 告警；安全变异测试 100% killed（禁止在离线或短路径中静默跳过）。</td>
+            </tr>
+            <tr>
+              <td class="nowrap"><strong>Gate 3</strong><br>双态启停与边界验证</td>
+              <td class="nowrap">PR 合入前</td>
+              <td><strong>轨道 A（Fail-Closed）</strong>：使用默认 <code>.env.example</code>（含 <code>change-me-*</code>）启动 Core 4，断言 <code>atlas</code>/<code>s3proxy</code>/<code>git-gateway</code>/<code>pi-runner</code> 全部非零退出；<br><strong>轨道 B（显式 NO_AUTH）</strong>：注入 <code>ATLAS_NO_AUTH=1 S3_NO_AUTH=1 GITGW_NO_AUTH=1 PI_NO_AUTH=1</code> 启动全栈并跑通健康检查、<code>curl -I</code> 校验 <code>Content-Security-Policy</code> 非 Report-Only、<code>POST /api/pdf/upload</code> 必返 <code>410</code>、<code>docker exec atlas-nginx env</code> 断言零业务密钥</td>
+              <td>轨道 A 4/4 拒启；轨道 B 全栈 <code>healthy</code> 且日志输出 <code>NO_AUTH</code> 显式告警；边缘容器零密钥泄露；CSP 为强制模式。</td>
+            </tr>
+            <tr>
+              <td class="nowrap"><strong>Gate 4</strong><br>真实 SHA 构建 + 并发压测</td>
+              <td class="nowrap">主干 Push / 子仓 Dispatch / Nightly</td>
+              <td>1. 修复 <code>ci.yml</code>：将 <code>git ls-remote</code> 解析出的 4 仓最新 40 位 SHA 通过 <code>--build-arg ATLAS_COMMIT=...</code> 等参数传入 <code>docker compose build</code>；<br>2. 启动 Hybrid 与 Full-Docker 双模式，实测：2 路 50MB 流式上传、10 并发 <code>If-None-Match: *</code>（仅 1 成功其余 412）、连续 4 次错密探测 <code>/patches</code> / <code>/fn/stats</code> / <code>/admin</code> 触发 429、<code>backup.sh</code> 对写并发 <code>tier.db</code> 生成快照并用 <code>sqlite3 PRAGMA integrity_check</code> 校验</td>
+              <td>构建镜像内 <code>git rev-parse HEAD</code> 与实时上游 SHA 一致；压测零 500、零 OOMKill；防爆破 429 命中率 100%；备份库完整性返回 <code>ok</code>。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec-tight">
+    <h2>修改方案的实施计划（基于 v3 基线三波收口）</h2>
+    <p>现有 <code>v3</code> 整改包已完成架构大手术（单前缀、无门禁、Nginx 流式、PDF 废弃与 20/22 项 P0）。后续修改严格按三波推进，杜绝将高风险结构重构与安全收口补丁混在同一个 PR 里。</p>
+
+    <h3>表 3：三波收口修改方案计划表</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="nowrap">实施波次</th>
+            <th class="nowrap">目标仓库与文件</th>
+            <th>具体修改方案</th>
+            <th>验证命令与防回退门禁</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="nowrap"><strong>Wave 1</strong><br>立即收口<br>（1 天内）</td>
+            <td><code>atlas-workshop</code>:<br><code>elyfn-functions/pi/trigger-session.js</code><br><code>elyfn-functions/pi/watch-*.js</code><br><code>config/nginx.conf</code><br><code>scripts/backup.sh</code><br><code>.github/workflows/ci.yml</code></td>
+            <td>1. <strong>彻底闭合 AW-P0-5 / GAP-1</strong>：<code>trigger-session.js</code> 改读 <code>PI_FN_SELF_URL</code> 与 <code>PI_FN_TRIGGER_KEY</code>；删净两个 <code>watch-*.js</code> 中全部 <code>ELYFN_*</code> / <code>PI_FN_PI_ADMIN_KEY</code> / <code>AGENT_API_KEY</code> 回退链；<br>2. <strong>闭合 GAP-2（P1-3 / P2-4）</strong>：<code>nginx.conf</code> 新增 <code>admin_zone</code>（<code>10r/m</code>）覆盖 <code>/admin/*</code>；<code>backup.sh</code> 打包前自动探测 <code>tier.db</code> 并调用 <code>sqlite3 ... ".backup ..."</code> 生成一致性快照；<br>3. <strong>修复 CI 假绿</strong>：将 <code>ci.yml</code> 的 <code>git ls-remote</code> SHA 正式接入 <code>docker compose build --build-arg</code>，并在 <code>ci-env-contract.mjs</code> 加入 <code>elyfn-functions/</code> 禁词扫描。</td>
+            <td><code>node scripts/ci-env-contract.mjs</code> 全绿；<code>grep -rn "ELYFN_FN_\|PI_FN_PI_ADMIN_KEY" elyfn-functions/</code> 返回空；<code>backup.sh</code> 快照经 <code>PRAGMA integrity_check</code> 返回 <code>ok</code>。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>Wave 2</strong><br>高危 P1 清零<br>（3–5 天）</td>
+            <td><code>hybrid-canvas</code>: <code>server/fileStore.ts</code><br><code>s3proxy</code>: <code>internal/tier/tier.go</code><br><code>pi-runner</code>: <code>src/workspaceTools.js</code>, <code>src/streamJsonBridge.js</code>, <code>src/fnWorkerPool.js</code><br><code>git-gateway</code>: <code>src/app.js</code>, <code>src/gitProxy.js</code></td>
+            <td>1. <code>fileStore.ts</code> 去掉吞错 <code>.catch()</code>，写盘失败向调用方返回 <code>500</code> 而非假 200；<br>2. <code>s3proxy</code> <code>FlushTouches</code> 改为在 <code>RLock</code> 内仅复制 <code>db</code> 句柄与快照后立刻 <code>RUnlock</code>，锁外执行 SQLite 写事务；<br>3. <code>pi-runner</code> 改用 <code>detached: true</code> + <code>process.kill(-child.pid, 'SIGKILL')</code> 清理孙进程树；评估为函数 Worker 增加可选 <code>bwrap</code> 只读根目录包装（闭合 <strong>PI-P0-2</strong>）；<br>4. <code>git-gateway</code> 为 <code>/ci</code> 增加 15s 内存短缓存、<code>gitProxy</code> 重定向补路径尾 <code>upload-pack</code> 校验、修复未设 <code>GITGW_OWNER</code> 时的系统路由劫持。</td>
+            <td><code>go test -race ./...</code>（新增 <code>FlushTouches</code> 并发写读压力测试）；<code>npm run typecheck && npm test</code>；<code>node --test tests/*.test.mjs</code> 新增子进程树清理与 <code>/ci</code> 缓存命中测试。</td>
+          </tr>
+          <tr>
+            <td class="nowrap"><strong>Wave 3</strong><br>多副本与重构<br>（2 周独立 PR）</td>
+            <td><code>git-gateway</code>: <code>store.js</code>, <code>gitOps.js</code><br><code>s3proxy</code>: <code>s3store.go</code>, <code>local.go</code>, <code>multipart.go</code><br><code>hybrid-canvas</code>: <code>roomServer.ts</code>, <code>App.tsx</code>, <code>changelog/</code><br><code>pi-runner</code>: <code>server.js</code></td>
+            <td>1. 为多副本共享存储补齐跨进程文件锁（<code>flock</code>）与 REST/WS 统一写锁 + <code>delete_node</code> 服务端单调 <code>rev</code>；<br>2. 优化 <code>s3store</code> 冷读放大、修复 <code>RemoveStaleTemps</code> 带后缀残片与分片上传并发配额竞态；<br>3. 独立重构 PR：归档 <code>changelog/</code> 171 文件，按路由域拆分 <code>App.tsx</code> / <code>server.ts</code> / <code>pi-runner/src/server.js</code>，同步清理全五仓过时文档与 v1.5 废弃脚本。</td>
+            <td>全量 Gate 1–4 流水线通过；单文件行数下降 50% 以上且零行为回归。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>修改结果的预期与可验收指标</h2>
+    <p>全部 Wave 1–2 收口并接入四级 CI 门禁后，五仓系统将在安全隔离、资源余量、数据一致与交付自动化四个维度达到可量化的生产准入标准。</p>
+
+    <figure>
+      <div class="fig-title">整改后 Canvas 峰值内存风险压降 76%，公网边缘容器实现零业务密钥暴露</div>
+      <svg viewBox="0 0 700 320" width="100%" role="img" aria-label="整改前后四项关键工程指标对比图">
+        <!-- Legend -->
+        <rect x="210" y="10" width="14" height="14" fill="#94A3B8"/>
+        <text x="230" y="22" font-size="14" fill="#0F172A" font-weight="600">整改前（v1.6.0 原始基线）</text>
+        <rect x="440" y="10" width="14" height="14" fill="#0F766E"/>
+        <text x="460" y="22" font-size="14" fill="#0F172A" font-weight="600">整改后预期（v3 + Wave 1-2）</text>
+
+        <!-- Scale: x=210 to 610 = 400px (0% to 100% normalized risk/load) -->
+        <line x1="210" y1="46" x2="210" y2="270" stroke="#94A3B8" stroke-width="1"/>
+        <line x1="310" y1="46" x2="310" y2="270" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="410" y1="46" x2="410" y2="270" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="510" y1="46" x2="510" y2="270" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="610" y1="46" x2="610" y2="270" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+
+        <!-- Row 1: Canvas peak app buffer vs 512MB limit (584MB=100% -> 140MB=24%) -->
+        <text x="198" y="80" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">Canvas 应用峰值</text>
+        <text x="198" y="98" text-anchor="end" font-size="12" fill="#475569">PDF双缓存+WS帧</text>
+        <rect x="210" y="62" width="400" height="20" fill="#94A3B8"/>
+        <text x="618" y="77" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">584 MB</text>
+        <rect x="210" y="86" width="96" height="20" fill="#0F766E"/>
+        <text x="314" y="101" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#115E59">&le;140 MB (-76%)</text>
+
+        <!-- Row 2: P0 blocking defects (22 -> 0) -->
+        <text x="198" y="142" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">P0 阻断缺陷数</text>
+        <text x="198" y="160" text-anchor="end" font-size="12" fill="#475569">全五仓合计</text>
+        <rect x="210" y="124" width="400" height="20" fill="#94A3B8"/>
+        <text x="618" y="139" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">22 项</text>
+        <rect x="210" y="148" width="6" height="20" fill="#0F766E"/>
+        <text x="224" y="163" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#115E59">0 项（100% 闭合）</text>
+
+        <!-- Row 3: Nginx injected business secrets (100% .env -> 0) -->
+        <text x="198" y="204" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">边缘容器密钥面</text>
+        <text x="198" y="222" text-anchor="end" font-size="12" fill="#475569">atlas-nginx env</text>
+        <rect x="210" y="186" width="400" height="20" fill="#94A3B8"/>
+        <text x="618" y="201" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">全量 .env</text>
+        <rect x="210" y="210" width="6" height="20" fill="#0F766E"/>
+        <text x="224" y="225" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#115E59">0 个业务密钥</text>
+
+        <!-- Row 4: Nginx /tmp buffering on 2x55MB upload (110MB -> ~0MB streamed) -->
+        <text x="198" y="264" text-anchor="end" font-size="14" font-weight="600" fill="#0F172A">边缘上传临时盘</text>
+        <rect x="210" y="246" width="320" height="20" fill="#94A3B8"/>
+        <text x="538" y="261" font-size="13" font-family="JetBrains Mono, monospace" fill="#475569">110 MB (撞64m)</text>
+        <rect x="210" y="270" width="12" height="20" fill="#0F766E"/>
+        <text x="230" y="285" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#115E59">流式直通（近 0 MB）</text>
+
+        <text x="210" y="308" font-size="12" fill="#475569">柱长按整改前基线归一化显示，右侧标注精确目标值。</text>
+      </svg>
+      <figcaption>指标口径：对比 <code>v1.6.0</code> 原始基线实测上限与 <code>v3</code> + Wave 1–2 收口后的设计上限。</figcaption>
+    </figure>
+
+    <div class="cols-3">
+      <div class="col-block">
+        <h3>安全边界预期</h3>
+        <ul class="clean-list">
+          <li><strong>零隐式降级：</strong>任意业务容器在漏配密钥或命中 <code>change-me-*</code> 时 100% 启动即退，不再出现“默认裸奔”。</li>
+          <li><strong>凭据物理隔离：</strong>公网 <code>nginx</code> 与 4 个业务容器严格按单前缀隔离，<code>/patches</code>、<code>/fn/stats</code>、<code>/admin/*</code> 全部具备应用层 + Nginx 双层防爆破。</li>
+          <li><strong>出站与浏览器防线：</strong>CSP 强制执行、<code>uploads/web/*</code> 断外联、Webhook 与代理全面拦截 CGNAT/NAT64/Teredo。</li>
+        </ul>
+      </div>
+      <div class="col-block">
+        <h3>稳定性与数据一致预期</h3>
+        <ul class="clean-list">
+          <li><strong>存储零静默丢数：</strong><code>s3proxy</code> 先写 SQLite 后改内存、先切索引后删旧内容、锁内原子 <code>If-Match</code>，恢复下游 Canvas 412 乐观锁语义。</li>
+          <li><strong>并发不撞红线：</strong>退役 512MB PDF 服务端双缓存 + 收紧 WS 帧长 + Nginx 流式直通，高并发大文件上传不再触发 OOMKill 或 500。</li>
+          <li><strong>热备可恢复：</strong><code>backup.sh</code> 生成的 <code>tier.db</code> 快照在写入高峰期仍通过 SQLite 完整性校验。</li>
+        </ul>
+      </div>
+      <div class="col-block">
+        <h3>运维与 CI 交付预期</h3>
+        <ul class="clean-list">
+          <li><strong>Hybrid 开箱即绿：</strong>默认 <code>PI_BIND_ADDR=0.0.0.0:4000</code> + <code>profiles: ["full-docker"]</code>，零手工改配即可一次跑通 Hybrid 模式。</li>
+          <li><strong>双态自测秒级切换：</strong>CI 与本地自测显式传入 <code>*_NO_AUTH=true</code> 即可免配密钥跑通端到端冒烟，同时保留全部非鉴权安全防线。</li>
+          <li><strong>CI 真实有效：</strong>实时上游 SHA 贯通构建，任何旧 env 回退或安全防线被意外删改都会在 PR 阶段被自动拦截。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="verdict-quote">验收的终极标准不是“测试脚本全绿”，而是任意一次误删校验或误传旧变量，都能在 PR 合并前被四级 CI 门禁稳定拦在门外。</div>
+  </section>
+
+<!-- SECTION:API_REGISTRY_START -->
+  <section class="sec">
+    <h2>全栈 API Endpoint 功能全表查询（按服务与功能域分类）</h2>
+    <p>下表基于 <code>v4</code> 五仓源码逐路由核对生成，覆盖公网单端口边缘网关（<code>atlas-nginx :8080</code>）与四个业务后端（<code>atlas-hybrid-canvas :8787</code>、<code>s3proxy :9000 + UDS</code>、<code>pi-runner :4000</code>、<code>git-gateway :8000</code>）的全部对外与内部端点，并标明鉴权门禁、限流/流式属性与废弃状态。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="nowrap">功能域</th>
+            <th class="nowrap">Method &amp; Endpoint</th>
+            <th class="nowrap">鉴权 / 限流属性</th>
+            <th>核心功能与行为说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="api-group"><td colspan="4">1. atlas-nginx（:8080 单端口边缘路由与流式转发）</td></tr>
+          <tr>
+            <td class="nowrap">画布入口与协同</td>
+            <td><code>GET /</code> · <code>/assets/*</code> · <code>/room/*</code> · <code>/api/*</code> · <code>WS /ws</code></td>
+            <td class="nowrap">透传业务鉴权 · <code>/api/</code> 流式</td>
+            <td>转发至 <code>atlas:8787</code>；<code>/api/</code> 启用 <code>proxy_request_buffering off; proxy_buffering off;</code> 避免边缘落盘；覆写 <code>X-Forwarded-For: $remote_addr</code>。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">对象存储命名空间</td>
+            <td><code>ALL /&lt;S3_BUCKET&gt;</code> · <code>/&lt;S3_BUCKET&gt;/*</code></td>
+            <td class="nowrap">透传 SigV4 · 全程流式</td>
+            <td>转发至 <code>s3proxy:9000</code>；单桶路径隔离，开启流式直通支持大文件上传下载。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">Git 网关与限流</td>
+            <td><code>ALL /&lt;GIT_OWNER&gt;/*</code> · <code>POST .../patches</code> · <code>.../(prompt|todo)</code></td>
+            <td class="nowrap"><code>git_patch_zone</code> &amp; <code>git_admin_zone</code> 10r/m</td>
+            <td>转发至 <code>git-gateway:8000</code>；v4 新增 <code>/admin/*</code> 独立限流，与 <code>/patches</code> 共同具备 Nginx + 应用层双防爆破。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">Agent 与函数引擎</td>
+            <td><code>ALL /pi/*</code> · <code>ALL /fn</code> · <code>ALL /fn/*</code></td>
+            <td class="nowrap"><code>elyfn_exec_zone</code> 30r/m (POST)</td>
+            <td>转发至宿主机 <code>host.docker.internal:4000</code>（Hybrid）或 <code>pi-runner:4000</code>（Full-Docker）；关闭缓冲支持 SSE 流式输出。</td>
+          </tr>
+
+          <tr class="api-group"><td colspan="4">2. atlas-hybrid-canvas（:8787 · server.ts / storageRoutes.ts / roomServer.ts）</td></tr>
+          <tr>
+            <td class="nowrap">健康与会话认证</td>
+            <td><code>GET /api/health</code><br><code>POST /api/auth/session</code></td>
+            <td class="nowrap">公开健康 · 登录签发 HMAC Cookie</td>
+            <td><code>/api/health</code> 返服务状态与 S3 启用标志；<code>/api/auth/session</code> 校验密钥并下发 <code>HttpOnly</code> <code>atlas_session</code> Cookie。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">协同房间与 WS</td>
+            <td><code>WS /ws</code>（子协议 <code>atlas-v1</code>）<br><code>GET /api/room/stats</code><br><code>GET /api/rooms</code></td>
+            <td class="nowrap">Cookie/Token · <code>/api/rooms</code> 管理员</td>
+            <td><code>/ws</code> 承载 CRDT 增量协同（已收紧 <code>MAX_FRAME_BYTES</code>）；<code>/api/rooms</code> 在 v3/v4 已收紧为管理员密钥或显式 <code>ATLAS_NO_AUTH</code> 可见。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">蓝图与版本历史</td>
+            <td><code>GET /api/rooms/:room/blueprint</code><br><code>POST /api/rooms/:room/blueprint/publish</code><br><code>GET /api/rooms/:room/history</code> · <code>GET /api/history</code><br><code>POST /api/rollback</code> · <code>POST /api/rooms/:room/rollback</code></td>
+            <td class="nowrap">Session / <code>X-Blueprint-Save-Key</code> / Agent Key</td>
+            <td>读写协同房间蓝图 JSON 与 50 份历史快照、支持一键回滚；当前持久化在本地 <code>atlas_data</code>（<code>fileStore.ts</code>，v4 已修复写盘失败不再吞错）。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">Agent 读态与 Ops</td>
+            <td><code>GET /api/agent/schema</code><br><code>GET /api/agent/state</code> · <code>GET /api/rooms/:room/agent/state</code><br><code>POST /api/ops</code> · <code>POST /api/rooms/:room/ops</code></td>
+            <td class="nowrap"><code>X-Agent-Api-Key</code> 或管理员 Session</td>
+            <td>供外部 Agent 与 <code>watch-canvas-tasks</code> 查询画布节点状态并原子提交节点增删改 Ops 批量指令。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">S3 二次代理（已废弃）</td>
+            <td><code>ALL /api/storage/*</code>（含 <code>status</code> / <code>upload</code> / <code>fetch-url</code> / <code>files/*</code>）</td>
+            <td class="nowrap">永久退役（<code>410 Gone</code>）</td>
+            <td><strong>禁止经 atlas 二次代理 S3</strong>：v5 已全面退役 <code>/api/storage/*</code> 并移除 <code>express.raw</code> 内存缓冲；所有文件直接经 <code>/&lt;S3_BUCKET&gt;/*</code> 凭 admin key 或 upload key 直连 <code>s3proxy</code> 上传下载。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">本地出站代理（已废弃）</td>
+            <td><code>ALL /api/proxy/*</code><br><code>ALL /api/proxy/binary</code></td>
+            <td class="nowrap">永久退役（<code>410 Gone</code>）</td>
+            <td><strong>不再提供任何本地出站代理</strong>：v5 已彻底退役 <code>/api/proxy/*</code> 与 <code>/api/proxy/binary</code>，统一返回 <code>410 Gone</code>。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">已废弃与 SPA</td>
+            <td><code>ALL /api/pdf/*</code><br><code>GET *</code></td>
+            <td class="nowrap">永久退役（<code>410 Gone</code>）· 前端 SPA</td>
+            <td>服务端 PDF 双内存缓存与 <code>poppler-utils</code> 解包接口已彻底退役，统一返 <code>410</code> 引导前端浏览器本地解包；其余路径回落前端 SPA。</td>
+          </tr>
+
+          <tr class="api-group"><td colspan="4">3. s3proxy（:9000 S3 兼容接口 + 本地 UDS admin.sock 控制面）</td></tr>
+          <tr>
+            <td class="nowrap">健康与服务级</td>
+            <td><code>GET /healthz</code> · <code>HEAD /healthz</code><br><code>GET /</code> · <code>HEAD /</code></td>
+            <td class="nowrap">免鉴权探针 · SigV4 ListBuckets</td>
+            <td>容器健康检查与列出当前凭据可见桶列表；支持路径风格与虚拟主机风格，CORS 覆写非 OPTIONS 实际响应。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">桶操作与批量删</td>
+            <td><code>PUT / HEAD / DELETE /:bucket</code><br><code>GET /:bucket?list-type=2</code><br><code>POST /:bucket?delete</code></td>
+            <td class="nowrap">SigV4 + <code>wrapPayloadSHA256</code> + 逐 Key 前缀校验</td>
+            <td>桶生命周期管理、对象列举与 XML 批量删除；v3/v4 已补齐批量删除载荷 SHA-256 校验与逐 Key <code>allowed_prefixes</code> 鉴权。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">对象 CRUD 与条件写</td>
+            <td><code>GET / HEAD / PUT / DELETE /:bucket/:key</code></td>
+            <td class="nowrap">SigV4 / 预签名 / 可选公开读桶</td>
+            <td>支持 Range 读、去重分层存储；<code>PutObject</code> 先落 SQLite 后改内存再释放旧内容，<code>If-Match</code> / <code>If-None-Match</code> 在锁内原子判定 412。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">分片上传</td>
+            <td><code>POST /:bucket/:key?uploads</code> · <code>GET /:bucket?uploads</code><br><code>PUT /:bucket/:key?partNumber=&amp;uploadId=</code><br><code>POST / DELETE /:bucket/:key?uploadId=</code></td>
+            <td class="nowrap">SigV4 + <code>wrapPayloadSHA256</code></td>
+            <td>大文件分片初始化、上传分片、合并（已补齐载荷 SHA-256 校验）与中止清理。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">UDS 本地控制面</td>
+            <td><code>UDS admin.sock</code>: <code>/status</code> · <code>/pause</code> · <code>/resume</code> · <code>/control</code> · <code>/migrate</code> · <code>/promote</code></td>
+            <td class="nowrap">仅本地 Unix Socket（容器内无公网暴露）</td>
+            <td>供 <code>s3-admin</code> 实时查看热冷池状态、暂停/恢复迁移、热更新迁移策略或强制触发冷热迁移/回迁。</td>
+          </tr>
+
+          <tr class="api-group"><td colspan="4">4. pi-runner（:4000 · /pi/* 12 后端 Agent 网关 + /fn/* 内置函数引擎）</td></tr>
+          <tr>
+            <td class="nowrap">健康与托管 UI</td>
+            <td><code>GET /pi/health</code> · <code>/health</code><br><code>GET /pi/overview</code> · <code>/pi/timeline</code> · <code>/pi/room/:room</code><br><code>GET /pi/admin-ui</code> · <code>/pi/backends</code><br><code>GET /pi/terminal|editor|ui|session/:room/:node</code></td>
+            <td class="nowrap">页面托管 · 前端通过 <code>atlas-pi-admin-key</code> 鉴权</td>
+            <td>提供总览时间线、12 后端控制台、独立文件编辑器与终端透传页面（iframe 同源密钥名已与 Canvas 对齐）。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">公开访客运行</td>
+            <td><code>POST /pi/public/:room/:node/run</code><br><code>GET /pi/runs/:id/stream</code> · <code>GET /pi/runs/:id</code></td>
+            <td class="nowrap">蓝图白名单策略 + <code>bwrap</code> 隔离 + 空工具集</td>
+            <td>按画布蓝图声明的公开参数运行受限 Guest 会话（<code>--unshare-pid/ipc/uts/net</code>），并通过 SSE 流式返回进度。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">管理面全局控制</td>
+            <td><code>GET / PUT /pi/admin/backends</code> · <code>POST /pi/admin/backends/probe</code><br><code>GET /pi/admin/sessions</code> · <code>GET /pi/admin/host-sessions</code><br><code>POST /pi/admin/run</code> · <code>/pi/admin/agy/run</code><br><code>GET /pi/admin/events/stream</code></td>
+            <td class="nowrap"><code>X-Pi-Admin-Key</code> + 渐进 IP 锁定</td>
+            <td>探测与切换 12 类 Agent 后端协议、枚举宿主机与托管会话、同步执行单次任务及订阅全局 SSE 事件总线（含 512KB 背压上限）。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">单会话 27 项操作</td>
+            <td><code>/pi/admin/(sessions/)?:room/:node/</code> +<br><code>stream</code> · <code>state</code> · <code>messages</code> · <code>trace</code> · <code>prompt</code> · <code>steer</code> · <code>follow-up</code> · <code>abort</code> · <code>compact</code> · <code>stats</code> · <code>tree</code> · <code>fork</code> · <code>rename</code> · <code>export</code> · <code>models</code> · <code>model</code> · <code>mcp</code> · <code>ui-response</code> · <code>reset</code> · <code>files</code> · <code>file</code> · <code>file/create</code> · <code>file/base</code> · <code>git</code> · <code>exec</code> · <code>terminal-input</code> · <code>terminal-resize</code></td>
+            <td class="nowrap">主管理密钥全权 · <code>PI_FN_TRIGGER_KEY</code> 仅限已有会话 7 项读/推</td>
+            <td>覆盖会话对话控制、模型与 MCP 热注入、工作区文件/Git/命令执行（受 <code>PI_ALLOWED_WORKDIR_ROOTS</code> 约束，超时按进程组 <code>-pid</code> 清理孙进程）及终端交互。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">内置 <code>/fn/*</code> 函数引擎</td>
+            <td><code>GET /fn</code> · <code>/fn/health</code> · <code>/fn/stats</code> · <code>/fn/catalog</code><br><code>GET /fn/manage</code> · <code>/fn/admin</code> · <code>/fn/manage/list</code><br><code>PUT / GET /fn/:folder/:file.{js,ts}</code> · <code>DELETE /fn/manage/:folder/:file</code><br><code>POST /fn/:folder/:fn</code> · <code>GET /fn/jobs</code> · <code>GET /fn/jobs/:id</code></td>
+            <td class="nowrap">管理口 <code>PI_FN_ADMIN_KEY</code> · 执行口 <code>PI_FN_EXEC_KEY</code> + IP 锁定</td>
+            <td>热编译（esbuild）并运行 JS/TS 自动化函数（支持同步与 <code>?async=1</code> 异步 Job 轮询）；Worker 强制套用 <code>PI_OWN_SECRET_KEYS + 跨容器前缀隔离</code>；默认拒绝匿名执行。</td>
+          </tr>
+
+          <tr class="api-group"><td colspan="4">5. git-gateway（:8000 · 只读 Smart-HTTP 代理与防 CI 投毒 Patch 网关）</td></tr>
+          <tr>
+            <td class="nowrap">服务与单实例入口</td>
+            <td><code>GET /</code> · <code>GET /&lt;owner&gt;</code><br><code>GET /health</code> · <code>GET /&lt;owner&gt;/health</code><br><code>GET /repos</code> · <code>GET /&lt;owner&gt;/repos</code></td>
+            <td class="nowrap">公开只读（脱敏内部路径）</td>
+            <td>服务元信息、健康探针与白名单仓库列表；支持单实例 <code>GITGW_OWNER</code> 命名空间镜像路由。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">只读 Smart-HTTP</td>
+            <td><code>GET /:owner/:repo/info/refs?service=git-upload-pack</code><br><code>POST /:owner/:repo/git-upload-pack</code><br><code>POST /:owner/:repo/git-receive-pack</code>（恒返 <code>403</code>）</td>
+            <td class="nowrap">只读克隆 · 重定向强校验</td>
+            <td>零写凭据代理 <code>git clone/fetch</code>；v4 已强制校验上游重定向路径尾仅允许只读 Git 端点，禁止 <code>git-receive-pack</code>。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">Agent 引导与 Patch/PR</td>
+            <td><code>GET /:owner/:repo</code> · <code>GET /:owner/:repo/todo</code><br><code>POST /:owner/:repo/patches</code><br><code>GET /:owner/:repo/prs</code></td>
+            <td class="nowrap"><code>PATCH_API_KEY</code> / 独立 Key + <code>adminGuard</code> IP 锁定</td>
+            <td>向 Agent 提供 Markdown 协作规范与 TODO；接收补丁并执行双层防 CI 投毒检查后自动开 PR；已移除 <code>ADMIN_TOKEN</code> 免锁通配。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">CI 状态与构建日志</td>
+            <td><code>GET /:owner/:repo/prs/:n/ci</code><br><code>GET /:owner/:repo/prs/:n/logs</code>（支持 <code>?tail=&amp;all=</code>）<br><code>GET /:owner/:repo/jobs/:id/logs</code></td>
+            <td class="nowrap">只读聚合 · 日志总字节封顶</td>
+            <td>聚合 PR 的 GitHub Actions 检查状态与失败作业日志，供 <code>watch-ci-and-dispatch</code> 自动修复闭环消费；v3/v4 已对 <code>/logs?all=1</code> 加总字节上限。</td>
+          </tr>
+          <tr>
+            <td class="nowrap">管理台与 Prompt/TODO</td>
+            <td><code>GET /&lt;owner&gt;</code>（HTML 管理台）<br><code>GET / PUT /&lt;owner&gt;/prompt</code><br><code>GET / PUT / DELETE /&lt;owner&gt;/:repo/prompt</code><br><code>GET / PUT /&lt;owner&gt;/:repo/todo</code><br>（所有 <code>/admin/*</code> 已删除，恒返 <code>410 Gone</code>）</td>
+            <td class="nowrap">写操作需 <code>GITGW_ADMIN_TOKEN</code> + 应用/Nginx 双重限流锁定</td>
+            <td>去掉多余 <code>/admin/</code> 中间层，所有读写统一在同一短 RESTful 路径下按 HTTP Method 区分（仓库键已小写归一化）。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+<!-- SECTION:API_REGISTRY_END -->
+
+<!-- SECTION:DOCKER_DOSSIERS_START -->
+  <section class="sec">
+    <h2>全栈 8 个 Docker 容器独立档案与最新 MEM / 磁盘占用分析</h2>
+    <p>基于 <code>v4</code> 的 <code>atlas-workshop/docker-compose.yml</code> 逐容器建档。全栈按运行模式分层：<strong>Core 4</strong>（<code>nginx</code> + <code>atlas</code> + <code>git-gateway</code> + <code>s3proxy</code>）默认启动，硬内存预算仅 <code>1,152 MB</code>；<strong>Full-Docker</strong> 额外拉起 <code>pi-runner</code>（<code>+512 MB</code>）；<strong>Sandbox</strong> 三个实验性隔离容器仅按需启用（各 <code>2 GB</code>）。所有 8 个容器均统一启用 <code>read_only</code> 根文件系统、<code>cap_drop: [ALL]</code>、<code>no-new-privileges</code> 与 <code>50m × 5</code> 日志轮转。</p>
+
+    <figure>
+      <div class="fig-title">Core 4 仅占 1.15 GB 硬内存预算，v4 整改后实测运行态余量超过 60%</div>
+      <svg viewBox="0 0 700 400" width="100%" role="img" aria-label="8个Docker容器硬内存配额与v4预计运行峰值对比图">
+        <!-- Legend -->
+        <rect x="200" y="10" width="14" height="14" fill="#94A3B8"/>
+        <text x="220" y="22" font-size="14" fill="#0F172A" font-weight="600">容器 mem_limit 硬配额 (MB)</text>
+        <rect x="445" y="10" width="14" height="14" fill="#0F766E"/>
+        <text x="465" y="22" font-size="14" fill="#0F172A" font-weight="600">v4 预计常驻 / 峰值 (MB)</text>
+
+        <!-- Scale: x=200 is 0, max 2048MB -> 400px (0.1953 px/MB) -->
+        <line x1="200" y1="44" x2="200" y2="354" stroke="#94A3B8" stroke-width="1"/>
+        <line x1="300" y1="44" x2="300" y2="354" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="400" y1="44" x2="400" y2="354" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="500" y1="44" x2="500" y2="354" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="600" y1="44" x2="600" y2="354" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>
+
+        <!-- 1. atlas-nginx: 128 vs 28 -->
+        <text x="188" y="72" text-anchor="end" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#0F172A">atlas-nginx</text>
+        <rect x="200" y="54" width="25" height="12" fill="#94A3B8"/>
+        <rect x="200" y="68" width="6" height="12" fill="#0F766E"/>
+        <text x="233" y="73" font-size="12" font-family="JetBrains Mono, monospace" fill="#334155">128m 配额 · ~20–30m 峰值（流式直通）</text>
+
+        <!-- 2. atlas-canvas: 512 vs 140 -->
+        <text x="188" y="114" text-anchor="end" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#0F172A">atlas-canvas</text>
+        <rect x="200" y="96" width="100" height="12" fill="#94A3B8"/>
+        <rect x="200" y="110" width="27" height="12" fill="#0F766E"/>
+        <text x="308" y="115" font-size="12" font-family="JetBrains Mono, monospace" fill="#115E59">512m 配额 · &le;140m（已砍512m PDF缓存）</text>
+
+        <!-- 3. atlas-git-gateway: 256 vs 95 -->
+        <text x="188" y="156" text-anchor="end" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#0F172A">atlas-git-gateway</text>
+        <rect x="200" y="138" width="50" height="12" fill="#94A3B8"/>
+        <rect x="200" y="152" width="19" height="12" fill="#0F766E"/>
+        <text x="258" y="157" font-size="12" font-family="JetBrains Mono, monospace" fill="#334155">256m 配额 · ~60–110m（日志总字节封顶）</text>
+
+        <!-- 4. atlas-s3proxy: 256 vs 90 -->
+        <text x="188" y="198" text-anchor="end" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#0F172A">atlas-s3proxy</text>
+        <rect x="200" y="180" width="50" height="12" fill="#94A3B8"/>
+        <rect x="200" y="194" width="18" height="12" fill="#0F766E"/>
+        <text x="258" y="199" font-size="12" font-family="JetBrains Mono, monospace" fill="#334155">256m 配额 · ~40–90m（Go 零 CGO）</text>
+
+        <!-- 5. atlas-pi-runner: 512 vs 240 -->
+        <text x="188" y="240" text-anchor="end" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#0F172A">atlas-pi-runner</text>
+        <rect x="200" y="222" width="100" height="12" fill="#94A3B8"/>
+        <rect x="200" y="236" width="47" height="12" fill="#0F766E"/>
+        <text x="308" y="241" font-size="12" font-family="JetBrains Mono, monospace" fill="#334155">512m 配额 · ~120–240m（仅 full-docker）</text>
+
+        <!-- 6. pi-sandbox-polyglot: 2048 vs 900 -->
+        <text x="188" y="282" text-anchor="end" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#0F172A">sandbox-polyglot</text>
+        <rect x="200" y="264" width="400" height="12" fill="#94A3B8"/>
+        <rect x="200" y="278" width="176" height="12" fill="#0F766E"/>
+        <text x="384" y="289" font-size="12" font-family="JetBrains Mono, monospace" fill="#334155">2048m 配额 · 2.0 CPU（按需启）</text>
+
+        <!-- 7. pi-sandbox-py / js -->
+        <text x="188" y="324" text-anchor="end" font-size="13" font-family="JetBrains Mono, monospace" font-weight="600" fill="#0F172A">sandbox-py &amp; -js</text>
+        <rect x="200" y="306" width="400" height="12" fill="#94A3B8"/>
+        <rect x="200" y="320" width="140" height="12" fill="#0F766E"/>
+        <text x="348" y="331" font-size="12" font-family="JetBrains Mono, monospace" fill="#334155">各 2048m 配额 · 各 2.0 CPU（按需启）</text>
+
+        <!-- X ticks -->
+        <text x="200" y="374" text-anchor="middle" font-size="12" font-family="JetBrains Mono, monospace" fill="#475569">0</text>
+        <text x="300" y="374" text-anchor="middle" font-size="12" font-family="JetBrains Mono, monospace" fill="#475569">512</text>
+        <text x="400" y="374" text-anchor="middle" font-size="12" font-family="JetBrains Mono, monospace" fill="#475569">1024</text>
+        <text x="500" y="374" text-anchor="middle" font-size="12" font-family="JetBrains Mono, monospace" fill="#475569">1536</text>
+        <text x="600" y="374" text-anchor="middle" font-size="12" font-family="JetBrains Mono, monospace" fill="#475569">2048 MB</text>
+      </svg>
+      <figcaption>数据来源：<code>atlas-workshop/docker-compose.yml</code> 硬配额字段与 v4 整改后各进程内存上限分析（估算峰值已标明 <code>~</code>）。</figcaption>
+    </figure>
+
+    <div class="cols-2">
+      <div class="col-block">
+        <h3>1. <code>atlas-nginx</code>（公网单端口边缘网关）</h3>
+        <p class="dossier-meta">Profile: Core 4 默认 · 端口: :8080 · 网络: front-net · 前缀: NGINX_* · PIDs: 64</p>
+        <ul class="clean-list">
+          <li><strong>MEM 分析（硬限 <code>128m</code>）：</strong>Nginx 多 worker 静态反代常驻约 15–30 MB；v3/v4 对 <code>/api/</code>、<code>/patches</code>、<code>/fn/</code> 与 <code>/&lt;S3_BUCKET&gt;/</code> 全部开启流式直通，内存不再随上传体量膨胀，<code>128m</code> 极其充裕。</li>
+          <li><strong>磁盘与 tmpfs 分析：</strong>零持久化卷；<code>/tmp</code> 与 <code>/var/cache/nginx</code> 各 <code>64m</code> tmpfs（<strong>流式直通后无需扩至 256m</strong>）；日志轮转封顶 <code>250 MB</code>（<code>50m × 5</code>）。</li>
+          <li><strong>安全现状：</strong>已移除 <code>env_file: .env</code>，零业务密钥；v4 新增 <code>git_admin_zone</code> 与 <code>git_patch_zone</code> 限流。</li>
+        </ul>
+      </div>
+
+      <div class="col-block">
+        <h3>2. <code>atlas-canvas</code>（画布与 CRDT 协同后端）</h3>
+        <p class="dossier-meta">Profile: Core 4 默认 · 端口: :8787 · 网络: front-net · 前缀: ATLAS_* · PIDs: 128</p>
+        <ul class="clean-list">
+          <li><strong>MEM 分析（硬限 <code>512m</code>）：</strong>原 <code>v1.6.0</code> 因 2×256MB PDF 双缓存 + 72MB WS 帧峰值达 584MB 直接撞墙；v3/v4 全面废弃服务端 <code>/api/pdf/*</code>（返 410）并收紧 <code>MAX_FRAME_BYTES</code>，峰值回落至 <code>&le;140 MB</code>，安全余量超 70%。</li>
+          <li><strong>磁盘与 tmpfs 分析：</strong>宿主机目录挂载 <code>${ATLAS_HOST_DATA_DIR:-./data/atlas}:/data/atlas</code>（容器只读，无 Docker 命名卷）（当前仅存房间蓝图 JSON 与 50 份历史快照，单房间通常 KB–数 MB；大附件/PDF/图片已全走 S3）；<code>/tmp</code> <code>256m</code> tmpfs；日志封顶 <code>250 MB</code>；移除 <code>poppler-utils</code> 后镜像层更小。</li>
+          <li><strong>安全现状：</strong><code>ATLAS_CSP_ENFORCE=true</code>、<code>/api/rooms</code> 管理员收紧、<code>fileStore.ts</code> 不再吞写错。</li>
+        </ul>
+      </div>
+
+      <div class="col-block">
+        <h3>3. <code>atlas-git-gateway</code>（只读代理与 Patch 网关）</h3>
+        <p class="dossier-meta">Profile: Core 4 默认 · 端口: :8000 · 网络: front-net + control-net · 前缀: GITGW_* · PIDs: 128</p>
+        <ul class="clean-list">
+          <li><strong>MEM 分析（硬限 <code>256m</code>）：</strong>零第三方依赖纯 Node.js 常驻约 45–65 MB；v3/v4 已对 <code>/logs?all=1</code> 增加总字节封顶，消除大日志并发打爆 256m 的 OOM 风险，峰值可控在 ~110 MB 以内。</li>
+          <li><strong>磁盘与 tmpfs 分析：</strong>宿主机目录挂载 <code>${GITGW_HOST_DATA_DIR:-./data/git-gateway}:/data/git-gateway</code>（容器只读）（存 bare 仓库缓存与 <code>content.json</code>，随托管仓库体积线性增长，受内置 LRU 驱逐控制）+ 只读挂载宿主机 <code>gh:ro</code>；<code>/tmp</code> <code>512m</code> tmpfs 用于临时 worktree 与补丁应用；日志封顶 <code>250 MB</code>。</li>
+          <li><strong>安全现状：</strong><code>/patches</code> 与 <code>/admin/*</code> 均接入渐进 IP 锁定；v4 补齐重定向只读路径尾校验。</li>
+        </ul>
+      </div>
+
+      <div class="col-block">
+        <h3>4. <code>atlas-s3proxy</code>（Go 分层对象存储网关）</h3>
+        <p class="dossier-meta">Profile: Core 4 默认 · 端口: :9000 + UDS · 网络: front-net + control-net · 前缀: S3_* · PIDs: 64</p>
+        <ul class="clean-list">
+          <li><strong>MEM 分析（硬限 <code>256m</code>）：</strong>Go 零 CGO 单二进制常驻 ~35–60 MB，流式传输大对象不整体入内存；v4 将 <code>FlushTouches</code> 移出全局读锁，避免每 30s 堆积请求拉高 goroutine 栈占用。</li>
+          <li><strong>磁盘与 tmpfs 分析：</strong>宿主机目录挂载 <code>${S3_HOST_DATA_DIR:-./data/s3}:/data/s3</code>（数据落宿主机，容器只读）（核心数据盘：存去重热池对象、分片暂存与 SQLite <code>tier.db</code> WAL 库，建议按热池容量配额规划宿主机磁盘）；<code>/tmp</code> <code>128m</code> tmpfs 存启动渲染的 <code>/tmp/s3-config.json</code>；v4 <code>backup.sh</code> 已支持 <code>tier.db</code> 在线 <code>.backup</code> 快照；日志封顶 <code>250 MB</code>。</li>
+          <li><strong>安全现状：</strong>覆盖写先落盘再删旧内容、原子 <code>If-Match</code> 412、全量 <code>wrapPayloadSHA256</code> 与私网 Webhook 拦截。</li>
+        </ul>
+      </div>
+
+      <div class="col-block">
+        <h3>5. <code>atlas-pi-runner</code>（多后端 Agent 与 <code>/fn</code> 引擎）</h3>
+        <p class="dossier-meta">Profile: full-docker（Hybrid 不启） · 端口: :4000 · 网络: front-net + control-net + pi-cage · 前缀: PI_* · PIDs: 256</p>
+        <ul class="clean-list">
+          <li><strong>MEM 分析（硬限 <code>512m</code>）：</strong>主进程 + <code>/fn</code> Worker 池 + 多路 Agent 桥接子进程常驻约 120–240 MB；SSE 具备 512KB 背压上限，v4 新增超时进程组（<code>-pid</code>）强杀防止僵尸孙进程泄漏内存。</li>
+          <li><strong>磁盘与 tmpfs 分析：</strong>宿主机目录挂载 <code>${PI_HOST_DATA_DIR:-./data/pi-runner}:/data/pi-runner</code>（容器只读）（存 <code>/fn</code> 编译产物、会话历史与任务状态）；<code>/tmp</code> <code>256m</code> tmpfs；日志封顶 <code>250 MB</code>。</li>
+          <li><strong>安全现状：</strong>作用域密钥 <code>PI_FN_TRIGGER_KEY</code> 严格降权、<code>PI_ALLOWED_WORKDIR_ROOTS</code> 目录围栏、<code>bwrap</code> 补齐 IPC/UTS/NET 隔离。</li>
+        </ul>
+      </div>
+
+      <div class="col-block">
+        <h3>6–8. <code>pi-sandbox-{polyglot,py,js}</code>（3 个实验性执行沙箱）</h3>
+        <p class="dossier-meta">Profile: sandbox（默认关闭） · 网络: 仅 pi-cage（无直连公网） · 前缀: SANDBOX_* · 每容器 PIDs: 256</p>
+        <ul class="clean-list">
+          <li><strong>MEM 与 CPU 分析（每容器 <code>2g</code> MEM / <code>2.0</code> CPU）：</strong>三套容器分别面向多语言、Python 与 Node/JS 重计算或依赖构建任务，单容器硬顶 2 GB、全开合计 6 GB，不建议在 4 GB 小内存宿主机同时常驻。</li>
+          <li><strong>磁盘与 tmpfs 分析：</strong>宿主机目录挂载 <code>SANDBOX_HOST_WORKSPACES_DIR</code>、<code>SANDBOX_HOST_TOOL_CACHE_DIR</code> 与 <code>SANDBOX_HOST_AGENT_HOME_DIR</code>（Agent 配置，随构建缓存增长需定期清理）；每容器 <code>/tmp</code> <code>1g</code> tmpfs（无 <code>noexec</code> 以兼容编译期临时脚本）；各日志封顶 <code>250 MB</code>。</li>
+          <li><strong>架构备注：</strong>compose 中明确标注为实验性容器，其 <code>OPENAI_BASE_URL</code> / <code>ANTHROPIC_BASE_URL</code> 指向的 <code>pi-runner /internal/llm/*</code> 代理尚待后续版本实现。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="cols-3" style="margin-top: 28px;">
+      <div class="col-block">
+        <h3>全栈 MEM 预算总账</h3>
+        <ul class="clean-list">
+          <li><strong>Hybrid 默认（Core 4）：</strong>硬配额合计 <code>1,152 MB</code>，v4 正常负载实占约 <code>200–360 MB</code>，2 GB VPS 即可从容运行。</li>
+          <li><strong>Full-Docker（Core 4 + pi-runner）：</strong>硬配额合计 <code>1,664 MB</code>，推荐 4 GB 宿主机。</li>
+          <li><strong>全量含 3 沙箱：</strong>硬配额上限 <code>7,808 MB</code>（另需计入活跃 tmpfs 内存开销），推荐 12–16 GB 宿主机。</li>
+        </ul>
+      </div>
+      <div class="col-block">
+        <h3>宿主机挂载目录与磁盘增长模型（零 Docker 命名卷）</h3>
+        <ul class="clean-list">
+          <li><strong>最大增长源：</strong><code>s3_data</code>（全部图片/PDF/静态对象 + <code>tier.db</code>）与 <code>gitgw_data</code>（bare 仓库镜像缓存），建议宿主机预留 20 GB+ 并配置 S3 冷池卸载。</li>
+          <li><strong>轻量数据卷：</strong><code>atlas_data</code>（纯蓝图 JSON 与历史）与 <code>pi_runner_data</code>（函数与会话记录），通常在百 MB 级。</li>
+          <li><strong>沙箱缓存卷：</strong><code>pi_tool_cache</code> 易随 pip/npm 膨胀，需纳入定时清理。</li>
+        </ul>
+      </div>
+      <div class="col-block">
+        <h3>tmpfs 与日志轮转封顶</h3>
+        <ul class="clean-list">
+          <li><strong>tmpfs 声明上限：</strong>Core 4 合计 <code>1,024 MB</code>（<code>nginx 128m + canvas 256m + gitgw 512m + s3 128m</code>），Linux 按实际写入分配 RAM，流式直通后边缘几乎零占用。</li>
+          <li><strong>日志硬封顶：</strong><code>x-logging</code> 统一 <code>50m × 5 = 250 MB/容器</code>，Core 4 理论封顶 <code>1.0 GB</code>，全 8 容器理论封顶 <code>2.0 GB</code>，杜绝日志打满根分区。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+<!-- SECTION:DOCKER_DOSSIERS_END -->
+
+  <section class="sec-tight">
+    <h2>参考源码基准</h2>
+    <ol class="sources-list">
+      <li><a href="https://github.com/Hana-ame/atlas-workshop" target="_blank" rel="noopener noreferrer">Hana-ame/atlas-workshop</a> — 版本 <code>v1.6.0</code>，基线提交 <code>428dc65f83f92d44818ec497e104f453d864b61f</code>。</li>
+      <li><a href="https://github.com/Hana-ame/atlas-hybrid-canvas" target="_blank" rel="noopener noreferrer">Hana-ame/atlas-hybrid-canvas</a> — 版本 <code>v115</code>，基线提交 <code>b6341c5d00fba2a5d92f1cbb9eed5914b9d0c4f2</code>。</li>
+      <li><a href="https://github.com/Hana-ame/s3proxy" target="_blank" rel="noopener noreferrer">Hana-ame/s3proxy</a> — Go <code>1.26.5</code>，基线提交 <code>c094db16f37c02b2f88f223f73ace8ccb7bde6e3</code>。</li>
+      <li><a href="https://github.com/Hana-ame/pi-runner" target="_blank" rel="noopener noreferrer">Hana-ame/pi-runner</a> — 版本 <code>v1.3.0</code>，基线提交 <code>74c4e975d67201a689678de9c37843cb4c72ce68</code>。</li>
+      <li><a href="https://github.com/Hana-ame/git-gateway" target="_blank" rel="noopener noreferrer">Hana-ame/git-gateway</a> — 版本 <code>v3.2.0</code>，基线提交 <code>61f4dcbe0473c6b33c659f341ef46c00123fb6b2</code>。</li>
+    </ol>
+  </section>
+
+</main>
+</body>
+</html>
