@@ -74,8 +74,6 @@ jobs:
         run: node scripts/security-mutations.mjs
 
   # ── 2.5 配置契约：.env.example / compose / workflow 三方一致 ────────────────
-  # PI_FN_BASE_DIR 写成容器路径、GIT_GATEWAY_OWNER 被读却没写进模板——这类问题
-  # 单测抓不到，只有真部署才炸。这里用零依赖脚本把它们前置到 CI。
   config-contract:
     name: Config contract (.env / compose / scripts)
     runs-on: ubuntu-latest
@@ -112,33 +110,33 @@ jobs:
       - name: Prepare .env
         run: |
           cp .env.example .env
-          sed -i \
-            -e 's|^BLUEPRINT_SAVE_KEY=.*|BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30|' \
-            -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
-            -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
-            -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
-            -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^PI_FN_ADMIN_KEY=.*|PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^PI_FN_PI_ADMIN_KEY=.*|PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            .env
+          set_env() {
+            local key="$1" val="$2"
+            if grep -qE "^#?\s*${key}=" .env; then
+              sed -i -E "s|^#?\s*${key}=.*|${key}=${val}|" .env
+            else
+              printf '%s=%s\n' "${key}" "${val}" >> .env
+            fi
+          }
+          set_env NGINX_UPSTREAM_PI "pi-runner:4000"
+          set_env NGINX_GIT_OWNER "Hana-ame"
+          set_env NGINX_S3_BUCKET "atlas"
+          set_env NGINX_S3_ENABLED "true"
+          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
+          set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env ATLAS_ENABLE_S3 "true"
+          set_env ATLAS_S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env GITGW_OWNER "Hana-ame"
+          set_env GITGW_ADMIN_TOKEN "ci-git-gateway-token-3a7f9c2e5b8d1a40"
+          set_env GITGW_GH_TOKEN "${{ github.token }}"
+          set_env S3_BUCKET "atlas"
+          set_env S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env PI_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env PI_FN_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_FN_TRIGGER_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
           mkdir -p "${HOME}/.config/gh"
-          cat >> .env <<EOF
-          START_PI_RUNNER=false
-          DISABLE_BUNDLED_PI_RUNNER=true
-          PI_RUNNER_UPSTREAM=pi-runner:4000
-          ENABLE_S3_STORAGE=true
-          GIT_OWNER=Hana-ame
-          S3_BUCKET=atlas
-          ATLAS_DISABLE_RATE_LIMIT=1
-          BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
-          AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
-          GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
-          S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
-          PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          GH_TOKEN=${{ github.token }}
-          EOF
 
       - name: Build split service images
         run: docker compose --profile full-docker build
@@ -167,8 +165,6 @@ jobs:
         run: docker compose --profile full-docker down -v
 
   # ── 3A. 模式三（并行）：全容器模式（Core 4 容器 + 独立 pi-runner 容器，--profile full-docker）
-  # atlas-nginx / atlas-canvas / atlas-git-gateway / atlas-s3proxy 各跑一个进程，
-  # atlas-pi-runner 独占 pi + /fn/*（job 名沿用历史的 "Two Containers" 叫法）
   e2e-two-containers:
     name: E2E · Two Containers (Core 4 + pi-runner)
     runs-on: ubuntu-latest
@@ -194,10 +190,7 @@ jobs:
             local sha
             sha=$(git ls-remote "$repo" "refs/heads/${ref}" | awk 'NR==1 {print $1}')
             if [ -z "$sha" ]; then
-              sha="${{ github.run_id }}"
-            fi
-            if [ "${{ inputs.cachebust }}" = "true" ]; then
-              sha="${sha}-${{ github.run_id }}"
+              sha="${ref}"
             fi
             echo "$sha"
           }
@@ -215,40 +208,50 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Prepare .env (two-container mode, workshop + pi-runner)
+      - name: Prepare .env (two-container mode, Core 4 + pi-runner)
         run: |
           cp .env.example .env
-          sed -i \
-            -e 's|^BLUEPRINT_SAVE_KEY=.*|BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30|' \
-            -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
-            -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
-            -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
-            -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^PI_FN_ADMIN_KEY=.*|PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^PI_FN_PI_ADMIN_KEY=.*|PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            .env
+          set_env() {
+            local key="$1" val="$2"
+            if grep -qE "^#?\s*${key}=" .env; then
+              sed -i -E "s|^#?\s*${key}=.*|${key}=${val}|" .env
+            else
+              printf '%s=%s\n' "${key}" "${val}" >> .env
+            fi
+          }
+          set_env NGINX_UPSTREAM_PI "pi-runner:4000"
+          set_env NGINX_GIT_OWNER "Hana-ame"
+          set_env NGINX_S3_BUCKET "atlas"
+          set_env NGINX_S3_ENABLED "true"
+          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
+          set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env ATLAS_PROXY_RATE_LIMIT_PER_MIN "100000"
+          set_env ATLAS_ENABLE_S3 "true"
+          set_env ATLAS_S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env GITGW_OWNER "Hana-ame"
+          set_env GITGW_ADMIN_TOKEN "ci-git-gateway-token-3a7f9c2e5b8d1a40"
+          set_env GITGW_GH_TOKEN "${{ github.token }}"
+          set_env S3_BUCKET "atlas"
+          set_env S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env PI_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env PI_FN_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_FN_TRIGGER_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
           mkdir -p "${HOME}/.config/gh"
-          cat >> .env <<EOF
-          START_PI_RUNNER=false
-          DISABLE_BUNDLED_PI_RUNNER=true
-          PI_RUNNER_UPSTREAM=pi-runner:4000
-          ENABLE_S3_STORAGE=true
-          GIT_OWNER=Hana-ame
-          S3_BUCKET=atlas
-          PROXY_RATE_LIMIT_PER_MIN=100000
-          ATLAS_DISABLE_RATE_LIMIT=1
-          BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
-          AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
-          GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
-          S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
-          PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          GH_TOKEN=${{ github.token }}
-          EOF
 
       - name: Build split service images
-        run: docker compose --profile full-docker build
+        env:
+          ATLAS_BUILD_REF: ${{ steps.upstream.outputs.atlas }}
+          GITGW_BUILD_REF: ${{ steps.upstream.outputs.git_gateway }}
+          PI_BUILD_REF: ${{ steps.upstream.outputs.pi_runner }}
+          S3_BUILD_REF: ${{ steps.upstream.outputs.s3proxy }}
+        run: |
+          if [ "${{ inputs.cachebust }}" = "true" ]; then
+            docker compose --profile full-docker build --no-cache
+          else
+            docker compose --profile full-docker build
+          fi
 
       - name: Start full-docker stack and wait healthy
         run: docker compose --profile full-docker up -d --wait --wait-timeout 180
@@ -261,7 +264,6 @@ jobs:
           docker exec atlas-s3proxy sh -c 'test -f /tmp/s3-config.json'
           docker exec atlas-canvas node -e '
             const net = require("net");
-            // host 为逻辑服务名（走 compose 网络），127.0.0.1 则是「容器内是否还自带该进程」
             const probe = (host, port) => new Promise((resolve) => {
               const s = net.connect({ host, port });
               s.setTimeout(3000);
@@ -302,8 +304,6 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-mcp/dist-server/mcp-server.mjs
         run: |
-          # 首次失败时重跑一次：gateway 的 UC-GIT-* 会真去连 github.com，偶发上游抖动
-          # 会让整批用例红。重试保留，但必须在 Actions 页面留痕，不能被当成"一直绿"。
           if ! ./scripts/run-boundaries.sh 8080; then
             echo "::warning title=边界用例首次失败::重跑一次以排除上游抖动；若是真 bug 会再次失败"
             ./scripts/run-boundaries.sh 8080
@@ -313,10 +313,8 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-mcp/dist-server/mcp-server.mjs
         run: |
-          # pi-runner 在 --profile full-docker 下，down/up 必须带上同一个 profile，
-          # 否则重启后 atlas-pi-runner 不会回来，边界用例会因为 /pi/* 502 全红。
           docker compose --profile full-docker down -v
-          printf '\nENABLE_THIRD_PARTY_PROXY=true\n' >> .env
+          sed -i -E 's|^ATLAS_ENABLE_PROXY=.*|ATLAS_ENABLE_PROXY=true|' .env
           docker compose --profile full-docker up -d --no-build --wait --wait-timeout 180
           set -a
           source .env
@@ -359,10 +357,7 @@ jobs:
             local sha
             sha=$(git ls-remote "$repo" "refs/heads/${ref}" | awk 'NR==1 {print $1}')
             if [ -z "$sha" ]; then
-              sha="${{ github.run_id }}"
-            fi
-            if [ "${{ inputs.cachebust }}" = "true" ]; then
-              sha="${sha}-${{ github.run_id }}"
+              sha="${ref}"
             fi
             echo "$sha"
           }
@@ -383,44 +378,55 @@ jobs:
       - name: Prepare .env (external host pi-runner)
         run: |
           cp .env.example .env
-          sed -i \
-            -e 's|^BLUEPRINT_SAVE_KEY=.*|BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30|' \
-            -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
-            -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
-            -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
-            -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^PI_FN_ADMIN_KEY=.*|PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^PI_FN_PI_ADMIN_KEY=.*|PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            .env
+          set_env() {
+            local key="$1" val="$2"
+            if grep -qE "^#?\s*${key}=" .env; then
+              sed -i -E "s|^#?\s*${key}=.*|${key}=${val}|" .env
+            else
+              printf '%s=%s\n' "${key}" "${val}" >> .env
+            fi
+          }
+          set_env NGINX_UPSTREAM_PI "host.docker.internal:4000"
+          set_env NGINX_GIT_OWNER "Hana-ame"
+          set_env NGINX_S3_BUCKET "atlas"
+          set_env NGINX_S3_ENABLED "true"
+          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
+          set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env ATLAS_PROXY_RATE_LIMIT_PER_MIN "100000"
+          set_env ATLAS_ENABLE_S3 "true"
+          set_env ATLAS_S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env GITGW_OWNER "Hana-ame"
+          set_env GITGW_ADMIN_TOKEN "ci-git-gateway-token-3a7f9c2e5b8d1a40"
+          set_env GITGW_GH_TOKEN "${{ github.token }}"
+          set_env S3_BUCKET "atlas"
+          set_env S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env PI_BIND_ADDR "0.0.0.0:4000"
+          set_env PI_RUNNER_HOST "0.0.0.0"
+          set_env PI_RUNNER_PORT "4000"
+          set_env PI_RUNNER_DIR "/tmp/host-services/pi-runner"
+          set_env PI_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env PI_FN_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_FN_TRIGGER_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
           mkdir -p "${HOME}/.config/gh"
-          cat >> .env <<EOF
-          START_PI_RUNNER=false
-          DISABLE_BUNDLED_PI_RUNNER=true
-          ENABLE_S3_STORAGE=true
-          GIT_OWNER=Hana-ame
-          S3_BUCKET=atlas
-          PROXY_RATE_LIMIT_PER_MIN=100000
-          ATLAS_DISABLE_RATE_LIMIT=1
-          PI_RUNNER_ADDR=0.0.0.0:4000
-          PI_RUNNER_UPSTREAM=host.docker.internal:4000
-          PI_RUNNER_HOST=0.0.0.0
-          PI_RUNNER_PORT=4000
-          PI_RUNNER_DIR=/tmp/host-services/pi-runner
-          BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
-          AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
-          ATLAS_AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
-          GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
-          S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
-          PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          GH_TOKEN=${{ github.token }}
-          EOF
 
       - name: Build split service images
-        run: docker compose --profile full-docker build
+        env:
+          ATLAS_BUILD_REF: ${{ steps.upstream.outputs.atlas }}
+          GITGW_BUILD_REF: ${{ steps.upstream.outputs.git_gateway }}
+          PI_BUILD_REF: ${{ steps.upstream.outputs.pi_runner }}
+          S3_BUILD_REF: ${{ steps.upstream.outputs.s3proxy }}
+        run: |
+          if [ "${{ inputs.cachebust }}" = "true" ]; then
+            docker compose --profile full-docker build --no-cache
+          else
+            docker compose --profile full-docker build
+          fi
 
       - name: Extract pi-runner from image for host execution
+        env:
+          PI_BUILD_REF: ${{ steps.upstream.outputs.pi_runner }}
         run: |
           mkdir -p /tmp/host-services
           docker compose --profile full-docker build pi-runner && cid=$(docker create atlas-workshop-pi-runner:latest)
@@ -469,7 +475,6 @@ jobs:
               console.log("Hybrid topology verified: s3-proxy in its own container, pi-runner external.");
             })().catch((e) => { console.error(e.message); process.exit(1); });
           '
-          # 宿主机 pi-runner 必须真的被 nginx 反代到（而不是容器内回环）
           curl -fsS http://127.0.0.1:8080/pi/health >/dev/null
           curl -fsS http://127.0.0.1:8080/fn/health >/dev/null
 
@@ -493,8 +498,6 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-mcp/dist-server/mcp-server.mjs
         run: |
-          # 首次失败时重跑一次：gateway 的 UC-GIT-* 会真去连 github.com，偶发上游抖动
-          # 会让整批用例红。重试保留，但必须在 Actions 页面留痕，不能被当成"一直绿"。
           if ! ./scripts/run-boundaries.sh 8080; then
             echo "::warning title=边界用例首次失败::重跑一次以排除上游抖动；若是真 bug 会再次失败"
             ./scripts/run-boundaries.sh 8080
@@ -536,10 +539,10 @@ jobs:
         with:
           go-version: '1.26'
 
-      - name: Install native OS dependencies (nginx + poppler-utils)
+      - name: Install native OS dependencies (nginx)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nginx poppler-utils
+          sudo apt-get install -y --no-install-recommends nginx
           sudo systemctl stop nginx || true
 
       - name: Install test dependencies
@@ -548,34 +551,37 @@ jobs:
       - name: Prepare .env (native host mode)
         run: |
           cp .env.example .env
-          sed -i \
-            -e 's|^BLUEPRINT_SAVE_KEY=.*|BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30|' \
-            -e 's|^AGENT_API_KEY=.*|AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60|' \
-            -e 's|^GIT_GATEWAY_ADMIN_TOKEN=.*|GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40|' \
-            -e 's|^S3_SECRET_KEY=.*|S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50|' \
-            -e 's|^PI_ADMIN_KEY=.*|PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^PI_FN_ADMIN_KEY=.*|PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            -e 's|^PI_FN_PI_ADMIN_KEY=.*|PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70|' \
-            .env
+          set_env() {
+            local key="$1" val="$2"
+            if grep -qE "^#?\s*${key}=" .env; then
+              sed -i -E "s|^#?\s*${key}=.*|${key}=${val}|" .env
+            else
+              printf '%s=%s\n' "${key}" "${val}" >> .env
+            fi
+          }
+          set_env NGINX_GIT_OWNER "Hana-ame"
+          set_env NGINX_S3_BUCKET "atlas"
+          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
+          set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env ATLAS_PROXY_RATE_LIMIT_PER_MIN "100000"
+          set_env ATLAS_S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env GITGW_OWNER "Hana-ame"
+          set_env GITGW_ADMIN_TOKEN "ci-git-gateway-token-3a7f9c2e5b8d1a40"
+          set_env GITGW_GH_TOKEN "${{ github.token }}"
+          set_env S3_BUCKET "atlas"
+          set_env S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env PI_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env PI_FN_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_FN_TRIGGER_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
           mkdir -p "${HOME}/.config/gh"
-          cat >> .env <<EOF
-          GIT_OWNER=Hana-ame
-          S3_BUCKET=atlas
-          BLUEPRINT_SAVE_KEY=ci-blueprint-save-key-9f2a7c4e8b1d6f30
-          AGENT_API_KEY=ci-agent-api-key-5d8e2a7b4c9f1e60
-          GIT_GATEWAY_ADMIN_TOKEN=ci-git-gateway-token-3a7f9c2e5b8d1a40
-          S3_SECRET_KEY=ci-s3-secret-7c1e4a9f2b6d8e50
-          PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          PI_FN_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          PI_FN_PI_ADMIN_KEY=ci-pi-admin-6d3c9e2a8f1b5a70
-          GH_TOKEN=${{ github.token }}
-          EOF
 
       - name: Build and start full stack natively on host
         run: |
           chmod +x scripts/ci-host-stack.sh
-          export PROXY_RATE_LIMIT_PER_MIN=100000
-          export ATLAS_DISABLE_RATE_LIMIT=1
+          export ATLAS_PROXY_RATE_LIMIT_PER_MIN=100000
+          export NGINX_DISABLE_RATE_LIMIT=1
           ./scripts/ci-host-stack.sh start
           ./scripts/ci-host-stack.sh status
 
@@ -590,8 +596,6 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-native/src/atlas-hybrid-canvas/dist-server/mcp-server.mjs
         run: |
-          # 首次失败时重跑一次：gateway 的 UC-GIT-* 会真去连 github.com，偶发上游抖动
-          # 会让整批用例红。重试保留，但必须在 Actions 页面留痕，不能被当成"一直绿"。
           if ! ./scripts/run-boundaries.sh 8080; then
             echo "::warning title=边界用例首次失败::重跑一次以排除上游抖动；若是真 bug 会再次失败"
             ./scripts/run-boundaries.sh 8080

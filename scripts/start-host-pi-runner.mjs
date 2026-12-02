@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/start-host-pi-runner.mjs — Cross-platform host-deployed `pi-runner` launcher (Linux, macOS, Windows)
 // Runs `pi-runner` (with embedded function runtime) natively on the host so Admin sessions and functions
-// can use host-installed CLIs (`pi` / `gh` / `agy`) while Docker nginx (:8080 -> PI_RUNNER_UPSTREAM) proxies cleanly.
+// can use host-installed CLIs (`pi` / `gh` / `agy`) while Docker nginx (:8080 -> NGINX_UPSTREAM_PI) proxies cleanly.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,11 +9,9 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import {
-  detectDockerBridgeIp,
   findHostExecutable,
   getEnvCaseInsensitive,
   loadDotEnvDefaults,
-  probeDocker0WithIpCli,
   seedElyfnDefaults,
   splitHostPort,
 } from './lib/host-launcher-utils.mjs';
@@ -38,7 +36,6 @@ export function resolveHostPiRunnerPlan({
   workshopDir,
   env = process.env,
   platform = process.platform,
-  interfaces = os.networkInterfaces(),
   isExecutableFn = undefined,
 } = {}) {
   const pathApi = platform === 'win32' ? path.win32 : path;
@@ -51,51 +48,71 @@ export function resolveHostPiRunnerPlan({
       ? explicitPi
       : findHostExecutable('pi', { platform, env, isExecutableFn }) || explicitPi || 'pi';
 
-  const addrParts = splitHostPort(getEnvCaseInsensitive(env, 'PI_RUNNER_ADDR') || '');
+  const rawBindAddr =
+    String(getEnvCaseInsensitive(env, 'PI_BIND_ADDR') || '').trim() ||
+    String(getEnvCaseInsensitive(env, 'PI_RUNNER_ADDR') || '').trim();
+  const addrParts = splitHostPort(rawBindAddr);
   const bindHost =
     addrParts.host ||
     String(getEnvCaseInsensitive(env, 'PI_RUNNER_HOST') || '').trim() ||
-    detectDockerBridgeIp(interfaces, platform, isExecutableFn ? null : probeDocker0WithIpCli);
-  const port = addrParts.port || String(getEnvCaseInsensitive(env, 'PI_RUNNER_PORT') || '4000');
+    String(getEnvCaseInsensitive(env, 'PI_RUNNER_HOST') || '').trim() ||
+    '0.0.0.0';
+  const port =
+    addrParts.port ||
+    String(getEnvCaseInsensitive(env, 'PI_RUNNER_PORT') || '').trim() ||
+    String(getEnvCaseInsensitive(env, 'PI_RUNNER_PORT') || '').trim() ||
+    '4000';
   const dataDir =
+    getEnvCaseInsensitive(env, 'PI_HOST_DATA_DIR') ||
     getEnvCaseInsensitive(env, 'HOST_PI_RUNNER_DATA_DIR') ||
     pathApi.join(resolvedWorkshop, 'data', 'host-pi-runner');
   // PI_FN_BASE_DIR in .env points at the in-container path (/data/pi-runner/functions).
   // Honouring it on the host would mkdir straight into the filesystem root and fail with
   // EACCES for any non-root user (CI runners included), so host mode accepts only
-  // HOST_PI_FN_BASE_DIR, or an absolute PI_FN_BASE_DIR that lives inside dataDir.
+  // PI_HOST_FN_BASE_DIR / HOST_PI_FN_BASE_DIR, or an absolute PI_FN_BASE_DIR that lives inside dataDir.
   const rawFnBaseDir = String(getEnvCaseInsensitive(env, 'PI_FN_BASE_DIR') || '').trim();
   const isInsideDataDir = (candidate) => {
     if (!candidate || !pathApi.isAbsolute(candidate)) return false;
     const rel = pathApi.relative(dataDir, pathApi.resolve(candidate));
     return rel === '' || (!rel.startsWith('..') && !pathApi.isAbsolute(rel));
   };
-  const hostFnBaseOverride = String(getEnvCaseInsensitive(env, 'HOST_PI_FN_BASE_DIR') || '').trim();
+  const hostFnBaseOverride =
+    String(getEnvCaseInsensitive(env, 'PI_HOST_FN_BASE_DIR') || '').trim() ||
+    String(getEnvCaseInsensitive(env, 'HOST_PI_FN_BASE_DIR') || '').trim();
   const fnBaseDir =
     hostFnBaseOverride || (isInsideDataDir(rawFnBaseDir) ? rawFnBaseDir : pathApi.join(dataDir, 'functions'));
-  const hostPort = String(getEnvCaseInsensitive(env, 'HOST_PORT') || '8080');
+
+  const nginxBindParts = splitHostPort(String(getEnvCaseInsensitive(env, 'NGINX_BIND_ADDR') || '').trim());
+  const hostPort = nginxBindParts.port || String(getEnvCaseInsensitive(env, 'HOST_PORT') || '8080');
   const atlasBaseUrl =
-    String(getEnvCaseInsensitive(env, 'ATLAS_BASE_URL') || '').trim() || `http://127.0.0.1:${hostPort}`;
+    String(getEnvCaseInsensitive(env, 'PI_ATLAS_BASE_URL') || '').trim() ||
+    String(getEnvCaseInsensitive(env, 'ATLAS_BASE_URL') || '').trim() ||
+    `http://127.0.0.1:${hostPort}`;
 
   const warnings = [];
   if (rawFnBaseDir && !hostFnBaseOverride && !isInsideDataDir(rawFnBaseDir)) {
     warnings.push(
-      `已忽略 PI_FN_BASE_DIR=${rawFnBaseDir}（容器内路径，宿主机不可写），改用 ${fnBaseDir}；如需自定义请设置 HOST_PI_FN_BASE_DIR。`,
+      `已忽略 PI_FN_BASE_DIR=${rawFnBaseDir}（容器内路径，宿主机不可写），改用 ${fnBaseDir}；如需自定义请设置 PI_HOST_FN_BASE_DIR。`,
     );
   }
   const adminKey = String(getEnvCaseInsensitive(env, 'PI_ADMIN_KEY') || '').trim();
   if (!adminKey || adminKey.startsWith('change-me-')) {
-    warnings.push('PI_ADMIN_KEY 未设置或仍为默认占位值（已与 AGENT_API_KEY 独立分离），管理员接口将返回 403/401！');
+    warnings.push('PI_ADMIN_KEY 未设置或仍为默认占位值（已与 ATLAS_AGENT_API_KEY 独立分离），管理员接口将返回 403/401！');
   }
 
   const childEnv = {
     ...env,
     PI_PATH: detectedPi,
+    PI_BIND_ADDR: `${bindHost}:${port}`,
+    PI_RUNNER_HOST: bindHost,
+    PI_RUNNER_PORT: port,
+    PI_DATA_DIR: dataDir,
     PI_RUNNER_HOST: bindHost,
     PI_RUNNER_PORT: port,
     PI_RUNNER_ADDR: `${bindHost}:${port}`,
     PI_RUNNER_DATA_DIR: dataDir,
     PI_FN_BASE_DIR: fnBaseDir,
+    PI_ATLAS_BASE_URL: atlasBaseUrl,
     ATLAS_BASE_URL: atlasBaseUrl,
   };
 

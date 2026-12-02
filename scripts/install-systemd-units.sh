@@ -25,12 +25,17 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
 }
 
-HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
+NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
+if [ -n "${NGINX_BIND_VAL}" ]; then
+  HOST_PORT_VAL="${NGINX_BIND_VAL##*:}"
+else
+  HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
+fi
 HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
 BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE_URL="${BASE_URL%/}"
-FN_EXEC_KEY_VAL="${PI_FN_EXEC_KEY:-${ELYFN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}}"
-FN_EXEC_KEY_VAL="${FN_EXEC_KEY_VAL:-$(env_get ELYFN_EXEC_KEY)}"
+FN_EXEC_KEY_VAL="${PI_FN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}"
+CORE_CONTAINERS=(atlas-nginx atlas-canvas atlas-git-gateway atlas-s3proxy)
 
 echo "=== 安装 systemd 单元 ==="
 echo "  仓库: ${REPO}"
@@ -74,7 +79,7 @@ for s in scripts/start-host-pi-runner.mjs scripts/ensure-container-healthy.sh; d
 done
 
 if [ -f .env ]; then
-  ph=$(grep -cE '^[A-Z_]+=change-me-' .env 2>/dev/null | head -1); ph=${ph:-0}
+  ph=$(grep -cE '^[A-Z0-9_]+=change-me-' .env 2>/dev/null | head -1); ph=${ph:-0}
   if [ "${ph:-0}" -gt 0 ] 2>/dev/null; then
     echo "  ✗ .env 里有 $ph 处 change-me-* 占位密钥，先轮换再部署"
     echo "      （占位密钥是公开已知口令，等于没有鉴权）"
@@ -186,13 +191,15 @@ for u in atlas-host-pi-runner atlas-stack-compose atlas-stack-health.timer; do
   fi
 done
 
-ch=$(docker inspect atlas-workshop --format '{{.State.Health.Status}}' 2>/dev/null || echo "missing")
-if [ "$ch" = "healthy" ]; then
-  echo "  ✓ 容器 healthy"
-else
-  echo "  ✗ 容器状态: $ch"
-  ok=0
-fi
+for c in "${CORE_CONTAINERS[@]}"; do
+  ch=$(docker inspect "$c" --format '{{.State.Health.Status}}' 2>/dev/null || echo "missing")
+  if [ "$ch" = "healthy" ]; then
+    echo "  ✓ 容器 $c healthy"
+  else
+    echo "  ✗ 容器 $c 状态: $ch"
+    ok=0
+  fi
+done
 
 auth_hdr=()
 if [ -n "${FN_EXEC_KEY_VAL}" ]; then

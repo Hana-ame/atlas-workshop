@@ -24,10 +24,4 @@ services:
   nginx:
     # extra_hosts / host-gateway 已内置在主 compose 的 nginx 服务上，这里只做上游显式化。
     environment:
-      PI_RUNNER_UPSTREAM: "${PI_RUNNER_UPSTREAM:-host.docker.internal:4000}"
-
-  atlas:
-    # canvas 容器内的 pi-runner 已彻底拆出；保留该开关仅为兼容旧 .env 的语义。
-    environment:
-      START_PI_RUNNER: "false"
-      DISABLE_BUNDLED_PI_RUNNER: "true"
+      NGINX_UPSTREAM_PI: "${NGINX_UPSTREAM_PI:-host.docker.internal:4000}"

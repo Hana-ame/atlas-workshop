@@ -13,7 +13,7 @@ RUN apt-get update \
 FROM git-base AS atlas-builder
 
 ARG ATLAS_REPO=https://github.com/Hana-ame/atlas-hybrid-canvas.git
-ARG ATLAS_REF=b6341c5d00fba2a5d92f1cbb9eed5914b9d0c4f2
+ARG ATLAS_BUILD_REF=c0d8dce4ec356b7efe2e5fab300781fce01a36b8
 ARG VITE_BACKEND_WS_URL=/ws
 ARG VITE_FORCE_BACKEND_PROXY=false
 ARG VITE_ENABLE_WEBRTC_P2P=false
@@ -24,8 +24,8 @@ ARG ATLAS_CACHEBUST=latest
 
 WORKDIR /src/atlas
 RUN --mount=type=cache,target=/root/.npm \
-    (git clone --depth 1 --branch "${ATLAS_REF}" "${ATLAS_REPO}" . \
-      || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_REF}")) \
+    (git clone --depth 1 --branch "${ATLAS_BUILD_REF}" "${ATLAS_REPO}" . \
+      || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_BUILD_REF}")) \
     && npm ci --no-audit --no-fund \
     && VITE_BACKEND_WS_URL="${VITE_BACKEND_WS_URL}" \
        VITE_FORCE_BACKEND_PROXY="${VITE_FORCE_BACKEND_PROXY}" \
@@ -43,23 +43,23 @@ RUN --mount=type=cache,target=/root/.npm \
 FROM git-base AS git-gateway-builder
 
 ARG GIT_GATEWAY_REPO=https://github.com/Hana-ame/git-gateway.git
-ARG GIT_GATEWAY_REF=61f4dcbe0473c6b33c659f341ef46c00123fb6b2
+ARG GITGW_BUILD_REF=e09df73218aeb0bca325359c576ef80fe6b4001f
 ARG GIT_GATEWAY_CACHEBUST=latest
 
 WORKDIR /src/git-gateway
-RUN git clone --depth 1 --branch "${GIT_GATEWAY_REF}" "${GIT_GATEWAY_REPO}" . \
-    || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GIT_GATEWAY_REF}")
+RUN git clone --depth 1 --branch "${GITGW_BUILD_REF}" "${GIT_GATEWAY_REPO}" . \
+    || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GITGW_BUILD_REF}")
 
 # ── Build Stage 3: pi-runner (Control Plane + Embedded /fn Engine) ───────────
 FROM git-base AS pi-runner-builder
 
 ARG PI_RUNNER_REPO=https://github.com/Hana-ame/pi-runner.git
-ARG PI_RUNNER_REF=74c4e975d67201a689678de9c37843cb4c72ce68
+ARG PI_BUILD_REF=322fdd8f824795e6fd55584e29612b85b7ef7480
 ARG PI_RUNNER_CACHEBUST=latest
 
 WORKDIR /src/pi-runner
-RUN (git clone --depth 1 --branch "${PI_RUNNER_REF}" "${PI_RUNNER_REPO}" . \
-      || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_RUNNER_REF}")) \
+RUN (git clone --depth 1 --branch "${PI_BUILD_REF}" "${PI_RUNNER_REPO}" . \
+      || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_BUILD_REF}")) \
     && (npm install --omit=dev --no-audit --no-fund || true) \
     && (npm cache clean --force || true)
 
@@ -68,7 +68,7 @@ FROM golang:1.26-alpine AS s3proxy-builder
 ENV GOTOOLCHAIN=auto
 
 ARG S3PROXY_REPO=https://github.com/Hana-ame/s3proxy.git
-ARG S3PROXY_REF=c094db16f37c02b2f88f223f73ace8ccb7bde6e3
+ARG S3_BUILD_REF=015c2f02f4116af68aa4ada998a42b1383cb8dc2
 ARG S3PROXY_CACHEBUST=latest
 ARG GOPROXY=https://goproxy.cn,https://goproxy.io,https://proxy.golang.org,direct
 
@@ -76,8 +76,8 @@ WORKDIR /src/s3proxy
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     apk add --no-cache git ca-certificates \
-    && (git clone --depth 1 --branch "${S3PROXY_REF}" "${S3PROXY_REPO}" . \
-        || (git clone "${S3PROXY_REPO}" . && git checkout "${S3PROXY_REF}")) \
+    && (git clone --depth 1 --branch "${S3_BUILD_REF}" "${S3PROXY_REPO}" . \
+        || (git clone "${S3PROXY_REPO}" . && git checkout "${S3_BUILD_REF}")) \
     && for i in 1 2 3 4 5; do \
          echo "go mod download attempt $i"; \
          GOPROXY="${GOPROXY}" go mod download && break; \
@@ -87,11 +87,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-proxy ./cmd/s3-proxy \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/s3-admin ./cmd/s3-admin
 
-# ── Target 1: atlas (Canvas + WS + MCP, Node + poppler-utils) ────────────────
+# ── Target 1: atlas (Canvas + WS + MCP, Node) ────────────────────────────────
 FROM ${NODE_BASE_IMAGE} AS target-atlas
 ENV NODE_ENV=production
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data/atlas && chown node:node /data/atlas
 # Ordered by change frequency (low -> high) so app rebuilds reuse the node_modules layer
@@ -206,9 +206,9 @@ RUN mkdir -p /opt/py/bin /opt/py/python && chmod 755 /opt/py/bin/uv /opt/py/bin/
 
 FROM node:22-bookworm-slim AS target-toolchain-node22
 RUN corepack enable && corepack prepare pnpm@10.6.5 --activate \
-    && mkdir -p /opt/node/bin \
+    && mkdir -p /opt/node/bin /opt/node/lib \
     && cp -a /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/node/bin/ \
-    && cp -a /usr/local/lib/node_modules /opt/node/lib_node_modules
+    && cp -a /usr/local/lib/node_modules /opt/node/lib/node_modules
 
 FROM golang:1.26-alpine AS target-toolchain-go126
 RUN mkdir -p /opt/go && cp -a /usr/local/go/. /opt/go/

@@ -4,8 +4,8 @@
  * Dispatches an unattended prompt (with stopCondition) from elyfn/webhook/CI into a `pi-runner` session.
  *
  * Env (via elyfn ELYFN_FN_* whitelist):
- * - ELYFN_FN_PI_RUNNER_URL (default: http://127.0.0.1:4000)
- * - ELYFN_FN_PI_ADMIN_KEY  (required when mode === 'admin')
+ * - PI_FN_SELF_URL (default: http://127.0.0.1:4000)
+ * - PI_FN_TRIGGER_KEY  (required when mode === 'admin')
  */
 
 const INTERNAL_HOST_ALLOWLIST = new Set([
@@ -48,7 +48,7 @@ function resolveTrustedServiceUrl(envVarName, fallbackUrl) {
   }
   const host = parsed.hostname.toLowerCase();
   const extraAllowed = new Set(
-    String(process.env.PI_FN_ALLOWED_HOSTS || process.env.ELYFN_FN_ALLOWED_HOSTS || '')
+    String(process.env.PI_FN_ALLOWED_HOSTS || '')
       .split(',')
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean)
@@ -72,7 +72,7 @@ module.exports = {
   main: async (input = {}) => {
     let baseUrl;
     try {
-      baseUrl = resolveTrustedServiceUrl('ELYFN_FN_PI_RUNNER_URL', 'http://127.0.0.1:4000');
+      baseUrl = resolveTrustedServiceUrl('PI_FN_SELF_URL', 'http://127.0.0.1:4000');
     } catch (err) {
       return { ok: false, error: err.message };
     }
@@ -100,9 +100,9 @@ module.exports = {
     if (mode === 'public') {
       body = { inputs: input.inputs && typeof input.inputs === 'object' ? input.inputs : { prompt: String(input.message || '') } };
     } else {
-      const adminKey = String((process.env.PI_FN_PI_ADMIN_KEY || process.env.ELYFN_FN_PI_ADMIN_KEY) || '').trim();
+      const adminKey = String(process.env.PI_FN_TRIGGER_KEY || '').trim();
       if (!adminKey) {
-        return { ok: false, error: 'ELYFN_FN_PI_ADMIN_KEY is not configured in elyfn environment' };
+        return { ok: false, error: 'PI_FN_TRIGGER_KEY is not configured in function environment' };
       }
       const message = String(input.message || '').trim();
       if (!message) {

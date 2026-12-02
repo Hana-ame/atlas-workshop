@@ -8,10 +8,30 @@ S3_PORT="${S3_PORT:-9000}"
 S3_REGION="${S3_REGION:-us-east-1}"
 S3_ACCESS_KEY="${S3_ACCESS_KEY:-atlas-local}"
 S3_SECRET_KEY="${S3_SECRET_KEY:-}"
+S3_NO_AUTH="${S3_NO_AUTH:-false}"
 
-if [ -z "${S3_SECRET_KEY}" ]; then
-  echo "[ERROR] S3_SECRET_KEY must be set (fail-closed)." >&2
-  exit 1
+S3_NO_AUTH_BOOL="false"
+case "${S3_NO_AUTH}" in
+  1 | true | TRUE | yes) S3_NO_AUTH_BOOL="true" ;;
+esac
+
+if [ "${S3_NO_AUTH_BOOL}" = "true" ]; then
+  echo "[WARN] S3_NO_AUTH=true — running s3proxy without authentication (CI/self-test only!)." >&2
+else
+  if [ -z "${S3_SECRET_KEY}" ]; then
+    echo "[ERROR] S3_SECRET_KEY must be set (fail-closed)." >&2
+    exit 1
+  fi
+  case "${S3_SECRET_KEY}" in
+    change-me-*)
+      echo "[ERROR] S3_SECRET_KEY must not use a change-me-* placeholder (fail-closed)." >&2
+      exit 1
+      ;;
+  esac
+  if [ "${#S3_SECRET_KEY}" -lt 16 ]; then
+    echo "[ERROR] S3_SECRET_KEY must be at least 16 characters long (fail-closed)." >&2
+    exit 1
+  fi
 fi
 
 # Render config on every startup into tmpfs (/tmp/s3-config.json) so rotating S3_SECRET_KEY
@@ -19,12 +39,29 @@ fi
 umask 077
 CONFIG_PATH="/tmp/s3-config.json"
 
-# Escape a value for embedding inside a JSON string literal. Operator-supplied
-# URLs / keys may legitimately contain quotes or backslashes; an unescaped one
-# would make the whole config unparseable and take the container down at boot.
+# Escape a value for embedding inside a JSON string literal and reject ASCII control
+# characters (0x00-0x1F) so untrusted/malformed env values cannot inject JSON fields.
 json_escape() {
-  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+  val="$1"
+  cleaned="$(printf '%sx' "${val}" | tr -d '\000-\037')"
+  if [ "${cleaned}" != "${val}x" ]; then
+    echo "[ERROR] Control characters are not allowed in S3 configuration values." >&2
+    exit 1
+  fi
+  printf '%s' "${val}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
+
+ESC_S3_HOST="$(json_escape "${S3_HOST}")"
+ESC_S3_PORT="$(json_escape "${S3_PORT}")"
+ESC_S3_REGION="$(json_escape "${S3_REGION}")"
+ESC_S3_ACCESS_KEY="$(json_escape "${S3_ACCESS_KEY}")"
+ESC_S3_SECRET_KEY="$(json_escape "${S3_SECRET_KEY}")"
+
+NO_AUTH_JSON=""
+if [ "${S3_NO_AUTH_BOOL}" = "true" ]; then
+  NO_AUTH_JSON='  "no_auth": true,
+'
+fi
 
 COLD_POOL_JSON=""
 COLD_LIST_JSON=""
@@ -73,11 +110,11 @@ fi
 
 cat > "${CONFIG_PATH}" << JSON
 {
-  "listen": "${S3_HOST}:${S3_PORT}",
-  "region": "${S3_REGION}",
+  "listen": "${ESC_S3_HOST}:${ESC_S3_PORT}",
+  "region": "${ESC_S3_REGION}",
   "state_dir": "/data/s3/state",
-  "client_creds": [
-    { "ak": "${S3_ACCESS_KEY}", "sk": "${S3_SECRET_KEY}" }
+${NO_AUTH_JSON}  "client_creds": [
+    { "ak": "${ESC_S3_ACCESS_KEY}", "sk": "${ESC_S3_SECRET_KEY}" }
   ],
   "public_read_buckets": [${PUBLIC_BUCKETS_JSON}],
   "webhooks": [${WEBHOOKS_JSON}],

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# scripts/test-cold-start.sh — 冷启动全链路验证（可重复执行）。
+# scripts/test-cold-start.sh — 冷启动全链路验证（可重复执行，覆盖 v1.6.0 Core 4 容器）。
 #
 # 用法：
 #   ./scripts/test-cold-start.sh          # 跑全部 4 个场景
@@ -17,12 +17,20 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
 }
 
-HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
+NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
+if [ -n "${NGINX_BIND_VAL}" ]; then
+  HOST_PORT_VAL="${NGINX_BIND_VAL##*:}"
+else
+  HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
+fi
 HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
 BASE="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE="${BASE%/}"
-GIT_OWNER_VAL="${GIT_OWNER:-$(env_get GIT_OWNER)}"
+GIT_OWNER_VAL="${NGINX_GIT_OWNER:-$(env_get NGINX_GIT_OWNER)}"
+GIT_OWNER_VAL="${GIT_OWNER_VAL:-${GITGW_OWNER:-$(env_get GITGW_OWNER)}}"
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
+
+CORE_CONTAINERS=(atlas-nginx atlas-canvas atlas-git-gateway atlas-s3proxy)
 
 fail=0
 
@@ -30,10 +38,19 @@ log()  { echo "[cold-start] $*"; }
 ok()   { echo "[cold-start]   ✓ $*"; }
 bad()  { echo "[cold-start]   ✗ $*"; fail=1; }
 
+all_core_healthy() {
+  for c in "${CORE_CONTAINERS[@]}"; do
+    if [ "$(docker inspect "$c" --format '{{.State.Health.Status}}' 2>/dev/null)" != "healthy" ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
 wait_healthy() {
   local max=${1:-180} i=0
   while [ "$i" -lt "$max" ]; do
-    if [ "$(docker inspect atlas-workshop --format '{{.State.Health.Status}}' 2>/dev/null)" = "healthy" ]; then
+    if all_core_healthy; then
       return 0
     fi
     sleep 2
@@ -79,7 +96,7 @@ echo
 # ========== 场景 A：普通全停 → start target ==========
 log "场景 A：普通全停 → systemctl start atlas-stack.target"
 stop_all
-docker stop atlas-workshop >/dev/null 2>&1 || true
+docker stop "${CORE_CONTAINERS[@]}" >/dev/null 2>&1 || true
 sleep 3
 if [ "$(systemctl is-active atlas-host-pi-runner 2>/dev/null)" = "active" ]; then
   bad "宿主服务停止失败"
@@ -94,9 +111,9 @@ else
 fi
 
 if wait_healthy 180; then
-  ok "容器 healthy（耗时 $(( $(date +%s) - start_ts ))s）"
+  ok "Core 4 容器全部 healthy（耗时 $(( $(date +%s) - start_ts ))s）"
 else
-  bad "容器未在 180s 内 healthy"
+  bad "Core 4 容器未在 180s 内全部 healthy"
 fi
 
 eps=$(check_endpoints)
@@ -105,26 +122,32 @@ echo
 
 # ========== 场景 B：容器删除 → 重建 ==========
 if [ "$QUICK" -eq 0 ]; then
-  log "场景 B：删除容器 → start target → compose 重建"
+  log "场景 B：删除 Core 4 容器 → start target → compose 重建"
   sudo systemctl stop atlas-stack-compose >/dev/null 2>&1 || true
-  old_id=$(docker inspect atlas-workshop --format '{{.Id}}' 2>/dev/null)
-  docker rm -f atlas-workshop >/dev/null 2>&1 || true
-  new_id=$(docker inspect atlas-workshop --format '{{.Id}}' 2>/dev/null)
-  if [ -n "$old_id" ] && [ "$old_id" = "$new_id" ]; then
-    bad "容器删除失败（ID 未变）"
-  elif [ -z "$new_id" ]; then
-    ok "容器已删除（无重建）"
+  old_ids=""
+  for c in "${CORE_CONTAINERS[@]}"; do
+    old_ids="${old_ids}$(docker inspect "$c" --format '{{.Id}}' 2>/dev/null || true),"
+  done
+  docker rm -f "${CORE_CONTAINERS[@]}" >/dev/null 2>&1 || true
+  new_ids=""
+  for c in "${CORE_CONTAINERS[@]}"; do
+    new_ids="${new_ids}$(docker inspect "$c" --format '{{.Id}}' 2>/dev/null || true),"
+  done
+  if [ "$old_ids" != ",,,," ] && [ "$old_ids" = "$new_ids" ]; then
+    bad "Core 4 容器删除失败（ID 未变）"
+  elif [ "$new_ids" = ",,,," ]; then
+    ok "Core 4 容器已全部删除（无重建）"
   else
-    ok "容器已删除并被 restart 策略重建（ID 变化）"
+    ok "Core 4 容器已删除并被 restart 策略重建（ID 变化）"
   fi
 
   start_ts=$(date +%s)
   sudo systemctl start atlas-stack-compose >/dev/null 2>&1
   sudo systemctl start atlas-stack.target >/dev/null 2>&1
   if wait_healthy 240; then
-    ok "容器被重建且 healthy（耗时 $(( $(date +%s) - start_ts ))s）"
+    ok "Core 4 容器被重建且全部 healthy（耗时 $(( $(date +%s) - start_ts ))s）"
   else
-    bad "容器未在 240s 内重建并 healthy"
+    bad "Core 4 容器未在 240s 内重建并全部 healthy"
   fi
   echo
 
@@ -142,18 +165,20 @@ fi
 
 # ========== 场景 D：手动 stop 过 + 开机 ==========
 log "场景 D：手动 docker stop 过 → 开机 → ensure 脚本兜底"
-docker stop atlas-workshop >/dev/null 2>&1 || true
-if [ "$(docker inspect atlas-workshop --format '{{.State.Status}}' 2>/dev/null)" != "exited" ]; then
-  bad "容器未处于 exited 状态"
-fi
+docker stop "${CORE_CONTAINERS[@]}" >/dev/null 2>&1 || true
+for c in "${CORE_CONTAINERS[@]}"; do
+  if [ "$(docker inspect "$c" --format '{{.State.Status}}' 2>/dev/null)" != "exited" ]; then
+    bad "容器 $c 未处于 exited 状态"
+  fi
+done
 stop_all
 sleep 2
 
 sudo systemctl start atlas-stack.target >/dev/null 2>&1
 if wait_healthy 240; then
-  ok "手动 stop 过的容器被 ensure 脚本拉起并 healthy"
+  ok "手动 stop 过的 Core 4 容器被 ensure 脚本拉起并全部 healthy"
 else
-  bad "手动 stop 的容器未恢复（ensure 脚本第 2 步失效？）"
+  bad "手动 stop 的 Core 4 容器未恢复（ensure 脚本第 2 步失效？）"
   echo "[cold-start]     检查：systemctl status atlas-stack-compose"
   echo "[cold-start]           journalctl -u atlas-stack-compose -n 30"
 fi

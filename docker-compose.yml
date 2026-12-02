@@ -1,8 +1,14 @@
-# Atlas Workshop — Full-Split 3-Mode Architecture
+# Atlas Workshop — Full-Split 3-Mode Architecture (Strict Single-Prefix Isolation)
 #
 # Mode 1 (Native Host):   ./scripts/ci-host-stack.sh (or deploy/systemd)
 # Mode 2 (Hybrid):        Start host pi-runner, then `docker compose up -d` (Core 4 containers)
-# Mode 3 (Full Docker):   `PI_RUNNER_UPSTREAM=pi-runner:4000 docker compose --profile full-docker up -d`
+# Mode 3 (Full Docker):   `NGINX_UPSTREAM_PI=pi-runner:4000 docker compose --profile full-docker up -d`
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
 
 networks:
   front-net:
@@ -24,6 +30,7 @@ services:
     image: atlas-workshop-nginx:latest
     container_name: atlas-nginx
     restart: unless-stopped
+    logging: *default-logging
     init: true
     read_only: true
     cap_drop:
@@ -33,25 +40,23 @@ services:
     mem_limit: 128m
     pids_limit: 64
     ports:
-      - "${HOST_BIND_ADDR:-${HOST_IP:-127.0.0.1}:${HOST_PORT:-8080}}:8080"
+      - "${NGINX_BIND_ADDR:-127.0.0.1:8080}:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    env_file:
-      - path: .env
-        required: false
     environment:
-      ATLAS_UPSTREAM: "${ATLAS_UPSTREAM:-atlas:8787}"
-      GIT_GATEWAY_UPSTREAM: "${GIT_GATEWAY_UPSTREAM:-git-gateway:8000}"
-      PI_RUNNER_UPSTREAM: "${PI_RUNNER_UPSTREAM:-host.docker.internal:4000}"
-      S3_UPSTREAM: "${S3_UPSTREAM:-s3proxy:9000}"
-      GIT_OWNER: "${GIT_OWNER:-Hana-ame}"
-      S3_BUCKET: "${S3_BUCKET:-atlas}"
-      ATLAS_DISABLE_RATE_LIMIT: "${ATLAS_DISABLE_RATE_LIMIT:-0}"
+      NGINX_UPSTREAM_ATLAS: "${NGINX_UPSTREAM_ATLAS:-atlas:8787}"
+      NGINX_UPSTREAM_GITGW: "${NGINX_UPSTREAM_GITGW:-git-gateway:8000}"
+      NGINX_UPSTREAM_PI: "${NGINX_UPSTREAM_PI:-host.docker.internal:4000}"
+      NGINX_UPSTREAM_S3: "${NGINX_UPSTREAM_S3:-s3proxy:9000}"
+      NGINX_GIT_OWNER: "${NGINX_GIT_OWNER:-Hana-ame}"
+      NGINX_S3_BUCKET: "${NGINX_S3_BUCKET:-atlas}"
+      NGINX_S3_ENABLED: "${NGINX_S3_ENABLED:-true}"
+      NGINX_DISABLE_RATE_LIMIT: "${NGINX_DISABLE_RATE_LIMIT:-0}"
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS "http://127.0.0.1:8080/$${GIT_OWNER:-Hana-ame}/health" >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && curl -fsS http://127.0.0.1:8080/fn/health >/dev/null && ( [ "$${ENABLE_S3_STORAGE:-true}" != "true" ] && [ "$${ENABLE_S3_STORAGE:-true}" != "1" ] || curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/$${S3_BUCKET:-atlas}/" | grep -qE "^[234]" )',
+          'curl -fsS http://127.0.0.1:8080/api/health >/dev/null && curl -fsS "http://127.0.0.1:8080/$${NGINX_GIT_OWNER:-Hana-ame}/health" >/dev/null && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null && curl -fsS http://127.0.0.1:8080/fn/health >/dev/null && ( [ "$${NGINX_S3_ENABLED:-true}" != "true" ] && [ "$${NGINX_S3_ENABLED:-true}" != "1" ] || curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/$${NGINX_S3_BUCKET:-atlas}/" | grep -qE "^[234]" )',
         ]
       interval: 15s
       timeout: 5s
@@ -68,16 +73,17 @@ services:
       context: .
       target: target-atlas
       args:
-        ATLAS_REF: ${ATLAS_REF:-b6341c5d00fba2a5d92f1cbb9eed5914b9d0c4f2}
-        VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-/ws}
-        VITE_FORCE_BACKEND_PROXY: ${VITE_FORCE_BACKEND_PROXY:-false}
-        VITE_ENABLE_WEBRTC_P2P: ${VITE_ENABLE_WEBRTC_P2P:-false}
-        VITE_PROXY_ALLOWED_HOSTS: ${VITE_PROXY_ALLOWED_HOSTS:-httpbin.org,api.github.com}
-        VITE_PROXY_RATE_LIMIT_PER_MIN: ${VITE_PROXY_RATE_LIMIT_PER_MIN:-30}
-        VITE_MOCK_SAVE_KEY: ${VITE_MOCK_SAVE_KEY:-}
+        ATLAS_BUILD_REF: ${ATLAS_BUILD_REF:-c0d8dce4ec356b7efe2e5fab300781fce01a36b8}
+        VITE_BACKEND_WS_URL: ${ATLAS_VITE_BACKEND_WS_URL:-/ws}
+        VITE_FORCE_BACKEND_PROXY: ${ATLAS_VITE_FORCE_BACKEND_PROXY:-false}
+        VITE_ENABLE_WEBRTC_P2P: ${ATLAS_VITE_ENABLE_WEBRTC_P2P:-false}
+        VITE_PROXY_ALLOWED_HOSTS: ${ATLAS_VITE_PROXY_ALLOWED_HOSTS:-api.github.com}
+        VITE_PROXY_RATE_LIMIT_PER_MIN: ${ATLAS_VITE_PROXY_RATE_LIMIT_PER_MIN:-30}
+        VITE_MOCK_SAVE_KEY: ${ATLAS_VITE_MOCK_SAVE_KEY:-}
     image: atlas-workshop-atlas:latest
     container_name: atlas-canvas
     restart: unless-stopped
+    logging: *default-logging
     init: true
     read_only: true
     cap_drop:
@@ -88,29 +94,35 @@ services:
     pids_limit: 128
     environment:
       NODE_ENV: production
-      PORT: "${ATLAS_PORT:-8787}"
+      ATLAS_NO_AUTH: "${ATLAS_NO_AUTH:-false}"
+      ATLAS_PORT: "${ATLAS_PORT:-8787}"
       ATLAS_DATA_DIR: /data/atlas
-      TRUST_PROXY: "${TRUST_PROXY:-true}"
-      BLUEPRINT_SAVE_KEY: "${BLUEPRINT_SAVE_KEY:?BLUEPRINT_SAVE_KEY must be set}"
-      AGENT_API_KEY: "${AGENT_API_KEY:?AGENT_API_KEY must be set}"
+      ATLAS_TRUST_PROXY: "${ATLAS_TRUST_PROXY:-true}"
+      ATLAS_CSP_ENFORCE: "${ATLAS_CSP_ENFORCE:-true}"
+      ATLAS_SAVE_KEY: "${ATLAS_SAVE_KEY:?ATLAS_SAVE_KEY must be set}"
+      ATLAS_AGENT_API_KEY: "${ATLAS_AGENT_API_KEY:?ATLAS_AGENT_API_KEY must be set}"
       ATLAS_ACCESS_PASSWORD: "${ATLAS_ACCESS_PASSWORD:-}"
       ATLAS_ALLOW_ANONYMOUS_SESSION: "${ATLAS_ALLOW_ANONYMOUS_SESSION:-}"
-      AUTH_SESSION_SECRET: "${AUTH_SESSION_SECRET:-}"
-      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
-      PROXY_UPSTREAM_BASE_URL: "${PROXY_UPSTREAM_BASE_URL:-}"
-      PROXY_ALLOWED_HOSTS: "${PROXY_ALLOWED_HOSTS:-httpbin.org,api.github.com}"
-      PROXY_ACCESS_KEY: "${PROXY_ACCESS_KEY:-}"
-      PROXY_RATE_LIMIT_PER_MIN: "${PROXY_RATE_LIMIT_PER_MIN:-30}"
-      ENABLE_THIRD_PARTY_PROXY: "${ENABLE_THIRD_PARTY_PROXY:-false}"
-      STORAGE_FETCH_KEY: "${STORAGE_FETCH_KEY:-}"
-      STORAGE_BACKEND: "${STORAGE_BACKEND:-}"
-      STORAGE_MAX_BYTES: "${STORAGE_MAX_BYTES:-}"
-      ENABLE_S3_STORAGE: "${ENABLE_S3_STORAGE:-true}"
-      S3_ENDPOINT: "${S3_ENDPOINT:-http://s3proxy:9000}"
-      S3_REGION: "${S3_REGION:-us-east-1}"
-      S3_BUCKET: "${S3_BUCKET:-atlas}"
-      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-atlas-local}"
-      S3_SECRET_KEY: "${S3_SECRET_KEY:?S3_SECRET_KEY must be set}"
+      ATLAS_SESSION_SECRET: "${ATLAS_SESSION_SECRET:-}"
+      ATLAS_CORS_ALLOWED_ORIGINS: "${ATLAS_CORS_ALLOWED_ORIGINS:-}"
+      ATLAS_PROXY_UPSTREAM: "${ATLAS_PROXY_UPSTREAM:-}"
+      ATLAS_PROXY_ALLOWED_HOSTS: "${ATLAS_PROXY_ALLOWED_HOSTS:-api.github.com}"
+      ATLAS_PROXY_ACCESS_KEY: "${ATLAS_PROXY_ACCESS_KEY:-}"
+      ATLAS_PROXY_RATE_LIMIT_PER_MIN: "${ATLAS_PROXY_RATE_LIMIT_PER_MIN:-30}"
+      ATLAS_ENABLE_PROXY: "${ATLAS_ENABLE_PROXY:-false}"
+      ATLAS_STORAGE_FETCH_KEY: "${ATLAS_STORAGE_FETCH_KEY:-}"
+      ATLAS_STORAGE_BACKEND: "${ATLAS_STORAGE_BACKEND:-}"
+      ATLAS_STORAGE_MAX_BYTES: "${ATLAS_STORAGE_MAX_BYTES:-}"
+      ATLAS_ENABLE_S3: "${ATLAS_ENABLE_S3:-true}"
+      ATLAS_S3_ENDPOINT: "${ATLAS_S3_ENDPOINT:-http://s3proxy:9000}"
+      ATLAS_S3_REGION: "${ATLAS_S3_REGION:-us-east-1}"
+      ATLAS_S3_BUCKET: "${ATLAS_S3_BUCKET:-atlas}"
+      ATLAS_S3_ACCESS_KEY: "${ATLAS_S3_ACCESS_KEY:-atlas-local}"
+      ATLAS_S3_SECRET_KEY: "${ATLAS_S3_SECRET_KEY:?ATLAS_S3_SECRET_KEY must be set}"
+      HTTP_PROXY: "${ATLAS_HTTP_PROXY:-}"
+      HTTPS_PROXY: "${ATLAS_HTTPS_PROXY:-}"
+      NO_PROXY: "${ATLAS_NO_PROXY:-127.0.0.1,localhost,::1,host.docker.internal,nginx,atlas,git-gateway,pi-runner,s3proxy}"
+      NODE_USE_ENV_PROXY: "${ATLAS_NODE_USE_ENV_PROXY:-1}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${ATLAS_PORT:-8787}/api/health >/dev/null"]
       interval: 15s
@@ -129,10 +141,11 @@ services:
       context: .
       target: target-git-gateway
       args:
-        GIT_GATEWAY_REF: ${GIT_GATEWAY_REF:-61f4dcbe0473c6b33c659f341ef46c00123fb6b2}
+        GITGW_BUILD_REF: ${GITGW_BUILD_REF:-e09df73218aeb0bca325359c576ef80fe6b4001f}
     image: atlas-workshop-git-gateway:latest
     container_name: atlas-git-gateway
     restart: unless-stopped
+    logging: *default-logging
     init: true
     read_only: true
     cap_drop:
@@ -149,38 +162,41 @@ services:
         if [ ! -f /data/git-gateway/repos.txt ] && [ -f /app/defaults/repos.txt ]; then
           cp /app/defaults/repos.txt /data/git-gateway/repos.txt
         fi
-        if [ -n "$${GH_TOKEN:-}" ] && [ -z "$${GITHUB_TOKEN:-}" ]; then export GITHUB_TOKEN="$${GH_TOKEN}"; fi
-        if [ -n "$${GITHUB_TOKEN:-}" ] && [ -z "$${GH_TOKEN:-}" ]; then export GH_TOKEN="$${GITHUB_TOKEN}"; fi
+        if [ -n "$${GITGW_GH_TOKEN:-}" ]; then export GH_TOKEN="$${GITGW_GH_TOKEN}" GITHUB_TOKEN="$${GITGW_GH_TOKEN}"; fi
         exec node /app/git-gateway/index.js
     environment:
       NODE_ENV: production
-      GATEWAY_HOST: "${GATEWAY_HOST:-0.0.0.0}"
-      GATEWAY_PORT: "${GATEWAY_PORT:-8000}"
-      GIT_OWNER: "${GIT_OWNER:-Hana-ame}"
-      CONTENT_DIR: /data/git-gateway/content
-      CACHE_DIR: /data/git-gateway/bare-cache
-      MAX_CACHED_REPOS: "${MAX_CACHED_REPOS:-20}"
-      REPO_RULES_FILE: /data/git-gateway/repos.txt
-      TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
-      ADMIN_TOKEN: "${GIT_GATEWAY_ADMIN_TOKEN:?GIT_GATEWAY_ADMIN_TOKEN must be set}"
-      PATCH_API_KEY: "${PATCH_API_KEY:-}"
-      PATCH_KEYS: "${PATCH_KEYS:-}"
-      PATCH_AUTH_REQUIRED: "${PATCH_AUTH_REQUIRED:-false}"
-      PUBLIC_BASE_URL: "${GIT_GATEWAY_PUBLIC_URL:-}"
-      GH_TOKEN: "${GH_TOKEN:-}"
-      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
-      USE_GH_CLI: "${USE_GH_CLI:-true}"
-      DEFAULT_BASE_BRANCH: "${DEFAULT_BASE_BRANCH:-main}"
-      REPO_ALIASES: "${REPO_ALIASES:-}"
+      GITGW_NO_AUTH: "${GITGW_NO_AUTH:-false}"
+      GITGW_HOST: "${GITGW_HOST:-0.0.0.0}"
+      GITGW_PORT: "${GITGW_PORT:-8000}"
+      GITGW_OWNER: "${GITGW_OWNER:-Hana-ame}"
+      GITGW_CONTENT_DIR: /data/git-gateway/content
+      GITGW_CACHE_DIR: /data/git-gateway/bare-cache
+      GITGW_MAX_CACHED_REPOS: "${GITGW_MAX_CACHED_REPOS:-20}"
+      GITGW_REPO_RULES_FILE: /data/git-gateway/repos.txt
+      GITGW_TRUST_PROXY: "${GITGW_TRUST_PROXY:-true}"
+      GITGW_ADMIN_TOKEN: "${GITGW_ADMIN_TOKEN:?GITGW_ADMIN_TOKEN must be set}"
+      GITGW_PATCH_API_KEY: "${GITGW_PATCH_API_KEY:-}"
+      GITGW_PATCH_KEYS: "${GITGW_PATCH_KEYS:-}"
+      GITGW_PATCH_AUTH_REQUIRED: "${GITGW_PATCH_AUTH_REQUIRED:-false}"
+      GITGW_PUBLIC_URL: "${GITGW_PUBLIC_URL:-}"
+      GITGW_GH_TOKEN: "${GITGW_GH_TOKEN:-}"
+      GITGW_USE_GH_CLI: "${GITGW_USE_GH_CLI:-true}"
+      GITGW_DEFAULT_BASE_BRANCH: "${GITGW_DEFAULT_BASE_BRANCH:-main}"
+      GITGW_REPO_ALIASES: "${GITGW_REPO_ALIASES:-}"
+      HTTP_PROXY: "${GITGW_HTTP_PROXY:-}"
+      HTTPS_PROXY: "${GITGW_HTTPS_PROXY:-}"
+      NO_PROXY: "${GITGW_NO_PROXY:-127.0.0.1,localhost,::1,host.docker.internal,nginx,atlas,git-gateway,pi-runner,s3proxy}"
+      NODE_USE_ENV_PROXY: "${GITGW_NODE_USE_ENV_PROXY:-1}"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${GATEWAY_PORT:-8000}/health >/dev/null"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${GITGW_PORT:-8000}/health >/dev/null"]
       interval: 15s
       timeout: 5s
       start_period: 15s
       retries: 3
     volumes:
       - gitgw_data:/data/git-gateway
-      - ${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
+      - ${GITGW_GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
     networks:
@@ -191,10 +207,11 @@ services:
       context: .
       target: target-s3proxy
       args:
-        S3PROXY_REF: ${S3PROXY_REF:-c094db16f37c02b2f88f223f73ace8ccb7bde6e3}
+        S3_BUILD_REF: ${S3_BUILD_REF:-015c2f02f4116af68aa4ada998a42b1383cb8dc2}
     image: atlas-workshop-s3proxy:latest
     container_name: atlas-s3proxy
     restart: unless-stopped
+    logging: *default-logging
     init: true
     read_only: true
     cap_drop:
@@ -204,7 +221,8 @@ services:
     mem_limit: 256m
     pids_limit: 64
     environment:
-      S3_HOST: "0.0.0.0"
+      S3_NO_AUTH: "${S3_NO_AUTH:-false}"
+      S3_HOST: "${S3_HOST:-0.0.0.0}"
       S3_PORT: "${S3_PORT:-9000}"
       S3_REGION: "${S3_REGION:-us-east-1}"
       S3_ACCESS_KEY: "${S3_ACCESS_KEY:-atlas-local}"
@@ -218,6 +236,9 @@ services:
       S3_WEBHOOK_URL: "${S3_WEBHOOK_URL:-}"
       S3_WEBHOOK_SECRET: "${S3_WEBHOOK_SECRET:-}"
       S3_WEBHOOK_ALLOW_PRIVATE_IPS: "${S3_WEBHOOK_ALLOW_PRIVATE_IPS:-0}"
+      HTTP_PROXY: "${S3_HTTP_PROXY:-}"
+      HTTPS_PROXY: "${S3_HTTPS_PROXY:-}"
+      NO_PROXY: "${S3_NO_PROXY:-127.0.0.1,localhost,::1,host.docker.internal,nginx,atlas,git-gateway,pi-runner,s3proxy}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${S3_PORT:-9000}/healthz >/dev/null || curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:${S3_PORT:-9000}/ | grep -qE '^[234]'"]
       interval: 15s
@@ -239,10 +260,11 @@ services:
       context: .
       target: target-pi-runner
       args:
-        PI_RUNNER_REF: ${PI_RUNNER_REF:-74c4e975d67201a689678de9c37843cb4c72ce68}
+        PI_BUILD_REF: ${PI_BUILD_REF:-322fdd8f824795e6fd55584e29612b85b7ef7480}
     image: atlas-workshop-pi-runner:latest
     container_name: atlas-pi-runner
     restart: unless-stopped
+    logging: *default-logging
     init: true
     read_only: true
     cap_drop:
@@ -253,9 +275,11 @@ services:
     pids_limit: 256
     environment:
       NODE_ENV: production
-      PI_RUNNER_HOST: "0.0.0.0"
+      PI_NO_AUTH: "${PI_NO_AUTH:-false}"
+      PI_BIND_ADDR: "${PI_BIND_ADDR:-0.0.0.0:4000}"
+      PI_RUNNER_HOST: "${PI_RUNNER_HOST:-0.0.0.0}"
       PI_RUNNER_PORT: "${PI_RUNNER_PORT:-4000}"
-      PI_RUNNER_DATA_DIR: /data/pi-runner
+      PI_DATA_DIR: /data/pi-runner
       PI_FN_BASE_DIR: /data/pi-runner/functions
       PI_ADMIN_KEY: "${PI_ADMIN_KEY:?PI_ADMIN_KEY must be set}"
       PI_TRUST_PROXY_HOPS: "${PI_TRUST_PROXY_HOPS:-1}"
@@ -264,26 +288,30 @@ services:
       PI_FN_ADMIN_KEY: "${PI_FN_ADMIN_KEY:-${PI_ADMIN_KEY:-}}"
       PI_FN_EXEC_KEY: "${PI_FN_EXEC_KEY:-}"
       PI_FN_CORS_ORIGIN: "${PI_FN_CORS_ORIGIN:-}"
-      PI_FN_ATLAS_URL: "${PI_FN_ATLAS_URL:-http://nginx:8080}"
-      PI_FN_GIT_GATEWAY_URL: "${PI_FN_GIT_GATEWAY_URL:-http://nginx:8080}"
-      PI_FN_PI_RUNNER_URL: "${PI_FN_PI_RUNNER_URL:-http://127.0.0.1:4000}"
-      PI_FN_PI_ADMIN_KEY: "${PI_FN_PI_ADMIN_KEY:-}"
+      PI_FN_ATLAS_URL: "${PI_FN_ATLAS_URL:-http://atlas:8787}"
+      PI_FN_GITGW_URL: "${PI_FN_GITGW_URL:-http://git-gateway:8000}"
+      PI_FN_SELF_URL: "${PI_FN_SELF_URL:-http://127.0.0.1:4000}"
+      PI_FN_TRIGGER_KEY: "${PI_FN_TRIGGER_KEY:-}"
       PI_FN_MAX_CONCURRENCY: "${PI_FN_MAX_CONCURRENCY:-8}"
       PI_FN_TIMEOUT_MS: "${PI_FN_TIMEOUT_MS:-5000}"
       PI_FN_ASYNC_TIMEOUT_MS: "${PI_FN_ASYNC_TIMEOUT_MS:-300000}"
-      ATLAS_BASE_URL: "http://atlas:${ATLAS_PORT:-8787}"
-      ATLAS_AGENT_API_KEY: "${AGENT_API_KEY:?AGENT_API_KEY must be set}"
+      PI_ATLAS_BASE_URL: "${PI_ATLAS_BASE_URL:-http://atlas:8787}"
+      PI_ATLAS_AGENT_API_KEY: "${PI_ATLAS_AGENT_API_KEY:?PI_ATLAS_AGENT_API_KEY must be set}"
       PI_PATH: "${PI_PATH:-pi}"
       PI_ALLOWED_HOSTS: "${PI_ALLOWED_HOSTS:-}"
       PI_FRAME_ANCESTORS: "${PI_FRAME_ANCESTORS:-'self'}"
       PI_MONACO_BASE_URL: "${PI_MONACO_BASE_URL:-}"
       PI_VSCODE_SSH_HOST: "${PI_VSCODE_SSH_HOST:-}"
-      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
-      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
-      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
-      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
-      GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
-      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      PI_LLM_DEEPSEEK_API_KEY: "${PI_LLM_DEEPSEEK_API_KEY:-}"
+      PI_LLM_OPENAI_API_KEY: "${PI_LLM_OPENAI_API_KEY:-}"
+      PI_LLM_ANTHROPIC_API_KEY: "${PI_LLM_ANTHROPIC_API_KEY:-}"
+      PI_LLM_GEMINI_API_KEY: "${PI_LLM_GEMINI_API_KEY:-}"
+      PI_LLM_GOOGLE_API_KEY: "${PI_LLM_GOOGLE_API_KEY:-}"
+      PI_LLM_OPENROUTER_API_KEY: "${PI_LLM_OPENROUTER_API_KEY:-}"
+      HTTP_PROXY: "${PI_HTTP_PROXY:-}"
+      HTTPS_PROXY: "${PI_HTTPS_PROXY:-}"
+      NO_PROXY: "${PI_NO_PROXY:-127.0.0.1,localhost,::1,host.docker.internal,nginx,atlas,git-gateway,pi-runner,s3proxy}"
+      NODE_USE_ENV_PROXY: "${PI_NODE_USE_ENV_PROXY:-1}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${PI_RUNNER_PORT:-4000}/pi/health >/dev/null && curl -fsS http://127.0.0.1:${PI_RUNNER_PORT:-4000}/fn/health >/dev/null"]
       interval: 10s
@@ -309,13 +337,14 @@ services:
       context: .
       target: target-pi-sandbox-polyglot
       args:
-        PI_AGENT_PACKAGE: ${PI_AGENT_PACKAGE:-@earendil-works/pi-coding-agent}
-        EXTRA_APT_PACKAGES: ${PI_SANDBOX_EXTRA_APT:-}
-        EXTRA_NPM_GLOBALS: ${PI_SANDBOX_EXTRA_NPM:-}
-        EXTRA_UV_TOOLS: ${PI_SANDBOX_EXTRA_UV_TOOLS:-}
+        PI_AGENT_PACKAGE: ${SANDBOX_PI_AGENT_PACKAGE:-@earendil-works/pi-coding-agent}
+        EXTRA_APT_PACKAGES: ${SANDBOX_EXTRA_APT:-}
+        EXTRA_NPM_GLOBALS: ${SANDBOX_EXTRA_NPM:-}
+        EXTRA_UV_TOOLS: ${SANDBOX_EXTRA_UV_TOOLS:-}
     image: atlas-workshop-pi-sandbox-polyglot:latest
     container_name: atlas-pi-sandbox-polyglot
     restart: unless-stopped
+    logging: *default-logging
     init: true
     cap_drop:
       - ALL
@@ -324,22 +353,20 @@ services:
     mem_limit: 2g
     cpus: "2.0"
     pids_limit: 256
-    env_file:
-      - path: .env.sandbox
-        required: false
     environment:
-      OPENAI_BASE_URL: "http://pi-runner:${PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
-      ANTHROPIC_BASE_URL: "http://pi-runner:${PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
+      OPENAI_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
+      ANTHROPIC_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
       OPENAI_API_KEY: "sandbox-ephemeral-token"
       ANTHROPIC_API_KEY: "sandbox-ephemeral-token"
-      HTTP_PROXY: "${HTTP_PROXY:-}"
-      HTTPS_PROXY: "${HTTPS_PROXY:-}"
-      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,pi-runner}"
+      HTTP_PROXY: "${SANDBOX_HTTP_PROXY:-}"
+      HTTPS_PROXY: "${SANDBOX_HTTPS_PROXY:-}"
+      NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
+      NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
       - pi_workspaces:/workspaces
       - pi_tool_cache:/home/node/.cache
       - pi_agent_home:/home/node/.pi
-      - ${PI_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
+      - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
     networks:
@@ -352,13 +379,14 @@ services:
       context: .
       target: target-pi-sandbox-py
       args:
-        PI_AGENT_PACKAGE: ${PI_AGENT_PACKAGE:-@earendil-works/pi-coding-agent}
-        EXTRA_APT_PACKAGES: ${PI_SANDBOX_EXTRA_APT:-}
-        EXTRA_NPM_GLOBALS: ${PI_SANDBOX_EXTRA_NPM:-}
-        EXTRA_UV_TOOLS: ${PI_SANDBOX_EXTRA_UV_TOOLS:-}
+        PI_AGENT_PACKAGE: ${SANDBOX_PI_AGENT_PACKAGE:-@earendil-works/pi-coding-agent}
+        EXTRA_APT_PACKAGES: ${SANDBOX_EXTRA_APT:-}
+        EXTRA_NPM_GLOBALS: ${SANDBOX_EXTRA_NPM:-}
+        EXTRA_UV_TOOLS: ${SANDBOX_EXTRA_UV_TOOLS:-}
     image: atlas-workshop-pi-sandbox-py:latest
     container_name: atlas-pi-sandbox-py
     restart: unless-stopped
+    logging: *default-logging
     init: true
     cap_drop:
       - ALL
@@ -367,22 +395,20 @@ services:
     mem_limit: 2g
     cpus: "2.0"
     pids_limit: 256
-    env_file:
-      - path: .env.sandbox
-        required: false
     environment:
-      OPENAI_BASE_URL: "http://pi-runner:${PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
-      ANTHROPIC_BASE_URL: "http://pi-runner:${PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
+      OPENAI_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
+      ANTHROPIC_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
       OPENAI_API_KEY: "sandbox-ephemeral-token"
       ANTHROPIC_API_KEY: "sandbox-ephemeral-token"
-      HTTP_PROXY: "${HTTP_PROXY:-}"
-      HTTPS_PROXY: "${HTTPS_PROXY:-}"
-      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,pi-runner}"
+      HTTP_PROXY: "${SANDBOX_HTTP_PROXY:-}"
+      HTTPS_PROXY: "${SANDBOX_HTTPS_PROXY:-}"
+      NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
+      NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
       - pi_workspaces:/workspaces
       - pi_tool_cache:/home/node/.cache
       - pi_agent_home:/home/node/.pi
-      - ${PI_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
+      - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
     networks:
@@ -395,12 +421,13 @@ services:
       context: .
       target: target-pi-sandbox-js
       args:
-        PI_AGENT_PACKAGE: ${PI_AGENT_PACKAGE:-@earendil-works/pi-coding-agent}
-        EXTRA_APT_PACKAGES: ${PI_SANDBOX_EXTRA_APT:-}
-        EXTRA_NPM_GLOBALS: ${PI_SANDBOX_EXTRA_NPM:-}
+        PI_AGENT_PACKAGE: ${SANDBOX_PI_AGENT_PACKAGE:-@earendil-works/pi-coding-agent}
+        EXTRA_APT_PACKAGES: ${SANDBOX_EXTRA_APT:-}
+        EXTRA_NPM_GLOBALS: ${SANDBOX_EXTRA_NPM:-}
     image: atlas-workshop-pi-sandbox-js:latest
     container_name: atlas-pi-sandbox-js
     restart: unless-stopped
+    logging: *default-logging
     init: true
     cap_drop:
       - ALL
@@ -409,22 +436,20 @@ services:
     mem_limit: 2g
     cpus: "2.0"
     pids_limit: 256
-    env_file:
-      - path: .env.sandbox
-        required: false
     environment:
-      OPENAI_BASE_URL: "http://pi-runner:${PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
-      ANTHROPIC_BASE_URL: "http://pi-runner:${PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
+      OPENAI_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
+      ANTHROPIC_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
       OPENAI_API_KEY: "sandbox-ephemeral-token"
       ANTHROPIC_API_KEY: "sandbox-ephemeral-token"
-      HTTP_PROXY: "${HTTP_PROXY:-}"
-      HTTPS_PROXY: "${HTTPS_PROXY:-}"
-      NO_PROXY: "${NO_PROXY:-127.0.0.1,localhost,pi-runner}"
+      HTTP_PROXY: "${SANDBOX_HTTP_PROXY:-}"
+      HTTPS_PROXY: "${SANDBOX_HTTPS_PROXY:-}"
+      NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
+      NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
       - pi_workspaces:/workspaces
       - pi_tool_cache:/home/node/.cache
       - pi_agent_home:/home/node/.pi
-      - ${PI_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
+      - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
     networks:

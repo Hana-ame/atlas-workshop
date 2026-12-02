@@ -166,8 +166,8 @@ test('Full-split 3-mode Compose defines outbound pi-cage, internal control-net, 
   assert.match(composeYml, /pi-cage:\s*\n\s*driver:\s*bridge\s*\n\s*\nservices:/);
   assert.match(composeYml, /profiles:\s*\n\s*-\s*full-docker/);
   assert.match(composeYml, /PI_TRUST_PROXY_HOPS:/);
-  assert.match(composeYml, /PI_CUSTOM_AGENT_DIR/);
-  assert.match(composeYml, /\.env\.sandbox/);
+  assert.match(composeYml, /SANDBOX_CUSTOM_AGENT_DIR/);
+  assert.doesNotMatch(composeYml, /^\s*env_file:/m);
   assert.match(composeYml, /pi-sandbox-polyglot:/);
   assert.match(composeYml, /pi-sandbox-py:/);
   assert.match(composeYml, /pi-sandbox-js:/);
