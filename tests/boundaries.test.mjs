@@ -816,7 +816,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       }
     });
 
-    it('UC-ATLAS-05 SSRF 防护、API 方法边界(405)、安全代理拦截与 PDF 文件头边界', async () => {
+    it('UC-ATLAS-05 SSRF 防护、API 方法边界(405)、安全代理拦截与 PDF 端点退役(410)', async () => {
       // 1. Auth session POST & apiCore HTTP method boundary (POST /api/blueprint -> 405, GET /api/blueprint/publish -> 405)
       const postSess = await httpReq('/api/auth/session', {
         method: 'POST',
@@ -869,78 +869,33 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       }
 
-      // 4. PDF upload magic header & empty/missing boundaries
-      const emptyPdf = await httpReq('/api/pdf/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/pdf' },
-        body: Buffer.alloc(0),
-      });
-      assert.equal(emptyPdf.status, 400);
-
-      const fakePdf = await httpReq('/api/pdf/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/pdf' },
-        body: Buffer.from('NOT-A-PDF-HEADER-PAYLOAD'),
-      });
-      assert.equal(fakePdf.status, 400);
-
-      const validPdfPayload = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
-      const okPdf = await httpReq('/api/pdf/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/pdf', 'X-Pdf-Filename': 'boundary.pdf' },
-        body: validPdfPayload,
-      });
-      assert.equal(okPdf.status, 200);
-      assert.equal(okPdf.json?.ok, true);
-      assert.match(okPdf.json?.url || '', /^\/api\/pdf\//);
-
-      const readPdf = await httpReq(okPdf.json.url);
-      assert.equal(readPdf.status, 200);
-      assert.equal(readPdf.buffer.subarray(0, 4).toString('ascii'), '%PDF');
-
-      const missingPdf = await httpReq('/api/pdf/nonexistent999');
-      assert.equal(missingPdf.status, 404);
-
-      // 5. Real 2-page PDF unpack via Poppler (/api/pdf/unpack-upload -> /meta -> /page/1?dpi=300 -> out-of-range page 404)
-      const objects = [
-        '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-        '2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n',
-        '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n',
-        '4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n',
+      // 4. /api/pdf/* 整体退役（canvas v116）：服务端 PDF 光栅化依赖 poppler，
+      //    整个链路早就在前端做完了（unpackPdfBytesInBrowser / renderClientPdfPageImage），
+      //    服务端那套是并行存在的第二实现 + 第二套缓存，已删除。
+      //    6 个端点 + 2 个 raw body 中间件被一条 app.all('/api/pdf/*') 兜底接管，统一 410。
+      //    注意：这里断言的是"它们真的没了"，而不是"文件头校验还对不对"——后者是
+      //    已删除代码的行为，测它等于在测一段不存在的实现（表现为 410 !== 400 的假红）。
+      const pdfProbes = [
+        { method: 'POST', path: '/api/pdf/upload', headers: { 'Content-Type': 'application/pdf' }, body: Buffer.from('%PDF-1.4\n%%EOF\n') },
+        { method: 'POST', path: '/api/pdf/unpack-upload', headers: { 'Content-Type': 'application/pdf' }, body: Buffer.from('%PDF-1.4\n%%EOF\n') },
+        { method: 'GET', path: '/api/pdf/any-doc-id' },
+        { method: 'GET', path: '/api/pdf/any-doc-id/meta' },
+        { method: 'GET', path: '/api/pdf/any-doc-id/page/1?dpi=300' },
       ];
-      let rawPdf = '%PDF-1.4\n';
-      const offsets = [0];
-      for (const obj of objects) {
-        offsets.push(Buffer.byteLength(rawPdf, 'latin1'));
-        rawPdf += obj;
+      for (const probe of pdfProbes) {
+        const res = await httpReq(probe.path, { method: probe.method, headers: probe.headers, body: probe.body });
+        assert.equal(
+          res.status,
+          410,
+          `${probe.method} ${probe.path} must be 410 Gone（服务端 PDF 已退役，别再把它当 200/400/404 测）`
+        );
+        assert.equal(res.json?.deprecated, true, `${probe.method} ${probe.path} must flag the deprecation`);
+        assert.match(
+          res.json?.error || '',
+          /已废弃|解包/,
+          `${probe.method} ${probe.path} 的报错要指向客户端解包，而不是留一句空泛的 410`
+        );
       }
-      const xrefOffset = Buffer.byteLength(rawPdf, 'latin1');
-      rawPdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-      for (let i = 1; i <= objects.length; i++) {
-        rawPdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
-      }
-      rawPdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
-
-      const unpackRes = await httpReq('/api/pdf/unpack-upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/pdf' },
-        body: Buffer.from(rawPdf, 'latin1'),
-      });
-      assert.equal(unpackRes.status, 200, unpackRes.text);
-      assert.equal(unpackRes.json?.totalPages, 2);
-
-      const docId = unpackRes.json.docId;
-      const metaRes = await httpReq(`/api/pdf/${docId}/meta`);
-      assert.equal(metaRes.status, 200);
-      assert.equal(metaRes.json?.totalPages, 2);
-
-      const page1Png = await httpReq(`/api/pdf/${docId}/page/1?dpi=300`);
-      assert.equal(page1Png.status, 200);
-      assert.equal(page1Png.headers['content-type'], 'image/png');
-      assert.deepEqual(Array.from(page1Png.buffer.subarray(0, 4)), [0x89, 0x50, 0x4e, 0x47]);
-
-      const pageOutOfRange = await httpReq(`/api/pdf/${docId}/page/99`);
-      assert.equal(pageOutOfRange.status, 404);
     });
 
     it('UC-ATLAS-06 Agent 模式自省、模板实例化(create_from_template)、注释 URL 拦截与级联删节点', async () => {

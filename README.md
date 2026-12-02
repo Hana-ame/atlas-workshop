@@ -229,7 +229,7 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 | `POST` | `/api/rollback`、`/api/rooms/<room>/rollback` | 带 Auth / Admin | 同上 | 回档并广播 WS |
 | `POST` | `/api/storage/upload`、`/api/storage/fetch-url` | 带 Auth | `atlas_session` / `STORAGE_FETCH_KEY` | 上传到 s3proxy / 拉外链转存 |
 | `*` | `/api/proxy`、`/api/proxy/binary`、`/api/proxy/status` | 带 Auth / Admin | `atlas_session` / `X-Proxy-Access-Key` | 防 SSRF 出站代理（`ATLAS_ENABLE_PROXY=false` 时 `403`） |
-| `POST`/`GET` | `/api/pdf/upload`、`/api/pdf/unpack*`、`/api/pdf/:id*` | 带 Auth | `atlas_session` | PDF 上传（≤50 MB）+ `pdftoppm` 拆页 |
+| `*` | `/api/pdf/*`（`upload` / `unpack*` / `:id*`） | — | — | **已退役**：canvas v116 起统一 `410 Gone`（`deprecated: true`），PDF 解包改在前端 `unpackPdfBytesInBrowser()` 完成，镜像不再装 `pdftoppm` |
 | `POST` | `/api/blueprint/publish`、`/api/rooms/<room>/blueprint/publish` | **Admin** | `X-Blueprint-Save-Key` | 发布基线、写历史、同步在线成员 |
 
 ### 2. pi-runner 内置函数引擎（`/fn`，`:4000`）
