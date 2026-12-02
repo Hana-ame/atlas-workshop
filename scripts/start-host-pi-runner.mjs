@@ -42,24 +42,24 @@ export function resolveHostPiRunnerPlan({
   const resolvedWorkshop = pathApi.resolve(workshopDir);
   const piRunnerDir = getEnvCaseInsensitive(env, 'PI_RUNNER_DIR') || pathApi.resolve(resolvedWorkshop, '..', 'pi-runner');
 
-  const explicitPi = String(getEnvCaseInsensitive(env, 'PI_PATH') || '').trim();
+  // PI_BIN_PATH 是 pi-runner config.js 读取的权威名；PI_PATH 仅作历史回落。
+  const explicitPi = String(
+    getEnvCaseInsensitive(env, 'PI_BIN_PATH') || getEnvCaseInsensitive(env, 'PI_PATH') || '',
+  ).trim();
   const detectedPi =
     explicitPi && explicitPi !== 'pi'
       ? explicitPi
       : findHostExecutable('pi', { platform, env, isExecutableFn }) || explicitPi || 'pi';
 
-  const rawBindAddr =
-    String(getEnvCaseInsensitive(env, 'PI_BIND_ADDR') || '').trim() ||
-    String(getEnvCaseInsensitive(env, 'PI_RUNNER_ADDR') || '').trim();
+  // PI_BIND_ADDR 是权威名；PI_RUNNER_HOST/PORT 仍被 config.js 接受为回落（拆开后两段都要有）。
+  const rawBindAddr = String(getEnvCaseInsensitive(env, 'PI_BIND_ADDR') || '').trim();
   const addrParts = splitHostPort(rawBindAddr);
   const bindHost =
     addrParts.host ||
     String(getEnvCaseInsensitive(env, 'PI_RUNNER_HOST') || '').trim() ||
-    String(getEnvCaseInsensitive(env, 'PI_RUNNER_HOST') || '').trim() ||
     '0.0.0.0';
   const port =
     addrParts.port ||
-    String(getEnvCaseInsensitive(env, 'PI_RUNNER_PORT') || '').trim() ||
     String(getEnvCaseInsensitive(env, 'PI_RUNNER_PORT') || '').trim() ||
     '4000';
   const dataDir =
@@ -102,18 +102,13 @@ export function resolveHostPiRunnerPlan({
 
   const childEnv = {
     ...env,
-    PI_PATH: detectedPi,
+    PI_BIN_PATH: detectedPi,
     PI_BIND_ADDR: `${bindHost}:${port}`,
     PI_RUNNER_HOST: bindHost,
     PI_RUNNER_PORT: port,
     PI_DATA_DIR: dataDir,
-    PI_RUNNER_HOST: bindHost,
-    PI_RUNNER_PORT: port,
-    PI_RUNNER_ADDR: `${bindHost}:${port}`,
-    PI_RUNNER_DATA_DIR: dataDir,
     PI_FN_BASE_DIR: fnBaseDir,
     PI_ATLAS_BASE_URL: atlasBaseUrl,
-    ATLAS_BASE_URL: atlasBaseUrl,
   };
 
   return {
@@ -165,7 +160,7 @@ export function startHostPiRunner() {
 
   const piVer = probePiVersionSync(plan.piPath);
   if (piVer) {
-    console.log(`[host-pi-runner] PI_PATH:  ${plan.piPath} (${piVer})`);
+    console.log(`[host-pi-runner] PI_BIN_PATH: ${plan.piPath} (${piVer})`);
   } else {
     console.warn(`[WARN] 宿主机未检测到 pi CLI (${plan.piPath})！`);
     console.warn('       请单独安装：npm install -g --ignore-scripts @earendil-works/pi-coding-agent');

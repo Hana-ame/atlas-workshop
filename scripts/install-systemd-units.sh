@@ -26,13 +26,11 @@ env_get() {
 }
 
 NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
-if [ -n "${NGINX_BIND_VAL}" ]; then
-  HOST_PORT_VAL="${NGINX_BIND_VAL##*:}"
-else
-  HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
-fi
+NGINX_BIND_VAL="${NGINX_BIND_VAL:-127.0.0.1:8080}"
+# HOST_PORT 仅作本地临时覆盖；对外端口唯一权威是 NGINX_BIND_ADDR。
+HOST_PORT_VAL="${HOST_PORT:-${NGINX_BIND_VAL##*:}}"
 HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
-BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
+BASE_URL="${BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE_URL="${BASE_URL%/}"
 FN_EXEC_KEY_VAL="${PI_FN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}"
 CORE_CONTAINERS=(atlas-nginx atlas-canvas atlas-git-gateway atlas-s3proxy)

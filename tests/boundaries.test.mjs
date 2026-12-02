@@ -63,13 +63,15 @@ const WS_SKIP_REASON = WebSocketImpl
   : `ws 包不可用（${WS_LOAD_ERROR || '未安装'}），跳过依赖 WebSocket 的用例；请先 npm install`;
 if (WS_SKIP_REASON) console.warn(`[boundaries.test] ${WS_SKIP_REASON}`);
 
-const BASE_URL = (process.env.ATLAS_BASE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
-const BLUEPRINT_SAVE_KEY = process.env.BLUEPRINT_SAVE_KEY || '';
-const AGENT_API_KEY = process.env.AGENT_API_KEY || '';
-const ELYFN_ADMIN_KEY = process.env.PI_FN_ADMIN_KEY || process.env.ELYFN_ADMIN_KEY || process.env.PI_ADMIN_KEY || '';
-const GIT_GATEWAY_ADMIN_TOKEN = process.env.GIT_GATEWAY_ADMIN_TOKEN || '';
-const GIT_OWNER = process.env.GIT_OWNER || 'Hana-ame';
-const S3_BUCKET = process.env.S3_BUCKET || 'atlas';
+// 6 前缀重构后的权威名字（旧名 BLUEPRINT_SAVE_KEY / AGENT_API_KEY /
+// GIT_GATEWAY_ADMIN_TOKEN / GIT_OWNER 已不再从 .env 读取）。
+const BASE_URL = (process.env.BASE_URL || process.env.ATLAS_BASE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+const ATLAS_SAVE_KEY = process.env.ATLAS_SAVE_KEY || '';
+const ATLAS_AGENT_API_KEY = process.env.ATLAS_AGENT_API_KEY || '';
+const PI_FN_ADMIN_KEY_VAL = process.env.PI_FN_ADMIN_KEY || process.env.PI_ADMIN_KEY || '';
+const GITGW_ADMIN_TOKEN = process.env.GITGW_ADMIN_TOKEN || '';
+const GIT_OWNER = process.env.NGINX_GIT_OWNER || process.env.GITGW_OWNER || 'Hana-ame';
+const S3_BUCKET = process.env.NGINX_S3_BUCKET || process.env.S3_BUCKET || 'atlas';
 const TEST_REPO = `${GIT_OWNER}/pi-runner`;
 
 const TARGET_URL = new URL(BASE_URL);
@@ -367,8 +369,8 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         assert.equal(res.status, 200, `${p} expected 200`);
         assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
         assert.match(res.text, /elyfn|pi-runner|functions/i);
-        if (ELYFN_ADMIN_KEY) {
-          assert.equal(res.text.includes(ELYFN_ADMIN_KEY), false, `${p} must never bake admin secret`);
+        if (PI_FN_ADMIN_KEY_VAL) {
+          assert.equal(res.text.includes(PI_FN_ADMIN_KEY_VAL), false, `${p} must never bake admin secret`);
         }
       }
 
@@ -377,8 +379,8 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         assert.equal(res.status, 200, `${p} expected 200`);
         assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
         assert.match(res.text, /git-gateway/);
-        if (GIT_GATEWAY_ADMIN_TOKEN) {
-          assert.equal(res.text.includes(GIT_GATEWAY_ADMIN_TOKEN), false, `${p} must never bake admin token`);
+        if (GITGW_ADMIN_TOKEN) {
+          assert.equal(res.text.includes(GITGW_ADMIN_TOKEN), false, `${p} must never bake admin token`);
         }
       }
 
@@ -475,7 +477,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Blueprint-Save-Key': BLUEPRINT_SAVE_KEY,
+          'X-Blueprint-Save-Key': ATLAS_SAVE_KEY,
         },
         body: JSON.stringify({ blueprint: bpA }),
       });
@@ -486,7 +488,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Blueprint-Save-Key': BLUEPRINT_SAVE_KEY,
+          'X-Blueprint-Save-Key': ATLAS_SAVE_KEY,
         },
         body: JSON.stringify({ blueprint: bpB }),
       });
@@ -517,7 +519,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const noAgentRead = await httpReq(`/api/rooms/${ROOM_A}/agent/state`);
       assert.equal(noAgentRead.status, 401);
 
-      const agentHeaders = { 'X-Agent-Api-Key': AGENT_API_KEY };
+      const agentHeaders = { 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY };
       const state0 = await httpReq(`/api/rooms/${ROOM_A}/agent/state`, { headers: agentHeaders });
       assert.equal(state0.status, 200);
       const rev0 = state0.json.revision;
@@ -525,7 +527,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 2. Stale expectedRevision -> 409 conflict
       const conflictRes = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           expectedRevision: 999999,
           ops: [{ op: 'update_widget', id: 'widget-alpha', title: 'Should Not Apply' }],
@@ -536,7 +538,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 3. dryRun: true -> 200 preview without mutating revision or persisted blueprint
       const dryRes = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           expectedRevision: rev0,
           dryRun: true,
@@ -552,7 +554,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 4. Batch boundaries: empty ops [] and >50 ops batch -> 400
       const emptyOps = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({ ops: [] }),
       });
       assert.equal(emptyOps.status, 400);
@@ -564,7 +566,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       }));
       const tooManyRes = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({ ops: overLimitOps }),
       });
       assert.equal(tooManyRes.status, 400);
@@ -572,7 +574,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 5. Missing target node -> 400
       const missingTarget = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           ops: [{ op: 'update_widget', id: 'does-not-exist-node', title: 'fail' }],
         }),
@@ -582,7 +584,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 6. Atomic rollback on unsafe script (fetch / import()) and unsafe URL (javascript:)
       const atomicBadScript = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           expectedRevision: rev0,
           ops: [
@@ -603,7 +605,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       const atomicBadUrl = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           expectedRevision: rev0,
           ops: [
@@ -630,7 +632,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 7. Styled edge boundary clamping (strokeWidth clamped into [1, 8]) & mutation of widget-alpha then widget-beta
       const styledOp = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           expectedRevision: rev0,
           summary: 'alpha update + edge clamp',
@@ -662,7 +664,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       const betaOnlyOp = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           expectedRevision: rev1,
           summary: 'beta-only edit',
@@ -731,14 +733,14 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 4. Invalid version (< 1 -> 400) & missing version (99999 -> 404)
       const invalidVer = await httpReq(`/api/rooms/${ROOM_A}/rollback`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Blueprint-Save-Key': BLUEPRINT_SAVE_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Blueprint-Save-Key': ATLAS_SAVE_KEY },
         body: JSON.stringify({ version: 0 }),
       });
       assert.equal(invalidVer.status, 400);
 
       const missingVer = await httpReq(`/api/rooms/${ROOM_A}/rollback`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Blueprint-Save-Key': BLUEPRINT_SAVE_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Blueprint-Save-Key': ATLAS_SAVE_KEY },
         body: JSON.stringify({ version: 99999 }),
       });
       assert.equal(missingVer.status, 404);
@@ -746,7 +748,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 5. Valid admin rollback restores initial blueprint & appends rollback audit entry
       const okRb = await httpReq(`/api/rooms/${ROOM_A}/rollback`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Blueprint-Save-Key': BLUEPRINT_SAVE_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Blueprint-Save-Key': ATLAS_SAVE_KEY },
         body: JSON.stringify({ version: targetVersion }),
       });
       assert.equal(okRb.status, 200);
@@ -947,7 +949,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.ok(typeof baseRev === 'number');
       const badAnnOp = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           expectedRevision: baseRev,
           ops: [
@@ -965,7 +967,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 3. Instantiate built-in template + text annotation + connecting edge -> 200
       const createRes = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           expectedRevision: baseRev,
           ops: [
@@ -986,7 +988,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 4. Deleting node cascades dangling attached edge cleanly, and delete_annotation cleans annotation
       const delRes = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': AGENT_API_KEY },
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
           expectedRevision: revAfterCreate,
           ops: [
@@ -1082,7 +1084,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         env: {
           ...process.env,
           ATLAS_BASE_URL: BASE_URL,
-          AGENT_API_KEY,
+          ATLAS_AGENT_API_KEY,
           ATLAS_DEFAULT_ROOM: ROOM_A,
         },
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -1197,7 +1199,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
   // =========================================================================
   describe('Group 3 · elyfn 函数读写分离、热更新回滚、隔离与异步 Job 生命周期', () => {
     const deployedCleanupNames = ['clean.js', 'typed.ts', 'envcheck.js', 'boom.js', 'slowok.js', 'slowfail.js', 'ephemeral.js'];
-    const elyfnAdminHeaders = { Authorization: `Bearer ${ELYFN_ADMIN_KEY}` };
+    const elyfnAdminHeaders = { Authorization: `Bearer ${PI_FN_ADMIN_KEY_VAL}` };
 
     // pi-runner 的管理面鉴权守卫按 IP 计失败次数：前 3 次 401，第 4 次起 429 锁 60s，
     // 只有成功鉴权才清零。用例需要反复构造"错误凭据"，每次故意失败前先做一次成功调用清零，
@@ -1238,7 +1240,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       await resetAdminAuthGuard();
       const nonBearerHeader = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean.js`, {
         method: 'PUT',
-        headers: { 'X-Admin-Key': ELYFN_ADMIN_KEY },
+        headers: { 'X-Admin-Key': PI_FN_ADMIN_KEY_VAL },
         body: buildUploadForm(cleanCode, 'clean.js'),
       });
       assert.equal(nonBearerHeader.status, 401, 'pi-runner must require Authorization: Bearer, not arbitrary header');
@@ -1348,10 +1350,17 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const cleanEnvFn = `
         exports.main = async (input) => ({
           receivedNullBody: !input || Object.keys(input).length === 0,
-          leakedAdminKey: 'ELYFN_ADMIN_KEY' in process.env,
-          leakedSaveKey: 'BLUEPRINT_SAVE_KEY' in process.env,
-          leakedAgentKey: 'AGENT_API_KEY' in process.env,
-          leakedGitToken: 'GIT_GATEWAY_ADMIN_TOKEN' in process.env,
+          // 断言的是「当前真实存在的密钥名」不得进入函数沙箱。旧名
+          // ELYFN_ADMIN_KEY / BLUEPRINT_SAVE_KEY / AGENT_API_KEY /
+          // GIT_GATEWAY_ADMIN_TOKEN 已随 6 前缀重构消失，继续断言它们
+          // 等于断言「不存在的变量不存在」—— 恒真，等于没测。
+          leakedAdminKey: 'PI_FN_ADMIN_KEY' in process.env,
+          leakedSaveKey: 'ATLAS_SAVE_KEY' in process.env,
+          leakedAgentKey: 'ATLAS_AGENT_API_KEY' in process.env,
+          leakedGitToken: 'GITGW_ADMIN_TOKEN' in process.env,
+          leakedPiAdminKey: 'PI_ADMIN_KEY' in process.env,
+          leakedS3Secret: 'S3_SECRET_KEY' in process.env,
+          leakedAtlasS3Secret: 'ATLAS_S3_SECRET_KEY' in process.env,
         });
         exports.testCases = [{
           input: {},
@@ -1361,6 +1370,9 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
             leakedSaveKey: false,
             leakedAgentKey: false,
             leakedGitToken: false,
+            leakedPiAdminKey: false,
+            leakedS3Secret: false,
+            leakedAtlasS3Secret: false,
           },
         }];
       `;
@@ -1774,13 +1786,13 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       // 3. Admin disallowed repo rejected with 403
       const adminDisallowed = await httpReq(`/${GIT_OWNER}/admin/unknown/repo/todo`, {
-        headers: { Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}` },
+        headers: { Authorization: `Bearer ${GITGW_ADMIN_TOKEN}` },
       });
       assert.equal(adminDisallowed.status, 403);
 
       // 4. Admin reads original TODO -> writes marker -> verifies public read -> restores original cleanly
       const origRes = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/todo`, {
-        headers: { Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}` },
+        headers: { Authorization: `Bearer ${GITGW_ADMIN_TOKEN}` },
       });
       assert.equal(origRes.status, 200);
       const originalContent = origRes.json?.content ?? '';
@@ -1790,7 +1802,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         const putRes = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/todo`, {
           method: 'PUT',
           headers: {
-            Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}`,
+            Authorization: `Bearer ${GITGW_ADMIN_TOKEN}`,
             'Content-Type': 'text/plain; charset=utf-8',
           },
           body: marker,
@@ -1804,7 +1816,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/todo`, {
           method: 'PUT',
           headers: {
-            Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}`,
+            Authorization: `Bearer ${GITGW_ADMIN_TOKEN}`,
             'Content-Type': 'text/plain; charset=utf-8',
           },
           body: originalContent,
@@ -1813,7 +1825,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
     });
 
     it('UC-GIT-04 Admin Prompt 动态覆盖/删除清理与方法边界 (400/404/405)', async () => {
-      const gwAdminHeaders = { Authorization: `Bearer ${GIT_GATEWAY_ADMIN_TOKEN}` };
+      const gwAdminHeaders = { Authorization: `Bearer ${GITGW_ADMIN_TOKEN}` };
 
       // 1. Method & path boundaries on /admin/*
       const delTodoBlocked = await httpReq(`/${GIT_OWNER}/admin/${TEST_REPO}/todo`, {

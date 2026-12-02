@@ -73,7 +73,7 @@ services:
       context: .
       target: target-atlas
       args:
-        ATLAS_BUILD_REF: ${ATLAS_BUILD_REF:-c0d8dce4ec356b7efe2e5fab300781fce01a36b8}
+        ATLAS_BUILD_REF: ${ATLAS_BUILD_REF:-e596865a202895953387df8bb36d664fab7992bc}
         VITE_BACKEND_WS_URL: ${ATLAS_VITE_BACKEND_WS_URL:-/ws}
         VITE_FORCE_BACKEND_PROXY: ${ATLAS_VITE_FORCE_BACKEND_PROXY:-false}
         VITE_ENABLE_WEBRTC_P2P: ${ATLAS_VITE_ENABLE_WEBRTC_P2P:-false}
@@ -141,7 +141,7 @@ services:
       context: .
       target: target-git-gateway
       args:
-        GITGW_BUILD_REF: ${GITGW_BUILD_REF:-e09df73218aeb0bca325359c576ef80fe6b4001f}
+        GITGW_BUILD_REF: ${GITGW_BUILD_REF:-3a9ca07e8f76eb678e404b2cc0622ab5d7c4738b}
     image: atlas-workshop-git-gateway:latest
     container_name: atlas-git-gateway
     restart: unless-stopped
@@ -260,7 +260,7 @@ services:
       context: .
       target: target-pi-runner
       args:
-        PI_BUILD_REF: ${PI_BUILD_REF:-322fdd8f824795e6fd55584e29612b85b7ef7480}
+        PI_BUILD_REF: ${PI_BUILD_REF:-80bf11037b774533ff5189b72e1b3bd662e65dab}
     image: atlas-workshop-pi-runner:latest
     container_name: atlas-pi-runner
     restart: unless-stopped

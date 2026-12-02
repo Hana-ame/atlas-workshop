@@ -50,15 +50,17 @@
 cp .env.example .env
 ```
 
-至少替换这四个占位密钥（`.env.example` 里是 `change-me-*`，`ALLOW_INSECURE_DEFAULTS=0` 时**空值或占位值会拒绝启动**）：
+至少替换这五个占位密钥（`.env.example` 里是 `change-me-*`，各容器启动期都会做「非空 / 非 `change-me-*` / 长度 ≥ 16」校验，不合格直接 fail-closed 退出）：
 
 | 变量 | 用途 |
 | --- | --- |
-| `BLUEPRINT_SAVE_KEY` | Atlas 蓝图发布/回档管理员密钥 |
-| `AGENT_API_KEY` | Atlas Agent API 密钥（同时作为容器内 `ATLAS_AGENT_API_KEY` 默认值） |
-| `GIT_GATEWAY_ADMIN_TOKEN` | git-gateway `/admin/*` 管理员令牌 |
-| `PI_ADMIN_KEY` | pi-runner `/pi/admin/*` 管理员密钥（与 `AGENT_API_KEY` 严格分离） |
-| `S3_SECRET_KEY` | s3proxy 的 S3 Secret（`s3-entrypoint.sh` 缺它直接 fail-closed 退出） |
+| `ATLAS_SAVE_KEY` | Atlas 蓝图发布/回档管理员密钥 |
+| `ATLAS_AGENT_API_KEY` | Atlas Agent API 密钥（`PI_ATLAS_AGENT_API_KEY` 必须与它一致） |
+| `GITGW_ADMIN_TOKEN` | git-gateway `/admin/*` 管理员令牌 |
+| `PI_ADMIN_KEY` | pi-runner `/pi/admin/*` 管理员密钥（与 `ATLAS_AGENT_API_KEY` 严格分离） |
+| `S3_SECRET_KEY` | s3proxy 的 S3 Secret（`s3-entrypoint.sh` 缺它直接 fail-closed 退出；`ATLAS_S3_SECRET_KEY` 必须与它一致） |
+
+> `.env.example` 只允许 `NGINX_` / `ATLAS_` / `GITGW_` / `S3_` / `PI_` / `SANDBOX_` 六个前缀，`node scripts/ci-env-contract.mjs` 会强制校验（含 compose 引用完整性、跨容器配对字段一致性、四个 `*_BUILD_REF` 三处一致）。
 
 ### 2A. Hybrid 模式（默认，推荐）
 
@@ -135,13 +137,13 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 ./scripts/run-boundaries.sh          # 20 项全栈边界测试
 ```
 
-两个脚本都会自动从 `.env` 取 `HOST_PORT` / `GIT_OWNER` / `S3_BUCKET` 与各密钥，**不需要**再手工 `source .env`。
+两个脚本都会自动从 `.env` 取 `NGINX_BIND_ADDR` / `NGINX_GIT_OWNER` / `NGINX_S3_BUCKET` 与各密钥，**不需要**再手工 `source .env`。
 
 ### 构建前置条件
 
 [`Dockerfile`](Dockerfile) 按变更频率排布多 target 分层：`COPY --chown` / `--chmod` 省掉 `chown` / `chmod` 层，npm 与 Go 依赖走 BuildKit `--mount=type=cache`，改业务代码不会重下依赖。Docker 23+ 与 Compose v2 默认开启 BuildKit；旧版本请 `export DOCKER_BUILDKIT=1`。
 
-四个子仓库默认**钉在固定 commit**（`ATLAS_REF` / `GIT_GATEWAY_REF` / `PI_RUNNER_REF` / `S3PROXY_REF`），同一份代码任何时间构建出同一个镜像。
+四个子仓库默认**钉在固定 commit**（`ATLAS_BUILD_REF` / `GITGW_BUILD_REF` / `PI_BUILD_REF` / `S3_BUILD_REF`），同一份代码任何时间构建出同一个镜像。
 
 要跟随上游，把这四项在 **`.env` 里改成 `main`**（或任意分支 / tag / SHA）即可覆盖，不必改 Dockerfile。这几个值同时写在 `.env.example`、`docker-compose.yml` 的 `${X:-默认值}`、`Dockerfile` 的 `ARG` 默认值三处；`node scripts/ci-env-contract.mjs` 会校验三处一致，漂移直接让 CI 的 `Config contract` job 变红。
 
@@ -172,7 +174,7 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 
 **硬约束**：Nginx 不新增、不剥离任何服务前缀，也不做 `rewrite`。每个服务在 `:8080` 的路径与它单独部署时一致。
 
-配置是**模板**（[`config/nginx.conf`](config/nginx.conf)），由 [`scripts/nginx-entrypoint.sh`](scripts/nginx-entrypoint.sh) 在容器启动时把 `__ATLAS_UPSTREAM__` / `__GIT_GATEWAY_UPSTREAM__` / `__PI_RUNNER_UPSTREAM__` / `__S3_UPSTREAM__` / `__GIT_OWNER__` / `__S3_BUCKET__` 替换为环境变量值，渲染到 `/tmp/nginx.conf`。所以下表的 `<GIT_OWNER>` 与 `<S3_BUCKET>` 是 `.env` 的 `GIT_OWNER`（默认 `Hana-ame`）与 `S3_BUCKET`（默认 `atlas`）。
+配置是**模板**（[`config/nginx.conf`](config/nginx.conf)），由 [`scripts/nginx-entrypoint.sh`](scripts/nginx-entrypoint.sh) 在容器启动时把 `__ATLAS_UPSTREAM__` / `__GIT_GATEWAY_UPSTREAM__` / `__PI_RUNNER_UPSTREAM__` / `__S3_UPSTREAM__` / `__GIT_OWNER__` / `__S3_BUCKET__` 替换为环境变量值，渲染到 `/tmp/nginx.conf`。所以下表的 `<GIT_OWNER>` 与 `<S3_BUCKET>` 分别取自 `.env` 的 `NGINX_GIT_OWNER`（默认 `Hana-ame`）与 `NGINX_S3_BUCKET`（默认 `atlas`）。
 
 ### 子域名虚拟主机（`Host:` 头，同端口 `:8080`）
 
@@ -215,7 +217,7 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 | `GET` | `/` | 匿名 | — | 前端入口（默认房间 `atlas-main`） |
 | `GET` | `/assets/*` | 匿名 | — | 不可变静态资源（1 年缓存 + 安全头） |
 | `GET` | `/room/<path>`、`/r/<path>` | 匿名 | — | 显式房间路由 |
-| `WS` | `/ws`、`/ws/<room>` | 带 Auth（未设 `AUTH_SESSION_SECRET` 时匿名） | `atlas_session` | CRDT 实时协作与 WS RPC |
+| `WS` | `/ws`、`/ws/<room>` | 带 Auth（未设 `ATLAS_SESSION_SECRET` 时匿名） | `atlas_session` | CRDT 实时协作与 WS RPC |
 | `GET` | `/api/health` | 匿名 | — | 存活探针 |
 | `GET` | `/api/agent/schema` | 匿名 | — | Agent 工具 Schema 与模板目录 |
 | `GET` | `/api/storage/status`、`/api/storage/files/*` | 匿名 | — | 存储状态与对象下载 |
@@ -226,7 +228,7 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 | `POST` | `/api/ops`、`/api/rooms/<room>/ops` | 带 Auth / Admin | 同上 | 原子批量操作（≤50 条，乐观锁 + `dryRun`） |
 | `POST` | `/api/rollback`、`/api/rooms/<room>/rollback` | 带 Auth / Admin | 同上 | 回档并广播 WS |
 | `POST` | `/api/storage/upload`、`/api/storage/fetch-url` | 带 Auth | `atlas_session` / `STORAGE_FETCH_KEY` | 上传到 s3proxy / 拉外链转存 |
-| `*` | `/api/proxy`、`/api/proxy/binary`、`/api/proxy/status` | 带 Auth / Admin | `atlas_session` / `X-Proxy-Access-Key` | 防 SSRF 出站代理（`ENABLE_THIRD_PARTY_PROXY=false` 时 `403`） |
+| `*` | `/api/proxy`、`/api/proxy/binary`、`/api/proxy/status` | 带 Auth / Admin | `atlas_session` / `X-Proxy-Access-Key` | 防 SSRF 出站代理（`ATLAS_ENABLE_PROXY=false` 时 `403`） |
 | `POST`/`GET` | `/api/pdf/upload`、`/api/pdf/unpack*`、`/api/pdf/:id*` | 带 Auth | `atlas_session` | PDF 上传（≤50 MB）+ `pdftoppm` 拆页 |
 | `POST` | `/api/blueprint/publish`、`/api/rooms/<room>/blueprint/publish` | **Admin** | `X-Blueprint-Save-Key` | 发布基线、写历史、同步在线成员 |
 
@@ -252,7 +254,7 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 
 ### 3. `git-gateway`（`:8000`）
 
-`<repo_path>` = `<owner>/<repo>`（白名单见 [`config/repos.txt`](config/repos.txt)）或 `REPO_ALIASES` 别名。单域名下走 `/<GIT_OWNER>/...` 命名空间。
+`<repo_path>` = `<owner>/<repo>`（白名单见 [`config/repos.txt`](config/repos.txt)）或 `GITGW_REPO_ALIASES` 别名。单域名下走 `/<GIT_OWNER>/...` 命名空间。
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
@@ -311,36 +313,41 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 
 ## 关键配置
 
-完整模板见 [`.env.example`](.env.example)（118 个键，CI 会校验 compose 引用的变量都在此声明）。
+完整模板见 [`.env.example`](.env.example)（136 个键，`node scripts/ci-env-contract.mjs` 会校验 compose / Dockerfile / workflow 引用的变量都在此声明且符合六前缀白名单）。
 
 ### 端口与上游
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `HOST_BIND_ADDR` / `HOST_IP` / `HOST_PORT` | `127.0.0.1:8080` | 唯一对外绑定。`HOST_BIND_ADDR` 优先级最高 |
-| `ATLAS_UPSTREAM` / `GIT_GATEWAY_UPSTREAM` / `S3_UPSTREAM` | 同栈容器名 | 跨机部署时改这里 |
-| `PI_RUNNER_UPSTREAM` | `host.docker.internal:4000` | Hybrid 默认；Full-Docker 置 `pi-runner:4000` |
-| `ATLAS_PORT` / `GATEWAY_PORT` / `PI_RUNNER_PORT` / `S3_PORT` | `8787` / `8000` / `4000` / `9000` | 容器内端口 |
+| `NGINX_BIND_ADDR` | `127.0.0.1:8080` | **唯一对外绑定**（`host:port` 一体）。脚本一律从这里推导对外端口，不再有 `HOST_PORT` |
+| `NGINX_UPSTREAM_ATLAS` | `atlas:8787` | 跨机部署时改这里 |
+| `NGINX_UPSTREAM_GITGW` | `git-gateway:8000` | 同上 |
+| `NGINX_UPSTREAM_S3` | `s3proxy:9000` | 同上 |
+| `NGINX_UPSTREAM_PI` | `host.docker.internal:4000` | Hybrid 默认；`--profile full-docker` 时置 `pi-runner:4000` |
+| `NGINX_GIT_OWNER` / `NGINX_S3_BUCKET` | `Hana-ame` / `atlas` | 单 owner 命名空间与单桶零前缀路由（须与 `GITGW_OWNER` / `S3_BUCKET` 一致，契约 `[6]` 会校验） |
+| `ATLAS_PORT` / `GITGW_PORT` / `PI_BIND_ADDR` / `S3_PORT` | `8787` / `8000` / `0.0.0.0:4000` / `9000` | 各容器内监听端口 |
 
 ### 安全与密钥
 
 | 变量 | 说明 |
 | --- | --- |
-| `ALLOW_INSECURE_DEFAULTS` | 默认 `0`：空密钥或 `change-me-*` 占位值拒绝启动 |
-| `AUTH_SESSION_SECRET` | 留空则跳过 WS 会话校验。公网/多人环境**必须**配 32 位以上随机串 |
+| `ATLAS_NO_AUTH` / `GITGW_NO_AUTH` / `S3_NO_AUTH` / `PI_NO_AUTH` | 必须是显式 `false`（契约 `[3]` 强制）。仅 CI / 本地自测才允许置 `true` 跳过启动期密钥强度校验 |
+| `ATLAS_SESSION_SECRET` | 留空则跳过 WS 会话校验。公网/多人环境**必须**配 32 位以上随机串 |
 | `PI_FN_EXEC_KEY` | 函数执行密钥；留空则函数调用面公开 |
 | `PI_FN_ADMIN_KEY` | 函数管理密钥；留空回退到 `PI_ADMIN_KEY` |
 | `PI_TRUST_PROXY_HOPS` / `PI_TRUSTED_PROXIES` | 默认 `1` / `172.16.0.0/12`：修复经 Nginx 后全站共享同一 IP 导致误锁 |
+| `PI_TRUST_X_REAL_IP` | 默认 `false`。仅当前置反代确实覆写 `X-Real-IP` 时才置 `true` |
+| `GITGW_TRUST_PROXY` / `GITGW_TRUST_X_REAL_IP` | 默认 `false`（v3.3.0 起由 `true` 收紧），前置反代场景需显式打开 |
 
 ### 代理上网（受限网络）
 
-容器内 `git-gateway` 克隆上游或查 GitHub 超时（`502` / `UND_ERR_CONNECT_TIMEOUT`）时：
+容器内 `git-gateway` 克隆上游或查 GitHub 超时（`502` / `UND_ERR_CONNECT_TIMEOUT`）时，**按容器前缀分别配**（`ATLAS_HTTP_PROXY` / `GITGW_HTTP_PROXY` / `PI_HTTP_PROXY` / `S3_HTTP_PROXY`，另有对应的 `*_HTTPS_PROXY` / `*_NO_PROXY` / `*_NODE_USE_ENV_PROXY`）—— 不存在全局无前缀的 `HTTP_PROXY` 开关了：
 
 ```bash
-HTTP_PROXY=http://<proxy>:<port>
-HTTPS_PROXY=http://<proxy>:<port>
-NODE_USE_ENV_PROXY=1     # 必需：Node 内置 fetch 默认不读 env 代理变量
-NO_PROXY=127.0.0.1,localhost,::1,172.16.0.0/12,host.docker.internal,atlas,git-gateway,pi-runner,s3proxy,nginx
+ATLAS_HTTPS_PROXY=http://<proxy>:<port>
+GITGW_HTTPS_PROXY=http://<proxy>:<port>
+GITGW_NODE_USE_ENV_PROXY=1     # 必需：Node 内置 fetch 默认不读 env 代理变量
+ATLAS_NO_PROXY=127.0.0.1,localhost,::1,172.16.0.0/12,host.docker.internal,atlas,git-gateway,pi-runner,s3proxy,nginx
 ```
 
 `NO_PROXY` 漏掉容器名会让容器间调用也走代理并超时。
@@ -404,7 +411,7 @@ docker exec -i atlas-canvas \
 | `config-contract`（配置契约） | `npm run test:contract`（[`scripts/ci-env-contract.mjs`](scripts/ci-env-contract.mjs)） | `.env.example` 无重复键、compose 引用的变量均已声明、workflow 引用的文件存在、无真实密钥 |
 | `mutation`（安全变异） | `npm run test:mutation`（[`scripts/security-mutations.mjs`](scripts/security-mutations.mjs)） | 把安全防线逐项改回漏洞版本，验证守护测试必红（`survived=0`） |
 | `ui-playwright` | [`tests/ui/`](tests/ui/) | Chromium + Playwright 13 项：种子节点、拖拽/点选、平移缩放、主题切换、`Ctrl+K`、导出下载、导入选择、`/fn/manage`、health/schema、401、WS 握手 |
-| `e2e-two-containers` | `smoke-test.sh` + 20 项 boundaries | Full-Docker：Core 4 + `atlas-pi-runner`，断言跨容器可达且容器内无 `:9000` / `:4000` 回环；`ENABLE_THIRD_PARTY_PROXY` 两态各跑一遍 |
+| `e2e-two-containers` | `smoke-test.sh` + 20 项 boundaries | Full-Docker：Core 4 + `atlas-pi-runner`，断言跨容器可达且容器内无 `:9000` / `:4000` 回环；`ATLAS_ENABLE_PROXY` 两态各跑一遍 |
 | `e2e-hybrid` | `smoke-test.sh` + 20 项 boundaries | Hybrid：Core 4 容器 + 宿主机 `pi-runner`，断言无 `atlas-pi-runner` 容器、`/pi/health` 与 `/fn/health` 经 Nginx 可达 |
 | `e2e-native` | [`scripts/ci-host-stack.sh`](scripts/ci-host-stack.sh) + 20 项 boundaries | 无 Docker，原生构建并启动 5 个进程 + Nginx，含 stdio MCP 闭环 |
 
@@ -419,7 +426,7 @@ docker exec -i atlas-canvas \
 
 ### 上游缓存失效
 
-CI 构建前用 `git ls-remote` 取 **4 个上游仓库**（`atlas-hybrid-canvas`、`git-gateway`、`pi-runner`、`s3proxy`）的最新 commit SHA 注入 `ATLAS_REF` / `GIT_GATEWAY_REF` / `PI_RUNNER_REF` / `S3PROXY_REF`，上游无变动则直接命中 Buildx GHA 缓存；`workflow_dispatch` 可勾选 `cachebust` 强制全量重编。
+CI 构建前用 `git ls-remote` 取 **4 个上游仓库**（`atlas-hybrid-canvas`、`git-gateway`、`pi-runner`、`s3proxy`）的最新 commit SHA 注入 `ATLAS_BUILD_REF` / `GITGW_BUILD_REF` / `PI_BUILD_REF` / `S3_BUILD_REF`，上游无变动则直接命中 Buildx GHA 缓存；`workflow_dispatch` 可勾选 `cachebust` 强制全量重编。
 
 CI 专用变量：`ATLAS_DISABLE_RATE_LIMIT=1` 与 `PROXY_RATE_LIMIT_PER_MIN=100000` 适配高频边界测试，本地默认不关闭限流。Playwright 仅在 Actions 中安装。
 

@@ -24,9 +24,12 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
 }
 
-HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
+NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
+NGINX_BIND_VAL="${NGINX_BIND_VAL:-127.0.0.1:8080}"
+# HOST_PORT 仅作本地临时覆盖；对外端口唯一权威是 NGINX_BIND_ADDR。
+HOST_PORT_VAL="${HOST_PORT:-${NGINX_BIND_VAL##*:}}"
 HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
-BASE="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
+BASE="${BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE="${BASE%/}"
 
 COMPOSE_ARGS=(-f docker-compose.yml -f docker-compose.host-pi-runner.yml)

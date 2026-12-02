@@ -14,30 +14,26 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//" || true
 }
 
-FN_ADMIN_KEY="${PI_FN_ADMIN_KEY:-${ELYFN_ADMIN_KEY:-${PI_ADMIN_KEY:-}}}"
+# 6 前缀重构后：PI_FN_ADMIN_KEY / PI_FN_EXEC_KEY 是唯一权威名，
+# ELYFN_* 已从 .env 删除；对外入口改由 NGINX_BIND_ADDR 推导。
+FN_ADMIN_KEY="${PI_FN_ADMIN_KEY:-${PI_ADMIN_KEY:-}}"
 if [ -z "${FN_ADMIN_KEY}" ]; then
   FN_ADMIN_KEY="$(env_get PI_FN_ADMIN_KEY)"
-fi
-if [ -z "${FN_ADMIN_KEY}" ]; then
-  FN_ADMIN_KEY="$(env_get ELYFN_ADMIN_KEY)"
 fi
 if [ -z "${FN_ADMIN_KEY}" ]; then
   FN_ADMIN_KEY="$(env_get PI_ADMIN_KEY)"
 fi
 
-FN_EXEC_KEY="${PI_FN_EXEC_KEY:-${ELYFN_EXEC_KEY:-}}"
+FN_EXEC_KEY="${PI_FN_EXEC_KEY:-}"
 if [ -z "${FN_EXEC_KEY}" ]; then
   FN_EXEC_KEY="$(env_get PI_FN_EXEC_KEY)"
 fi
-if [ -z "${FN_EXEC_KEY}" ]; then
-  FN_EXEC_KEY="$(env_get ELYFN_EXEC_KEY)"
-fi
 
-if [ -z "${HOST_PORT:-}" ]; then
-  HOST_PORT="$(env_get HOST_PORT)"
-fi
+NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
+NGINX_BIND_VAL="${NGINX_BIND_VAL:-127.0.0.1:8080}"
+HOST_PORT="${HOST_PORT:-${NGINX_BIND_VAL##*:}}"
 
-BASE_URL="${PI_FN_BASE_URL:-${ELYFN_BASE_URL:-${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT:-8080}}}}"
+BASE_URL="${PI_FN_BASE_URL:-http://127.0.0.1:${HOST_PORT}}"
 BASE_URL="${BASE_URL%/}"
 
 if [ -z "${FN_ADMIN_KEY}" ]; then

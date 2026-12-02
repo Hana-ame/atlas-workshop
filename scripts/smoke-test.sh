@@ -11,12 +11,18 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//" || true
 }
 
-HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
-HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
-BASE_URL="${1:-${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}}"
+# 对外入口：唯一权威是 NGINX_BIND_ADDR（host:port）。历史 HOST_PORT 仍可显式覆盖，
+# 便于本地临时指到别的端口，但不再从 .env 里读 —— 该键已随 6 前缀重构删除。
+NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
+NGINX_BIND_VAL="${NGINX_BIND_VAL:-127.0.0.1:8080}"
+HOST_PORT_VAL="${HOST_PORT:-${NGINX_BIND_VAL##*:}}"
+BASE_URL="${1:-${BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}}"
 BASE_URL="${BASE_URL%/}"
 
-GIT_OWNER_VAL="${GIT_OWNER:-$(env_get GIT_OWNER)}"
+# owner / bucket 必须与 nginx 侧一致（URL 走的是 nginx 路由），
+# 因此优先 NGINX_*，回落子服务的同名配置。
+GIT_OWNER_VAL="${NGINX_GIT_OWNER:-$(env_get NGINX_GIT_OWNER)}"
+GIT_OWNER_VAL="${GIT_OWNER_VAL:-${GITGW_OWNER:-$(env_get GITGW_OWNER)}}"
 if [ -z "${GIT_OWNER_VAL}" ] && [ -f "${WORKSHOP_DIR}/config/repos.txt" ]; then
   FIRST_RULE=$(grep -E '^[[:space:]]*[^#[:space:]]+/' "${WORKSHOP_DIR}/config/repos.txt" 2>/dev/null | head -n1 | sed 's/^[[:space:]]*//; s/^!//' || true)
   if [ -n "${FIRST_RULE}" ]; then
@@ -25,18 +31,35 @@ if [ -z "${GIT_OWNER_VAL}" ] && [ -f "${WORKSHOP_DIR}/config/repos.txt" ]; then
 fi
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
 
-S3_BUCKET_VAL="${S3_BUCKET:-$(env_get S3_BUCKET)}"
+S3_BUCKET_VAL="${NGINX_S3_BUCKET:-$(env_get NGINX_S3_BUCKET)}"
+S3_BUCKET_VAL="${S3_BUCKET_VAL:-${S3_BUCKET:-$(env_get S3_BUCKET)}}"
 S3_BUCKET_VAL="${S3_BUCKET_VAL:-atlas}"
-ENABLE_S3_VAL="${ENABLE_S3_STORAGE:-$(env_get ENABLE_S3_STORAGE)}"
+ENABLE_S3_VAL="${NGINX_S3_ENABLED:-$(env_get NGINX_S3_ENABLED)}"
+ENABLE_S3_VAL="${ENABLE_S3_VAL:-${ATLAS_ENABLE_S3:-$(env_get ATLAS_ENABLE_S3)}}"
 ENABLE_S3_VAL="${ENABLE_S3_VAL:-true}"
 
-ATLAS_KEY="${AGENT_API_KEY:-${BLUEPRINT_SAVE_KEY:-$(env_get AGENT_API_KEY)}}"
-ATLAS_KEY="${ATLAS_KEY:-$(env_get BLUEPRINT_SAVE_KEY)}"
-FN_ADMIN_KEY="${PI_FN_ADMIN_KEY:-${ELYFN_ADMIN_KEY:-${PI_ADMIN_KEY:-$(env_get PI_FN_ADMIN_KEY)}}}"
-FN_ADMIN_KEY="${FN_ADMIN_KEY:-$(env_get ELYFN_ADMIN_KEY)}"
-FN_ADMIN_KEY="${FN_ADMIN_KEY:-$(env_get PI_ADMIN_KEY)}"
-FN_EXEC_KEY="${PI_FN_EXEC_KEY:-${ELYFN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}}"
-FN_EXEC_KEY="${FN_EXEC_KEY:-$(env_get ELYFN_EXEC_KEY)}"
+# Agent 密钥：ATLAS_AGENT_API_KEY 是唯一权威名（BLUEPRINT_SAVE_KEY 已随 6 前缀重构删除）。
+# 注意两者不互通：AGENT 键能读写画布，SAVE 键是管理员权威底座密钥。
+ATLAS_KEY="${ATLAS_AGENT_API_KEY:-$(env_get ATLAS_AGENT_API_KEY)}"
+FN_ADMIN_KEY="${PI_FN_ADMIN_KEY:-$(env_get PI_FN_ADMIN_KEY)}"
+FN_ADMIN_KEY="${FN_ADMIN_KEY:-${PI_ADMIN_KEY:-$(env_get PI_ADMIN_KEY)}}"
+FN_EXEC_KEY="${PI_FN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}"
+
+# 密钥为空时直接报错退出，而不是让它一路走到 /api/rooms/... 变成一句
+# 「curl: (22) ... 401」—— 那种输出完全看不出是 env 名字对不上。
+require_keys() {
+  local missing=0
+  if [ -z "${ATLAS_KEY}" ]; then
+    echo "ERROR: ATLAS_AGENT_API_KEY 为空（.env 或环境变量），Agent API 会返回 401。" >&2
+    missing=1
+  fi
+  if [ -z "${FN_ADMIN_KEY}" ]; then
+    echo "ERROR: PI_FN_ADMIN_KEY / PI_ADMIN_KEY 都为空，/fn/manage 写入会返回 401。" >&2
+    missing=1
+  fi
+  [ "${missing}" -eq 0 ] || exit 2
+}
+require_keys
 
 EXEC_AUTH_HDR=()
 if [ -n "${FN_EXEC_KEY}" ]; then

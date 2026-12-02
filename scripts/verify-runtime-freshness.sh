@@ -14,14 +14,16 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
 }
 
-HOST_PORT_VAL="${HOST_PORT:-$(env_get HOST_PORT)}"
-HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
-BASE="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
+# 6 前缀重构：对外入口由 NGINX_BIND_ADDR 推导，owner 取 NGINX_GIT_OWNER。
+NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
+NGINX_BIND_VAL="${NGINX_BIND_VAL:-127.0.0.1:8080}"
+HOST_PORT_VAL="${HOST_PORT:-${NGINX_BIND_VAL##*:}}"
+BASE="${BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE="${BASE%/}"
-GIT_OWNER_VAL="${GIT_OWNER:-$(env_get GIT_OWNER)}"
+GIT_OWNER_VAL="${NGINX_GIT_OWNER:-$(env_get NGINX_GIT_OWNER)}"
+GIT_OWNER_VAL="${GIT_OWNER_VAL:-${GITGW_OWNER:-$(env_get GITGW_OWNER)}}"
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
-FN_EXEC_KEY_VAL="${PI_FN_EXEC_KEY:-${ELYFN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}}"
-FN_EXEC_KEY_VAL="${FN_EXEC_KEY_VAL:-$(env_get ELYFN_EXEC_KEY)}"
+FN_EXEC_KEY_VAL="${PI_FN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}"
 
 fail=0
 
@@ -140,7 +142,7 @@ echo
 
 # ---------- 2c. healthcheck 覆盖度 ----------
 # v1.6 起对外的 healthcheck 挂在 atlas-nginx 上（Core 4 的其余容器各查自己的端口）。
-# 注意 healthcheck 里 owner 段是未展开的 `${GIT_OWNER:-...}/health`，用 `}/health` 特征匹配。
+# 注意 healthcheck 里 owner 段是未展开的 `${NGINX_GIT_OWNER:-...}/health`，用 `}/health` 特征匹配。
 echo "[2c] healthcheck 覆盖度（atlas-nginx）"
 if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
   test_cmd=$(docker inspect atlas-nginx --format '{{json .Config.Healthcheck.Test}}' 2>/dev/null)
@@ -210,7 +212,7 @@ echo
 
 # ---------- 4. 绑定地址是否对容器可达 ----------
 echo "[4] 绑定地址可容器访问"
-for pair in "PI_RUNNER_ADDR:4000:pi-runner"; do
+for pair in "PI_BIND_ADDR:4000:pi-runner"; do
   var=${pair%%:*}; rest=${pair#*:}; port=${rest%%:*}; name=${rest#*:}
   val=$(env_get "$var")
   if [ -z "$val" ]; then

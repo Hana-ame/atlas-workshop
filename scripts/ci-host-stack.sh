@@ -62,77 +62,103 @@ load_dotenv_safe() {
   done < "${file}"
 }
 
+# 保证变量是一个"够强"的密钥：非空、非 change-me-* 占位符、长度 >= 16。
+# 不满足就落回给定的 CI 专用值，并提示一次（子仓库默认 fail-closed，弱密钥会拒绝启动）。
+ensure_strong() {
+  local key="$1" fallback="$2" cur="${!1:-}"
+  if [ ${#cur} -ge 16 ] && [[ "${cur}" != change-me-* ]]; then
+    return 0
+  fi
+  printf -v "${key}" '%s' "${fallback}"
+  export "${key}"
+  echo "[native-stack] ${key} 不是合格密钥（空 / change-me-* / 短于 16 位），已用 CI 专用值替代"
+}
+
 load_env() {
   load_dotenv_safe "${WORKSHOP_DIR}/.env"
 
   export NODE_ENV="${NODE_ENV:-production}"
   export ATLAS_HOST="${ATLAS_HOST:-127.0.0.1}"
   export ATLAS_PORT="${ATLAS_PORT:-8787}"
-  export PORT="${ATLAS_PORT}"
   export ATLAS_DATA_DIR="${DATA_DIR}/atlas"
-  export TRUST_PROXY="${TRUST_PROXY:-true}"
+  export ATLAS_TRUST_PROXY="${ATLAS_TRUST_PROXY:-true}"
+  # 四个子仓库在 v1.7 都改成了「启动期 fail-closed 密钥校验」：
+  # 密钥为空 / 以 change-me- 开头 / 短于 16 位，进程会直接退出而不是降级放行。
+  # .env 里原样留着模板占位符时，这里补一个 CI 专用强值，否则 host-native 模式起不来。
+  ensure_strong ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
+  ensure_strong ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+  ensure_strong ATLAS_S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
 
-  export GATEWAY_HOST="${GATEWAY_HOST:-127.0.0.1}"
-  export GATEWAY_PORT="${GATEWAY_PORT:-8000}"
-  export CONTENT_DIR="${DATA_DIR}/git-gateway/content"
-  export CACHE_DIR="${DATA_DIR}/git-gateway/bare-cache"
-  export REPO_RULES_FILE="${DATA_DIR}/git-gateway/repos.txt"
-  if [ -z "${GIT_OWNER:-}" ] && [ -f "${WORKSHOP_DIR}/config/repos.txt" ]; then
+  export GITGW_HOST="${GITGW_HOST:-127.0.0.1}"
+  export GITGW_PORT="${GITGW_PORT:-8000}"
+  export GITGW_CONTENT_DIR="${DATA_DIR}/git-gateway/content"
+  export GITGW_CACHE_DIR="${DATA_DIR}/git-gateway/bare-cache"
+  export GITGW_REPO_RULES_FILE="${DATA_DIR}/git-gateway/repos.txt"
+  if [ -z "${GITGW_OWNER:-}" ] && [ -f "${WORKSHOP_DIR}/config/repos.txt" ]; then
     local first_rule
     first_rule=$(grep -E '^[[:space:]]*[^#[:space:]]+/' "${WORKSHOP_DIR}/config/repos.txt" 2>/dev/null | head -n1 | sed 's/^[[:space:]]*//; s/^!//' || true)
     if [ -n "${first_rule}" ]; then
-      GIT_OWNER="${first_rule%%/*}"
+      GITGW_OWNER="${first_rule%%/*}"
     fi
   fi
-  export GIT_OWNER="${GIT_OWNER:-Hana-ame}"
-  export TRUST_PROXY_HEADERS="${TRUST_PROXY_HEADERS:-true}"
-  export GH_CONFIG_DIR="${GH_CONFIG_DIR:-${HOME}/.config/gh}"
-  if [ -n "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ]; then
-    export GITHUB_TOKEN="${GH_TOKEN}"
-  elif [ -n "${GITHUB_TOKEN:-}" ] && [ -z "${GH_TOKEN:-}" ]; then
-    export GH_TOKEN="${GITHUB_TOKEN}"
+  export GITGW_OWNER="${GITGW_OWNER:-Hana-ame}"
+  export GITGW_TRUST_PROXY="${GITGW_TRUST_PROXY:-true}"
+  export GITGW_TRUST_PROXY_HOPS="${GITGW_TRUST_PROXY_HOPS:-1}"
+  export GITGW_GH_CONFIG_DIR="${GITGW_GH_CONFIG_DIR:-${HOME}/.config/gh}"
+  ensure_strong GITGW_ADMIN_TOKEN "ci-git-gateway-token-3a7f9c2e5b8d1a40"
+  # git-gateway v3.3.0 起只认 GITGW_GH_TOKEN：历史 GITHUB_TOKEN / GH_TOKEN 已被
+  # resolveGithubToken() 显式废弃（有单测钉住「不得被拾取」）。这里把 CI 提供的
+  # GH_TOKEN / GITHUB_TOKEN 归一成网关自己的名字。
+  if [ -z "${GITGW_GH_TOKEN:-}" ]; then
+    export GITGW_GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
   fi
-  if [ -n "${GIT_GATEWAY_PUBLIC_URL:-}" ]; then
-    export PUBLIC_BASE_URL="${GIT_GATEWAY_PUBLIC_URL}"
-  fi
-  if [ -n "${GIT_GATEWAY_ADMIN_TOKEN:-}" ]; then
-    export ADMIN_TOKEN="${GIT_GATEWAY_ADMIN_TOKEN}"
+  if [ -n "${GITGW_PUBLIC_URL:-}" ]; then
+    export GITGW_PUBLIC_URL="${GITGW_PUBLIC_URL}"
   fi
 
   export PI_RUNNER_HOST="${PI_RUNNER_HOST:-127.0.0.1}"
   export PI_RUNNER_PORT="${PI_RUNNER_PORT:-4000}"
-  export PI_RUNNER_DATA_DIR="${DATA_DIR}/pi-runner"
+  # PI_BIND_ADDR 优先于 PI_RUNNER_HOST/PORT，两者一起给最稳。
+  export PI_BIND_ADDR="${PI_BIND_ADDR:-${PI_RUNNER_HOST}:${PI_RUNNER_PORT}}"
+  export PI_DATA_DIR="${DATA_DIR}/pi-runner"
   export PI_FN_BASE_DIR="${DATA_DIR}/pi-runner/functions"
-  export ATLAS_BASE_URL="http://${ATLAS_HOST}:${ATLAS_PORT}"
-  export ATLAS_AGENT_API_KEY="${AGENT_API_KEY:-}"
+  export PI_ATLAS_BASE_URL="http://${ATLAS_HOST}:${ATLAS_PORT}"
+  export PI_ATLAS_AGENT_API_KEY="${PI_ATLAS_AGENT_API_KEY:-${ATLAS_AGENT_API_KEY}}"
+  ensure_strong PI_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
 
-  export ENABLE_S3_STORAGE="${ENABLE_S3_STORAGE:-true}"
-  export ENABLE_THIRD_PARTY_PROXY="${ENABLE_THIRD_PARTY_PROXY:-false}"
-  export S3_ENDPOINT="${S3_ENDPOINT:-http://127.0.0.1:9000}"
+  export ATLAS_ENABLE_S3="${ATLAS_ENABLE_S3:-true}"
+  export ATLAS_ENABLE_PROXY="${ATLAS_ENABLE_PROXY:-false}"
+  export S3_HOST="${S3_HOST:-127.0.0.1}"
+  export S3_PORT="${S3_PORT:-9000}"
   export S3_REGION="${S3_REGION:-us-east-1}"
   export S3_BUCKET="${S3_BUCKET:-atlas}"
   export S3_ACCESS_KEY="${S3_ACCESS_KEY:-atlas-local}"
-  export S3_SECRET_KEY="${S3_SECRET_KEY:-}"
+  # 必须与 ATLAS_S3_SECRET_KEY 同值，否则 atlas 连 s3proxy 时签名对不上 —— 契约 [6]
+  # 要求这对跨容器字段一致，这里不再让 S3_SECRET_KEY 停在 change-me-* 占位值。
+  ensure_strong S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+  export ATLAS_S3_SECRET_KEY="${S3_SECRET_KEY}"
+  export ATLAS_S3_ACCESS_KEY="${S3_ACCESS_KEY}"
+  export ATLAS_S3_ENDPOINT="http://${S3_HOST}:${S3_PORT}"
 }
 
 build_all() {
   mkdir -p "${SRC_DIR}" "${BIN_DIR}" "${DATA_DIR}" "${LOG_DIR}" "${PID_DIR}"
 
-  clone_repo "atlas-hybrid-canvas" "${ATLAS_REPO:-https://github.com/Hana-ame/atlas-hybrid-canvas.git}" "${ATLAS_REF:-main}"
-  clone_repo "git-gateway"         "${GIT_GATEWAY_REPO:-https://github.com/Hana-ame/git-gateway.git}"   "${GIT_GATEWAY_REF:-main}"
-  clone_repo "pi-runner"           "${PI_RUNNER_REPO:-https://github.com/Hana-ame/pi-runner.git}"       "${PI_RUNNER_REF:-main}"
-  clone_repo "s3proxy"             "${S3PROXY_REPO:-https://github.com/Hana-ame/s3proxy.git}"           "${S3PROXY_REF:-main}"
+  clone_repo "atlas-hybrid-canvas" "${ATLAS_REPO:-https://github.com/Hana-ame/atlas-hybrid-canvas.git}" "${ATLAS_BUILD_REF:-main}"
+  clone_repo "git-gateway"         "${GIT_GATEWAY_REPO:-https://github.com/Hana-ame/git-gateway.git}"   "${GITGW_BUILD_REF:-main}"
+  clone_repo "pi-runner"           "${PI_RUNNER_REPO:-https://github.com/Hana-ame/pi-runner.git}"       "${PI_BUILD_REF:-main}"
+  clone_repo "s3proxy"             "${S3PROXY_REPO:-https://github.com/Hana-ame/s3proxy.git}"           "${S3_BUILD_REF:-main}"
 
   echo "[native-stack] Building atlas-hybrid-canvas..."
   (
     cd "${SRC_DIR}/atlas-hybrid-canvas"
     npm ci --no-audit --no-fund --include=dev
-    VITE_BACKEND_WS_URL="${VITE_BACKEND_WS_URL:-/ws}" \
-    VITE_FORCE_BACKEND_PROXY="${VITE_FORCE_BACKEND_PROXY:-false}" \
-    VITE_ENABLE_WEBRTC_P2P="${VITE_ENABLE_WEBRTC_P2P:-false}" \
-    VITE_PROXY_ALLOWED_HOSTS="${VITE_PROXY_ALLOWED_HOSTS:-httpbin.org,api.github.com}" \
-    VITE_PROXY_RATE_LIMIT_PER_MIN="${VITE_PROXY_RATE_LIMIT_PER_MIN:-30}" \
-    VITE_MOCK_SAVE_KEY="${VITE_MOCK_SAVE_KEY:-}" \
+    VITE_BACKEND_WS_URL="${ATLAS_VITE_BACKEND_WS_URL:-/ws}" \
+    VITE_FORCE_BACKEND_PROXY="${ATLAS_VITE_FORCE_BACKEND_PROXY:-false}" \
+    VITE_ENABLE_WEBRTC_P2P="${ATLAS_VITE_ENABLE_WEBRTC_P2P:-false}" \
+    VITE_PROXY_ALLOWED_HOSTS="${ATLAS_VITE_PROXY_ALLOWED_HOSTS:-httpbin.org,api.github.com}" \
+    VITE_PROXY_RATE_LIMIT_PER_MIN="${ATLAS_VITE_PROXY_RATE_LIMIT_PER_MIN:-30}" \
+    VITE_MOCK_SAVE_KEY="${ATLAS_VITE_MOCK_SAVE_KEY:-}" \
     npm run build
     npm run build:server
     npm run build:mcp
@@ -191,15 +217,19 @@ seed_runtime() {
     '
   fi
 
+  # nginx 路由里的 owner / bucket 以 NGINX_* 为准（与容器模式同一口径），
+  # 未设置时回落到子服务的同名配置。
+  local nginx_owner="${NGINX_GIT_OWNER:-${GITGW_OWNER}}"
+  local nginx_bucket="${NGINX_S3_BUCKET:-${S3_BUCKET}}"
   sed \
     -e "s|__ATLAS_UPSTREAM__|${ATLAS_HOST}:${ATLAS_PORT}|g" \
-    -e "s|__GIT_GATEWAY_UPSTREAM__|${GATEWAY_HOST}:${GATEWAY_PORT}|g" \
+    -e "s|__GIT_GATEWAY_UPSTREAM__|${GITGW_HOST}:${GITGW_PORT}|g" \
     -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_HOST}:${PI_RUNNER_PORT}|g" \
     -e "s|__S3_UPSTREAM__|127.0.0.1:9000|g" \
-    -e "s|__GIT_OWNER__|${GIT_OWNER}|g" \
-    -e "s|__S3_BUCKET__|${S3_BUCKET}|g" \
+    -e "s|__GIT_OWNER__|${nginx_owner}|g" \
+    -e "s|__S3_BUCKET__|${nginx_bucket}|g" \
     "${WORKSHOP_DIR}/config/nginx.conf" > "${NGINX_CONF}"
-  if [ "${ATLAS_DISABLE_RATE_LIMIT:-0}" = "1" ]; then
+  if [ "${NGINX_DISABLE_RATE_LIMIT:-0}" = "1" ] || [ "${NGINX_DISABLE_RATE_LIMIT:-0}" = "true" ]; then
     sed -i '/limit_req /d' "${NGINX_CONF}"
   fi
 }
@@ -222,7 +252,7 @@ wait_healthy() {
   echo "[native-stack] Waiting for all services on http://127.0.0.1:8080 and s3-proxy on :9000..."
   while [ "${elapsed}" -lt "${max_sec}" ]; do
     if curl -fsS http://127.0.0.1:8080/api/health >/dev/null 2>&1 \
-      && curl -fsS "http://127.0.0.1:8080/${GIT_OWNER}/health" >/dev/null 2>&1 \
+      && curl -fsS "http://127.0.0.1:8080/${GITGW_OWNER}/health" >/dev/null 2>&1 \
       && curl -fsS http://127.0.0.1:8080/fn/health >/dev/null 2>&1 \
       && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null 2>&1 \
       && (exec 3<>/dev/tcp/127.0.0.1/9000) 2>/dev/null; then

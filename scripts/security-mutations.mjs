@@ -130,8 +130,11 @@ const MUTANTS = [
     mutate: (src) =>
       src
         .replace(/\$\{([A-Z_]+):\?[^}]*\}/g, '${$1:-change-me-weak-default}')
-        // 上面会产生 ${VAR:-...} 形式；确保确实变了
-        .replace(/\$\{BLUEPRINT_SAVE_KEY:-change-me-weak-default\}/, '${BLUEPRINT_SAVE_KEY:-change-me-save-key}'),
+        // 上面会产生 ${VAR:-...} 形式；确保确实变了。当前 compose 的必填项是
+        // ATLAS_SAVE_KEY / ATLAS_AGENT_API_KEY / ATLAS_S3_SECRET_KEY /
+        // GITGW_ADMIN_TOKEN / S3_SECRET_KEY / PI_ADMIN_KEY / PI_ATLAS_AGENT_API_KEY
+        // （BLUEPRINT_SAVE_KEY / AGENT_API_KEY 已随 6 前缀重构删除）。
+        .replace(/\$\{ATLAS_SAVE_KEY:-change-me-weak-default\}/, '${ATLAS_SAVE_KEY:-change-me-save-key}'),
     verify: () => {
       const src = readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf-8');
       if (/change-me-/.test(src)) {
@@ -141,10 +144,24 @@ const MUTANTS = [
       if (required < 7) {
         return { ok: false, reason: `只找到 ${required} 处必填校验，期望 7 处` };
       }
-      // 同时验证：真的缺密钥时 docker compose 会拒绝解析
+      // 同时验证：真的缺密钥时 docker compose 会拒绝解析。
+      // 这里必须清空 6 前缀重构后的真实必填项名，清旧名等于什么也没清。
       const res = spawnSync(
         'docker compose -f docker-compose.yml config >/dev/null 2>&1',
-        { cwd: ROOT, shell: true, env: { ...process.env, BLUEPRINT_SAVE_KEY: '', AGENT_API_KEY: '' } }
+        {
+          cwd: ROOT,
+          shell: true,
+          env: {
+            ...process.env,
+            ATLAS_SAVE_KEY: '',
+            ATLAS_AGENT_API_KEY: '',
+            ATLAS_S3_SECRET_KEY: '',
+            GITGW_ADMIN_TOKEN: '',
+            S3_SECRET_KEY: '',
+            PI_ADMIN_KEY: '',
+            PI_ATLAS_AGENT_API_KEY: '',
+          },
+        }
       );
       if (res.status === 0) {
         return { ok: false, reason: '缺密钥时 docker compose config 仍然成功（未 fail-closed）' };

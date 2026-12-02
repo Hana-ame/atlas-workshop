@@ -54,14 +54,16 @@ if [ ! -f "${PI_RUNNER_DIR}/index.js" ]; then
   exit 1
 fi
 
-if [ -z "${PI_PATH:-}" ]; then
-  PI_PATH="$(command -v pi || true)"
+if [ -z "${PI_BIN_PATH:-}" ]; then
+  PI_BIN_PATH="$(command -v pi || true)"
 fi
-export PI_PATH="${PI_PATH:-pi}"
+export PI_BIN_PATH="${PI_BIN_PATH:-pi}"
 
-if [ -n "${PI_RUNNER_ADDR:-}" ]; then
-  PI_RUNNER_HOST="${PI_RUNNER_ADDR%:*}"; PI_RUNNER_HOST="${PI_RUNNER_HOST#[}"; PI_RUNNER_HOST="${PI_RUNNER_HOST%]}"
-  PI_RUNNER_PORT="${PI_RUNNER_ADDR##*:}"
+# 6 前缀重构：绑定地址的权威名是 PI_BIND_ADDR（host:port）。
+# PI_RUNNER_HOST / PI_RUNNER_PORT 仍被 config.js 接受为回落，但 PI_BIND_ADDR 优先。
+if [ -n "${PI_BIND_ADDR:-}" ]; then
+  PI_RUNNER_HOST="${PI_BIND_ADDR%:*}"; PI_RUNNER_HOST="${PI_RUNNER_HOST#[}"; PI_RUNNER_HOST="${PI_RUNNER_HOST%]}"
+  PI_RUNNER_PORT="${PI_BIND_ADDR##*:}"
 fi
 if [ -z "${PI_RUNNER_HOST:-}" ]; then
   BRIDGE_IP="$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || true)"
@@ -69,42 +71,44 @@ if [ -z "${PI_RUNNER_HOST:-}" ]; then
 fi
 export PI_RUNNER_HOST
 export PI_RUNNER_PORT="${PI_RUNNER_PORT:-4000}"
-export PI_RUNNER_ADDR="${PI_RUNNER_HOST}:${PI_RUNNER_PORT}"
-export PI_RUNNER_DATA_DIR="${HOST_PI_RUNNER_DATA_DIR:-${WORKSHOP_DIR}/data/host-pi-runner}"
-export ATLAS_BASE_URL="${ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT:-8080}}"
+export PI_BIND_ADDR="${PI_RUNNER_HOST}:${PI_RUNNER_PORT}"
+export PI_DATA_DIR="${HOST_PI_RUNNER_DATA_DIR:-${WORKSHOP_DIR}/data/host-pi-runner}"
+# 对外入口（宿主机直连 nginx 的端口）：NGINX_BIND_ADDR 的端口段。
+NGINX_BIND_VAL="${NGINX_BIND_ADDR:-127.0.0.1:8080}"
+export PI_ATLAS_BASE_URL="${PI_ATLAS_BASE_URL:-http://127.0.0.1:${HOST_PORT:-${NGINX_BIND_VAL##*:}}}"
 # PI_FN_BASE_DIR in .env is the in-container path (/data/pi-runner/functions); using it on the
 # host would mkdir at the filesystem root and fail. Keep it only when it sits inside the data dir.
 if [ -n "${PI_FN_BASE_DIR:-}" ]; then
   case "${PI_FN_BASE_DIR}" in
-    "${PI_RUNNER_DATA_DIR}"/*) ;;
+    "${PI_DATA_DIR}"/*) ;;
     *)
       echo "[host-pi-runner] ignoring PI_FN_BASE_DIR=${PI_FN_BASE_DIR} (container-only path); use HOST_PI_FN_BASE_DIR to customise." >&2
       unset PI_FN_BASE_DIR
       ;;
   esac
 fi
-export PI_FN_BASE_DIR="${PI_FN_BASE_DIR:-${HOST_PI_FN_BASE_DIR:-${PI_RUNNER_DATA_DIR}/functions}}"
-mkdir -p "${PI_RUNNER_DATA_DIR}" "${PI_FN_BASE_DIR}"
+export PI_FN_BASE_DIR="${PI_FN_BASE_DIR:-${HOST_PI_FN_BASE_DIR:-${PI_DATA_DIR}/functions}}"
+mkdir -p "${PI_DATA_DIR}" "${PI_FN_BASE_DIR}"
 if [ -x "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" ]; then
   "${WORKSHOP_DIR}/scripts/seed-elyfn-defaults.sh" "${WORKSHOP_DIR}/elyfn-functions" "${PI_FN_BASE_DIR}"
 fi
 
 echo "[host-pi-runner] dir:       ${PI_RUNNER_DIR}"
-echo "[host-pi-runner] data:      ${PI_RUNNER_DATA_DIR}"
+echo "[host-pi-runner] data:      ${PI_DATA_DIR}"
 echo "[host-pi-runner] listen:    http://${PI_RUNNER_HOST}:${PI_RUNNER_PORT}"
-echo "[host-pi-runner] atlas:     ${ATLAS_BASE_URL}"
+echo "[host-pi-runner] atlas:     ${PI_ATLAS_BASE_URL}"
 echo "[host-pi-runner] node:      $(node -v)"
 
-if command -v "${PI_PATH}" >/dev/null 2>&1; then
-  echo "[host-pi-runner] PI_PATH:   ${PI_PATH} ($("${PI_PATH}" --version 2>/dev/null | head -n1 || echo 'detected'))"
+if command -v "${PI_BIN_PATH}" >/dev/null 2>&1; then
+  echo "[host-pi-runner] PI_BIN_PATH: ${PI_BIN_PATH} ($("${PI_BIN_PATH}" --version 2>/dev/null | head -n1 || echo 'detected'))"
 else
-  echo "[WARN] 宿主机未检测到 pi CLI (${PI_PATH})！" >&2
+  echo "[WARN] 宿主机未检测到 pi CLI (${PI_BIN_PATH})！" >&2
   echo "       请单独安装：npm install -g --ignore-scripts @earendil-works/pi-coding-agent" >&2
   echo "       或在 Atlas 画布 PiAgentBlock 中通过内置函数执行安装。" >&2
 fi
 
 if [ -z "${PI_ADMIN_KEY:-}" ] || [[ "${PI_ADMIN_KEY:-}" == change-me-* ]]; then
-  echo "[WARN] PI_ADMIN_KEY 未设置或仍为默认占位值（已与 AGENT_API_KEY 独立分离），管理员接口将返回 403/401！" >&2
+  echo "[WARN] PI_ADMIN_KEY 未设置或仍为默认占位值（已与 ATLAS_AGENT_API_KEY 独立分离），管理员接口将返回 403/401！" >&2
 fi
 
 cd "${PI_RUNNER_DIR}"

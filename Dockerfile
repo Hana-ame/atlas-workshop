@@ -13,7 +13,7 @@ RUN apt-get update \
 FROM git-base AS atlas-builder
 
 ARG ATLAS_REPO=https://github.com/Hana-ame/atlas-hybrid-canvas.git
-ARG ATLAS_BUILD_REF=c0d8dce4ec356b7efe2e5fab300781fce01a36b8
+ARG ATLAS_BUILD_REF=e596865a202895953387df8bb36d664fab7992bc
 ARG VITE_BACKEND_WS_URL=/ws
 ARG VITE_FORCE_BACKEND_PROXY=false
 ARG VITE_ENABLE_WEBRTC_P2P=false
@@ -43,7 +43,7 @@ RUN --mount=type=cache,target=/root/.npm \
 FROM git-base AS git-gateway-builder
 
 ARG GIT_GATEWAY_REPO=https://github.com/Hana-ame/git-gateway.git
-ARG GITGW_BUILD_REF=e09df73218aeb0bca325359c576ef80fe6b4001f
+ARG GITGW_BUILD_REF=3a9ca07e8f76eb678e404b2cc0622ab5d7c4738b
 ARG GIT_GATEWAY_CACHEBUST=latest
 
 WORKDIR /src/git-gateway
@@ -54,7 +54,7 @@ RUN git clone --depth 1 --branch "${GITGW_BUILD_REF}" "${GIT_GATEWAY_REPO}" . \
 FROM git-base AS pi-runner-builder
 
 ARG PI_RUNNER_REPO=https://github.com/Hana-ame/pi-runner.git
-ARG PI_BUILD_REF=322fdd8f824795e6fd55584e29612b85b7ef7480
+ARG PI_BUILD_REF=80bf11037b774533ff5189b72e1b3bd662e65dab
 ARG PI_RUNNER_CACHEBUST=latest
 
 WORKDIR /src/pi-runner
