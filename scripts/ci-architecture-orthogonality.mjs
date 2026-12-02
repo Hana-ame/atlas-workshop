@@ -73,21 +73,18 @@ export const REPO_PROFILES = {
     primitives: [
       'src/core/types', 'src/core/roomPath', 'src/core/runtimeConfig',
       'src/core/theme', 'src/core/crdt', 'src/core/edgePath',
-      'src/core/scriptAudit', 'src/core/rpcBinaryFrame',
+      'src/core/scriptAudit', 'src/core/rpcBinaryFrame', 'src/core/canvasHost',
       'server/authSession', 'server/s3StorageClient', 'src/core/apiCore',
     ],
     // Backend router peer edge ratchet (server/roomServer -> server/fileStore)
     allowedPeerEdges: [['server/roomServer', 'server/fileStore']],
     // Downward-only ratchet for pre-existing frontend modules (> 3 non-primitive fan-out)
-    legacyRatchet: {
-      'src/canvas/WidgetNode': 7,
-      'src/core/agentOps': 6,
-      'src/canvas/ChunkUnderlayCanvas': 4,
-    },
+    legacyRatchet: {},
     forbidReverseLayers: [
-      { fromPrefix: 'src/hooks/', toPrefixes: ['src/components/', 'src/canvas/'] },
-      { fromPrefix: 'src/core/', toPrefixes: ['src/components/', 'src/canvas/', 'src/hooks/'] },
+      { fromPrefix: 'src/hooks/', toPrefixes: ['src/components/', 'src/canvas/', 'src/plugins/'] },
+      { fromPrefix: 'src/core/', toPrefixes: ['src/components/', 'src/canvas/', 'src/hooks/', 'src/plugins/'] },
     ],
+    strictPluginOrthogonalityPrefix: 'src/plugins/',
   },
 };
 
@@ -225,6 +222,28 @@ export function auditRepoArchitecture(rootDir, profileName, customProfile = null
       for (const dep of edges.get(p) || []) {
         if (peers.has(dep) && !allowedPeer.has(`${p}->${dep}`)) {
           errors.push(`[NON-ORTHOGONAL] under router "${router}": peer "${p}" directly imports peer "${dep}"`);
+        }
+      }
+    }
+  }
+
+  // 3b. Plugin directory strict peer orthogonality (0 cross-plugin horizontal imports)
+  if (profile.strictPluginOrthogonalityPrefix) {
+    const prefix = profile.strictPluginOrthogonalityPrefix;
+    const getPluginFamily = (modId) => {
+      const rest = modId.slice(prefix.length);
+      if (rest.includes('/')) return rest.split('/')[0].toLowerCase();
+      // Group `fooPlugin` and `FooOverlay`/`FooWidget` under same plugin stem `foo`
+      return rest.replace(/(?:Pet)?(?:Plugin|Overlay|Block|View|Widget)$/i, '').toLowerCase();
+    };
+    for (const [mod, deps] of edges.entries()) {
+      if (!mod.startsWith(prefix)) continue;
+      const myFamily = getPluginFamily(mod);
+      for (const dep of deps) {
+        if (!dep.startsWith(prefix)) continue;
+        const depFamily = getPluginFamily(dep);
+        if (depFamily !== myFamily) {
+          errors.push(`[PLUGIN-NON-ORTHOGONAL] plugin "${mod}" must not directly import another plugin "${dep}"`);
         }
       }
     }

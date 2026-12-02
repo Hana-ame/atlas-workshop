@@ -84,7 +84,10 @@ jobs:
         with:
           node-version: 22.x
       - name: Env, compose and workflow references agree
-        run: node scripts/ci-env-contract.mjs
+        run: |
+          node scripts/ci-env-contract.mjs
+          node scripts/ci-architecture-orthogonality.mjs --profile atlas-workshop --root .
+          node --test tests/hostLauncher.test.mjs tests/v4Locks.test.mjs
 
   # ── 2.6 浏览器 UI：独立 Playwright Job（Actions 页面单独可见） ─────────────
   ui-playwright:

@@ -69,11 +69,12 @@ services:
       - front-net
 
   atlas:
+    user: "${ATLAS_RUN_UID:-1000}:${ATLAS_RUN_GID:-1000}"
     build:
       context: .
       target: target-atlas
       args:
-        ATLAS_BUILD_REF: ${ATLAS_BUILD_REF:-e596865a202895953387df8bb36d664fab7992bc}
+        ATLAS_BUILD_REF: ${ATLAS_BUILD_REF:-main}
         VITE_BACKEND_WS_URL: ${ATLAS_VITE_BACKEND_WS_URL:-/ws}
         VITE_FORCE_BACKEND_PROXY: ${ATLAS_VITE_FORCE_BACKEND_PROXY:-false}
         VITE_ENABLE_WEBRTC_P2P: ${ATLAS_VITE_ENABLE_WEBRTC_P2P:-false}
@@ -130,18 +131,19 @@ services:
       start_period: 15s
       retries: 3
     volumes:
-      - atlas_data:/data/atlas
+      - ${ATLAS_HOST_DATA_DIR:-./data/atlas}:/data/atlas
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     networks:
       - front-net
 
   git-gateway:
+    user: "${GITGW_RUN_UID:-1000}:${GITGW_RUN_GID:-1000}"
     build:
       context: .
       target: target-git-gateway
       args:
-        GITGW_BUILD_REF: ${GITGW_BUILD_REF:-3a9ca07e8f76eb678e404b2cc0622ab5d7c4738b}
+        GITGW_BUILD_REF: ${GITGW_BUILD_REF:-main}
     image: atlas-workshop-git-gateway:latest
     container_name: atlas-git-gateway
     restart: unless-stopped
@@ -195,7 +197,7 @@ services:
       start_period: 15s
       retries: 3
     volumes:
-      - gitgw_data:/data/git-gateway
+      - ${GITGW_HOST_DATA_DIR:-./data/git-gateway}:/data/git-gateway
       - ${GITGW_GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
@@ -203,11 +205,12 @@ services:
       - front-net
 
   s3proxy:
+    user: "${S3_RUN_UID:-1000}:${S3_RUN_GID:-1000}"
     build:
       context: .
       target: target-s3proxy
       args:
-        S3_BUILD_REF: ${S3_BUILD_REF:-015c2f02f4116af68aa4ada998a42b1383cb8dc2}
+        S3_BUILD_REF: ${S3_BUILD_REF:-main}
     image: atlas-workshop-s3proxy:latest
     container_name: atlas-s3proxy
     restart: unless-stopped
@@ -246,7 +249,7 @@ services:
       start_period: 10s
       retries: 3
     volumes:
-      - s3_data:/data/s3
+      - ${S3_HOST_DATA_DIR:-./data/s3}:/data/s3
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=128m
     networks:
@@ -254,13 +257,14 @@ services:
 
   # ── Mode 3 (--profile full-docker): Control Plane + Air-Gapped Sandbox ───
   pi-runner:
+    user: "${PI_RUN_UID:-1000}:${PI_RUN_GID:-1000}"
     profiles:
       - full-docker
     build:
       context: .
       target: target-pi-runner
       args:
-        PI_BUILD_REF: ${PI_BUILD_REF:-80bf11037b774533ff5189b72e1b3bd662e65dab}
+        PI_BUILD_REF: ${PI_BUILD_REF:-main}
     image: atlas-workshop-pi-runner:latest
     container_name: atlas-pi-runner
     restart: unless-stopped
@@ -292,9 +296,14 @@ services:
       PI_FN_GITGW_URL: "${PI_FN_GITGW_URL:-http://git-gateway:8000}"
       PI_FN_SELF_URL: "${PI_FN_SELF_URL:-http://127.0.0.1:4000}"
       PI_FN_TRIGGER_KEY: "${PI_FN_TRIGGER_KEY:-}"
+      PI_FN_EXEC_MODE: "${PI_FN_EXEC_MODE:-fork}"
       PI_FN_MAX_CONCURRENCY: "${PI_FN_MAX_CONCURRENCY:-8}"
       PI_FN_TIMEOUT_MS: "${PI_FN_TIMEOUT_MS:-5000}"
       PI_FN_ASYNC_TIMEOUT_MS: "${PI_FN_ASYNC_TIMEOUT_MS:-300000}"
+      PI_DSH_BRIDGE_ENABLED: "${PI_DSH_BRIDGE_ENABLED:-false}"
+      PI_DSH_BIN: "${PI_DSH_BIN:-dsh}"
+      PI_DSH_HOME: "${PI_DSH_HOME:-/data/pi-runner/dsh}"
+      PI_DSH_WEB_PORT: "${PI_DSH_WEB_PORT:-13080}"
       PI_ATLAS_BASE_URL: "${PI_ATLAS_BASE_URL:-http://atlas:8787}"
       PI_ATLAS_AGENT_API_KEY: "${PI_ATLAS_AGENT_API_KEY:?PI_ATLAS_AGENT_API_KEY must be set}"
       # pi-runner 只读 PI_BIN_PATH；旧名 PI_PATH 传进去是死键（会被静默忽略并退回 PATH 查找）
@@ -320,8 +329,8 @@ services:
       start_period: 15s
       retries: 3
     volumes:
-      - pi_runner_data:/data/pi-runner
-      - pi_workspaces:/workspaces
+      - ${PI_HOST_DATA_DIR:-./data/pi-runner}:/data/pi-runner
+      - ${PI_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     networks:
@@ -332,6 +341,7 @@ services:
   # NOTE: Experimental sandbox container — pi-runner `/internal/llm/*` proxy & container dispatcher
   # are not yet wired. Opt in explicitly with `--profile experimental-sandbox`.
   pi-sandbox-polyglot:
+    user: "${SANDBOX_RUN_UID:-1000}:${SANDBOX_RUN_GID:-1000}"
     profiles:
       - experimental-sandbox
     build:
@@ -364,9 +374,9 @@ services:
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
       NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
-      - pi_workspaces:/workspaces
-      - pi_tool_cache:/home/node/.cache
-      - pi_agent_home:/home/node/.pi
+      - ${SANDBOX_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
+      - ${SANDBOX_HOST_TOOL_CACHE_DIR:-./data/pi-tool-cache}:/home/node/.cache
+      - ${SANDBOX_HOST_AGENT_HOME_DIR:-./data/pi-agent-home}:/home/node/.pi
       - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
@@ -406,9 +416,9 @@ services:
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
       NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
-      - pi_workspaces:/workspaces
-      - pi_tool_cache:/home/node/.cache
-      - pi_agent_home:/home/node/.pi
+      - ${SANDBOX_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
+      - ${SANDBOX_HOST_TOOL_CACHE_DIR:-./data/pi-tool-cache}:/home/node/.cache
+      - ${SANDBOX_HOST_AGENT_HOME_DIR:-./data/pi-agent-home}:/home/node/.pi
       - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
@@ -447,20 +457,12 @@ services:
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
       NODE_USE_ENV_PROXY: "${SANDBOX_NODE_USE_ENV_PROXY:-1}"
     volumes:
-      - pi_workspaces:/workspaces
-      - pi_tool_cache:/home/node/.cache
-      - pi_agent_home:/home/node/.pi
+      - ${SANDBOX_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
+      - ${SANDBOX_HOST_TOOL_CACHE_DIR:-./data/pi-tool-cache}:/home/node/.cache
+      - ${SANDBOX_HOST_AGENT_HOME_DIR:-./data/pi-agent-home}:/home/node/.pi
       - ${SANDBOX_CUSTOM_AGENT_DIR:-./custom-pi-agent}:/opt/pi-custom:ro
     tmpfs:
       - /tmp:rw,nosuid,size=1g
     networks:
       - pi-cage
 
-volumes:
-  atlas_data:
-  gitgw_data:
-  s3_data:
-  pi_runner_data:
-  pi_workspaces:
-  pi_tool_cache:
-  pi_agent_home:

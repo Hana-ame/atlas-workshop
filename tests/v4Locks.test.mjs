@@ -17,19 +17,22 @@ test('LOCK-1: docker-compose.yml enforces 0 env_file, 8 logging blocks, and pi-r
   assert.match(dc, /pi-runner:[\s\S]*?profiles:\s*\n\s*-\s*full-docker/);
 });
 
-test('LOCK-2: nginx.conf enables streaming, routes /admin through git-gateway, and rate-limits it', () => {
+test('LOCK-2: nginx.conf enables streaming and permanently retires legacy /api/* and /admin/* with 410 Gone', () => {
   const ng = fs.readFileSync(path.join(ROOT, 'config', 'nginx.conf'), 'utf8');
-  assert.match(ng, /zone=git_admin_zone:2m\s+rate=10r\/m/);
-  // git-gateway v3.3.0 起 /admin 是正式命名空间：根 /admin 与 owner 下的 /admin
-  // 都必须转给网关并吃限流，不能再像旧版那样断言"完全没有 /admin 路由"。
-  const rootAdminAt = ng.indexOf('location ~* "^/admin(/|$)"');
-  assert.ok(rootAdminAt >= 0, 'root /admin must route to git-gateway');
-  const rootAdminBlock = ng.slice(rootAdminAt, rootAdminAt + 500);
-  assert.match(rootAdminBlock, /limit_req\s+zone=git_admin_zone/);
-  assert.match(rootAdminBlock, /proxy_pass\s+http:\/\/__GIT_GATEWAY_UPSTREAM__/);
-  assert.ok(ng.includes('location ~* "^/__GIT_OWNER__/admin(/|$)"'), 'owner-scoped /admin route missing');
+  for (const retired of [
+    'location ^~ /api/pdf/',
+    'location ^~ /api/storage/',
+    'location ^~ /api/proxy/',
+    'location ~* "^/admin(/|$)"',
+    'location ~* "^/__GIT_OWNER__/admin(/|$)"',
+  ]) {
+    const idx = ng.indexOf(retired);
+    assert.ok(idx >= 0, `missing 410 Gone block for ${retired}`);
+    const snippet = ng.slice(idx, idx + 160);
+    assert.match(snippet, /return\s+410;/, `${retired} must return 410 Gone`);
+  }
   const streamCount = (ng.match(/proxy_request_buffering\s+off;/g) || []).length;
-  assert.ok(streamCount >= 8, `expected >= 8 streaming locations in nginx.conf, got ${streamCount}`);
+  assert.ok(streamCount >= 6, `expected >= 6 streaming locations in nginx.conf, got ${streamCount}`);
 });
 
 test('LOCK-3: elyfn-functions/pi/*.js uses ONLY PI_FN_* / PI_ATLAS_AGENT_API_KEY with zero legacy fallbacks', () => {
@@ -102,21 +105,19 @@ test('LOCK-5: backup.sh rejects recursive OUT_DIR and packages DATA_DIR cleanly'
   }
 });
 
-test('LOCK-6: all persistent storage uses explicit host bind-mounts (plus intentional named volumes)', () => {
+test('LOCK-6: all persistent storage uses explicit *_HOST_*_DIR host bind-mounts with zero Docker named volumes', () => {
   const dc = fs.readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf8');
-  // 旧版要求"显式 host bind-mount + 零命名卷"；当前 compose 已整体切到命名卷，
-  // 所以锁的应该是「每个有状态服务都有一个具名卷」，而不是已经被替换掉的旧形态。
-  assert.match(dc, /^volumes:\s*$/m, 'compose.yml must declare the named volumes used by the stack');
-  for (const vol of [
-    'atlas_data',
-    'gitgw_data',
-    's3_data',
-    'pi_runner_data',
-    'pi_workspaces',
-    'pi_tool_cache',
-    'pi_agent_home',
+  assert.doesNotMatch(dc, /^volumes:\s*$/m, 'docker-compose.yml must not declare top-level Docker named volumes');
+  for (const hostVar of [
+    'ATLAS_HOST_DATA_DIR',
+    'GITGW_HOST_DATA_DIR',
+    'S3_HOST_DATA_DIR',
+    'PI_HOST_DATA_DIR',
+    'PI_HOST_WORKSPACES_DIR',
+    'SANDBOX_HOST_TOOL_CACHE_DIR',
+    'SANDBOX_HOST_AGENT_HOME_DIR',
   ]) {
-    assert.match(dc, new RegExp(`^\\s+${vol}:\\s*$`, 'm'), `missing named volume ${vol} in docker-compose.yml`);
+    assert.ok(dc.includes(hostVar), `missing host bind-mount env var ${hostVar} in docker-compose.yml`);
   }
 });
 
@@ -157,4 +158,19 @@ test('LOCK-8: Dockerfile, ops scripts, ci.yml live SHA args, and changelog archi
   }
   assert.ok(fs.existsSync(path.join(ROOT, 'changelog', 'v1.6.1-remediation.md')));
   assert.ok(fs.existsSync(path.join(ROOT, 'changelog', 'atlas-master-audit-and-ci-plan.html')));
+});
+
+
+test('LOCK-9: stateful services decouple host bind-mount UID/GID via per-prefix *_RUN_UID/*_RUN_GID and orthogonality has zero legacy ratchets', () => {
+  const dc = fs.readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf8');
+  for (const prefix of ['ATLAS', 'GITGW', 'S3', 'PI', 'SANDBOX']) {
+    const expected = `user: "${'${'}${prefix}_RUN_UID:-1000}:${'${'}${prefix}_RUN_GID:-1000}"`;
+    assert.ok(dc.includes(expected), `docker-compose.yml missing UID/GID decoupling line: ${expected}`);
+  }
+  const ortho = fs.readFileSync(path.join(ROOT, 'scripts', 'ci-architecture-orthogonality.mjs'), 'utf8');
+  assert.doesNotMatch(ortho, /'src\/canvas\/WidgetNode'/, 'WidgetNode legacy ratchet must be eliminated');
+  assert.doesNotMatch(ortho, /'src\/core\/agentOps'/, 'agentOps legacy ratchet must be eliminated');
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.ok(ci.includes('ci-architecture-orthogonality.mjs'), 'ci.yml must run ci-architecture-orthogonality.mjs');
+  assert.ok(ci.includes('v4Locks.test.mjs'), 'ci.yml must run v4Locks.test.mjs');
 });

@@ -13,7 +13,7 @@ RUN apt-get update \
 FROM git-base AS atlas-builder
 
 ARG ATLAS_REPO=https://github.com/Hana-ame/atlas-hybrid-canvas.git
-ARG ATLAS_BUILD_REF=e596865a202895953387df8bb36d664fab7992bc
+ARG ATLAS_BUILD_REF=main
 ARG VITE_BACKEND_WS_URL=/ws
 ARG VITE_FORCE_BACKEND_PROXY=false
 ARG VITE_ENABLE_WEBRTC_P2P=false
@@ -43,7 +43,7 @@ RUN --mount=type=cache,target=/root/.npm \
 FROM git-base AS git-gateway-builder
 
 ARG GIT_GATEWAY_REPO=https://github.com/Hana-ame/git-gateway.git
-ARG GITGW_BUILD_REF=3a9ca07e8f76eb678e404b2cc0622ab5d7c4738b
+ARG GITGW_BUILD_REF=main
 ARG GIT_GATEWAY_CACHEBUST=latest
 
 WORKDIR /src/git-gateway
@@ -54,7 +54,7 @@ RUN git clone --depth 1 --branch "${GITGW_BUILD_REF}" "${GIT_GATEWAY_REPO}" . \
 FROM git-base AS pi-runner-builder
 
 ARG PI_RUNNER_REPO=https://github.com/Hana-ame/pi-runner.git
-ARG PI_BUILD_REF=80bf11037b774533ff5189b72e1b3bd662e65dab
+ARG PI_BUILD_REF=main
 ARG PI_RUNNER_CACHEBUST=latest
 
 WORKDIR /src/pi-runner
@@ -68,7 +68,7 @@ FROM golang:1.26-alpine AS s3proxy-builder
 ENV GOTOOLCHAIN=auto
 
 ARG S3PROXY_REPO=https://github.com/Hana-ame/s3proxy.git
-ARG S3_BUILD_REF=015c2f02f4116af68aa4ada998a42b1383cb8dc2
+ARG S3_BUILD_REF=main
 ARG S3PROXY_CACHEBUST=latest
 ARG GOPROXY=https://goproxy.cn,https://goproxy.io,https://proxy.golang.org,direct
 
