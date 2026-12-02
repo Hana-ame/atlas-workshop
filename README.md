@@ -250,7 +250,12 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 | `POST` | `/fn/<folder>/<fn>` | 带 Auth | `Bearer <PI_FN_EXEC_KEY>`，支持 `?async=1` / `X-Elyfn-Async: 1` |
 | `OPTIONS` | 同上 | — | CORS 预检 |
 
-> `PI_FN_EXEC_KEY` 留空时 `/fn/catalog`、`/fn/jobs/:id` 与函数执行面为**公开**；生产环境务必设置。
+> `/fn/*` 的**执行面**（`/fn/catalog`、`/fn/jobs/:id`、`/fn/stats`、`POST /fn/<folder>/<fn>`）
+> 自 pi-runner v1.4.0 起是 **fail-closed**：`PI_FN_EXEC_KEY` 没配时整条执行面返回 `403`
+> （`Forbidden: PI_FN_EXEC_KEY is not configured`），**不再是"没配就公开"**；配了则必须带
+> `Authorization: Bearer <PI_FN_EXEC_KEY>`，`PI_ADMIN_KEY` / `PI_FN_ADMIN_KEY` 送到执行面一律 `401`
+> （执行面与管理面刻意不共享密钥）。`GET /fn/health` 是唯一保持匿名的探活路由。
+> 生产环境务必设置；画布里的「elyfn 函数调用卡」同样要在卡片里填这个执行密钥才能拉到目录。
 
 ### 3. `git-gateway`（`:8000`）
 

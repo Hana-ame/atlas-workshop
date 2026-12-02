@@ -202,6 +202,8 @@ done
 auth_hdr=()
 if [ -n "${FN_EXEC_KEY_VAL}" ]; then
   auth_hdr=(-H "Authorization: Bearer ${FN_EXEC_KEY_VAL}")
+else
+  echo "  ! PI_FN_EXEC_KEY 为空：/fn/catalog 属于执行面（fail-closed），下面大概率是 403 而不是 200"
 fi
 
 code=$(curl -s -o /dev/null -w '%{http_code}' -m 8 "${auth_hdr[@]}" "${BASE_URL}/fn/catalog" 2>/dev/null)

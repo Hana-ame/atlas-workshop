@@ -268,9 +268,14 @@ else
 fi
 
 # 5d. /fn/health 与 /fn/catalog 在线可达性
+#     /fn/catalog 自 pi-runner v1.4.0 起属于「执行面」，fail-closed：没有
+#     PI_FN_EXEC_KEY 时是 403（不是"未配置就公开"），所以空密钥要单独提示一句，
+#     免得把"没配密钥"误读成"服务挂了"。
 auth_hdr=()
 if [ -n "${FN_EXEC_KEY_VAL}" ]; then
   auth_hdr=(-H "Authorization: Bearer ${FN_EXEC_KEY_VAL}")
+else
+  echo "    ! PI_FN_EXEC_KEY 为空，/fn/catalog 预期为 403（执行面 fail-closed）"
 fi
 fn_health_code=$(curl -s -o /dev/null -w "%{http_code}" -m 8 "$BASE/fn/health" 2>/dev/null)
 cat_code=$(curl -s -o /dev/null -w "%{http_code}" -m 8 "${auth_hdr[@]}" "$BASE/fn/catalog" 2>/dev/null)

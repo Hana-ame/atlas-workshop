@@ -60,9 +60,13 @@ upload_fn "pi" "watch-ci-and-dispatch.js"
 upload_fn "pi" "watch-canvas-tasks.js"
 
 echo "[deploy-pi-fn] Verifying /fn/catalog:"
-if [ -n "${FN_EXEC_KEY}" ]; then
-  curl -fsS -H "Authorization: Bearer ${FN_EXEC_KEY}" "${BASE_URL}/fn/catalog"
-else
-  curl -fsS "${BASE_URL}/fn/catalog"
+# pi-runner v1.4.0 起 /fn/catalog 属于「执行面」，fail-closed：没配 PI_FN_EXEC_KEY 时
+# 返回 403，配了则必须带 Bearer。以前这里的 else 分支会匿名 curl —— 那种情况下
+# curl -f 会直接失败退出，报错还是 "403"，看不出是缺密钥。所以显式拦在本地。
+if [ -z "${FN_EXEC_KEY}" ]; then
+  echo "[deploy-pi-fn] ERROR: PI_FN_EXEC_KEY 为空，/fn/catalog 会返回 403（执行面 fail-closed）。" >&2
+  echo "[deploy-pi-fn]        请在 .env 设置 PI_FN_EXEC_KEY 后重试。" >&2
+  exit 1
 fi
+curl -fsS -H "Authorization: Bearer ${FN_EXEC_KEY}" "${BASE_URL}/fn/catalog"
 echo ""

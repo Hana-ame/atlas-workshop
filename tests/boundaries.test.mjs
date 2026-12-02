@@ -69,6 +69,14 @@ const BASE_URL = (process.env.BASE_URL || process.env.ATLAS_BASE_URL || 'http://
 const ATLAS_SAVE_KEY = process.env.ATLAS_SAVE_KEY || '';
 const ATLAS_AGENT_API_KEY = process.env.ATLAS_AGENT_API_KEY || '';
 const PI_FN_ADMIN_KEY_VAL = process.env.PI_FN_ADMIN_KEY || process.env.PI_ADMIN_KEY || '';
+// v1.4.0 起 /fn/* 的「执行面」是 fail-closed：/fn/catalog、POST /fn/:folder/:fn、
+// GET /fn/jobs/:id、GET /fn/stats 都必须带 PI_FN_EXEC_KEY（Authorization: Bearer <key>），
+// 而且只认这一个键（PI_ADMIN_KEY / PI_FN_ADMIN_KEY 送到执行面一律 401）。
+// 该键未配置时整条执行面直接 403，不再是"未配置就退回公开"。
+// 这套用例原本按 v1.3.0 的"catalog 与调用面默认公开"写的，PI_RUNNER_REF 前移后
+// 匿名访问全线 401 —— 看着像服务坏了，实际是契约收紧了，于是这里显式带钥匙。
+const PI_FN_EXEC_KEY_VAL = process.env.PI_FN_EXEC_KEY || '';
+const elyfnExecHeaders = { Authorization: `Bearer ${PI_FN_EXEC_KEY_VAL}` };
 const GITGW_ADMIN_TOKEN = process.env.GITGW_ADMIN_TOKEN || '';
 const GIT_OWNER = process.env.NGINX_GIT_OWNER || process.env.GITGW_OWNER || 'Hana-ame';
 const S3_BUCKET = process.env.NGINX_S3_BUCKET || process.env.S3_BUCKET || 'atlas';
@@ -241,8 +249,16 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
     assert.equal(gwHealth.status, 200, `git-gateway service (/${GIT_OWNER}/health) must be healthy on :8080`);
     const fnHealth = await httpReq('/fn/health');
     assert.equal(fnHealth.status, 200, 'pi-runner function engine (/fn/health) must be healthy on :8080');
-    const catalog = await httpReq('/fn/catalog');
-    assert.equal(catalog.status, 200, 'pi-runner function engine (/fn/catalog) must be healthy on :8080');
+    // /fn/health 是唯一仍然匿名的探活路由；catalog 属于执行面，必须带执行密钥。
+    const catalog = await httpReq('/fn/catalog', { headers: elyfnExecHeaders });
+    assert.equal(catalog.status, 200, 'pi-runner function engine (/fn/catalog) must be healthy on :8080 with PI_FN_EXEC_KEY');
+    // 钉住 fail-closed 这一条不变量：匿名 catalog 必须 401，别哪天又悄悄放开成公开。
+    // 顺序是「成功 → 匿名 → 成功」：执行面鉴权按 IP 计失败次数（3 次后锁 60s），
+    // 成功一次即清零，所以不能把匿名探测留在计数器里污染后面的用例。
+    const anonCatalog = await httpReq('/fn/catalog');
+    assert.equal(anonCatalog.status, 401, 'anonymous /fn/catalog must be 401 once PI_FN_EXEC_KEY is configured');
+    const catalogReset = await httpReq('/fn/catalog', { headers: elyfnExecHeaders });
+    assert.equal(catalogReset.status, 200, 'exec-key /fn/catalog must still succeed right after the anonymous probe');
   });
 
   // =========================================================================
@@ -279,9 +295,10 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.match(roomEscape.headers['content-type'] || '', /text\/html/i);
 
       // 6. Autonomous /fn/* namespace routes POST invocations to pi-runner function engine
+      //    执行面要求 PI_FN_EXEC_KEY：不带钥匙先 401，带钥匙才会走到"函数不存在"的 404。
       const fnPost = await httpReq('/fn/nonexistent_ns/nonexistent_fn', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: '{}',
       });
       assert.equal(fnPost.status, 404);
@@ -295,7 +312,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 8. Virtual host routing: fn.* -> /fn/ on pi-runner, git.* -> git-gateway root
       const fnVhostRoot = await httpReq('/', { hostHeader: 'fn.localhost:8080' });
       assert.equal(fnVhostRoot.status, 200);
-      const fnVhost = await httpReq('/catalog', { hostHeader: 'fn.localhost:8080' });
+      const fnVhost = await httpReq('/catalog', { hostHeader: 'fn.localhost:8080', headers: elyfnExecHeaders });
       assert.equal(fnVhost.status, 200);
       assert.equal(fnVhost.json?.success, true);
 
@@ -1262,12 +1279,13 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(adminUpload.status, 201);
       assert.equal(adminUpload.json?.success, true);
 
-      // 3. Admin /manage/list -> 200; public /catalog -> 200 contains endpoint without source code
+      // 3. Admin /manage/list -> 200; /catalog 属于执行面 -> 必须带执行密钥才 200，
+      //    且返回的只是端点目录，不含源码。
       const adminList = await httpReq('/fn/manage/list', { headers: elyfnAdminHeaders });
       assert.equal(adminList.status, 200);
       assert.ok(adminList.json?.functions?.[ELYFN_TEST_FOLDER]?.includes('clean.js'));
 
-      const catRes = await httpReq('/fn/catalog');
+      const catRes = await httpReq('/fn/catalog', { headers: elyfnExecHeaders });
       assert.equal(catRes.status, 200);
       assert.ok(catRes.json?.functions?.[ELYFN_TEST_FOLDER]?.includes('clean'));
 
@@ -1280,14 +1298,35 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const anonDelete = await httpReq(`/fn/manage/${ELYFN_TEST_FOLDER}/clean.js`, { method: 'DELETE' });
       assert.equal(anonDelete.status, 401);
 
-      // 5. Visitor CAN execute POST /:folder/:fn -> 200
-      const execOk = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean`, {
+      // 5. 调用面（POST /:folder/:fn）也不再匿名：无钥匙 401，带执行密钥 200。
+      //    这是 v1.4.0 的契约变化（v1.3.0 里这一层是公开的），所以两条都要断言 ——
+      //    只测"带钥匙能跑"会把"匿名也能跑"这种回退放过去。
+      await resetAdminAuthGuard();
+      const anonExec = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ msg: 'anon-call' }),
+      });
+      assert.equal(anonExec.status, 401, 'anonymous function invocation must be 401 (exec surface is fail-closed)');
+
+      const execOk = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean`, {
+        method: 'POST',
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ msg: 'visitor-call' }),
       });
       assert.equal(execOk.status, 200);
       assert.equal(execOk.json?.echo, 'visitor-call');
+
+      // 6. 执行面只认 PI_FN_EXEC_KEY：拿 admin 管理密钥去调用必须 401（不能因为
+      //    "也是本服务的密钥"就放行 —— pi-runner 有单测钉着这条隔离）。
+      await resetAdminAuthGuard();
+      const adminKeyExec = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean`, {
+        method: 'POST',
+        headers: { ...elyfnAdminHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ msg: 'admin-key-call' }),
+      });
+      assert.equal(adminKeyExec.status, 401, 'admin key must not be accepted on the exec surface');
+      await httpReq('/fn/catalog', { headers: elyfnExecHeaders });
     });
 
     it('UC-ELYFN-02 扩展名/标识符校验、testCases 失败原子回滚与 TypeScript 上传编译', async () => {
@@ -1315,7 +1354,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       const verifyStillV1 = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/clean`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ msg: 'after-failed-reload' }),
       });
       assert.equal(verifyStillV1.status, 200);
@@ -1339,7 +1378,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       const tsExec = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/typed`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ a: 19, b: 23 }),
       });
       assert.equal(tsExec.status, 200);
@@ -1361,6 +1400,10 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
           leakedPiAdminKey: 'PI_ADMIN_KEY' in process.env,
           leakedS3Secret: 'S3_SECRET_KEY' in process.env,
           leakedAtlasS3Secret: 'ATLAS_S3_SECRET_KEY' in process.env,
+          // 执行密钥是 v1.4.0 才出现的键，而且就在这个沙箱的同一条调用链上 —
+          // 它一旦漏进 worker，任何函数代码都能拿到它去调别的函数（横向越权）。
+          // pi-runner 的 FN_WORKER_DENY_UPPER 显式 deny 了它，这里钉住。
+          leakedExecKey: 'PI_FN_EXEC_KEY' in process.env,
         });
         exports.testCases = [{
           input: {},
@@ -1373,6 +1416,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
             leakedPiAdminKey: false,
             leakedS3Secret: false,
             leakedAtlasS3Secret: false,
+            leakedExecKey: false,
           },
         }];
       `;
@@ -1384,17 +1428,21 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(upEnv.status, 201);
 
       // Call with completely empty body -> must not crash
-      const emptyCall = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/envcheck`, { method: 'POST' });
+      const emptyCall = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/envcheck`, {
+        method: 'POST',
+        headers: elyfnExecHeaders,
+      });
       assert.equal(emptyCall.status, 200);
       assert.equal(emptyCall.json?.leakedAdminKey, false);
       assert.equal(emptyCall.json?.leakedSaveKey, false);
       assert.equal(emptyCall.json?.leakedAgentKey, false);
       assert.equal(emptyCall.json?.leakedGitToken, false);
+      assert.equal(emptyCall.json?.leakedExecKey, false);
 
       // Missing function -> 404
       const missingFn = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/definitely_missing`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: '{}',
       });
       assert.equal(missingFn.status, 404);
@@ -1416,13 +1464,13 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       const syncBoom = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/boom`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ boom: true }),
       });
       assert.equal(syncBoom.status, 500);
 
       // Confirm elyfn remains healthy immediately after worker failure
-      const stillAlive = await httpReq('/fn/catalog');
+      const stillAlive = await httpReq('/fn/catalog', { headers: elyfnExecHeaders });
       assert.equal(stillAlive.status, 200);
     });
 
@@ -1460,7 +1508,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const t0 = Date.now();
       const asyncStart = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/slowok?async=1`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({ delayMs: 220, label: 'q1' }),
       });
       const fastMs = Date.now() - t0;
@@ -1472,7 +1520,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       let jobState = null;
       for (let i = 0; i < 40; i++) {
         const statusPath = asyncStart.json.statusUrl.startsWith('/fn/') ? asyncStart.json.statusUrl : `/fn${asyncStart.json.statusUrl}`;
-        const poll = await httpReq(statusPath);
+        const poll = await httpReq(statusPath, { headers: elyfnExecHeaders });
         assert.equal(poll.status, 200);
         if (poll.json?.status === 'completed' || poll.json?.status === 'failed') {
           jobState = poll.json;
@@ -1486,7 +1534,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 2. X-Elyfn-Async: 1 header also triggers 202
       const hdrAsync = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/slowok`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Elyfn-Async': '1' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json', 'X-Elyfn-Async': '1' },
         body: JSON.stringify({ delayMs: 60, label: 'hdr' }),
       });
       assert.equal(hdrAsync.status, 202);
@@ -1494,13 +1542,13 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 3. Async worker failure settles into status='failed'
       const failStart = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/slowfail?async=1`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: '{}',
       });
       assert.equal(failStart.status, 202);
       let failState = null;
       for (let i = 0; i < 40; i++) {
-        const poll = await httpReq(`/fn/jobs/${failStart.json.jobId}`);
+        const poll = await httpReq(`/fn/jobs/${failStart.json.jobId}`, { headers: elyfnExecHeaders });
         if (poll.json?.status === 'failed' || poll.json?.status === 'completed') {
           failState = poll.json;
           break;
@@ -1512,12 +1560,12 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       // 4. Missing function with ?async=1 -> 404 immediately; unknown /jobs/:id -> 404
       const asyncMissingFn = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/no_such_fn?async=1`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: '{}',
       });
       assert.equal(asyncMissingFn.status, 404);
 
-      const unknownJob = await httpReq('/fn/jobs/non-existent-job-99999');
+      const unknownJob = await httpReq('/fn/jobs/non-existent-job-99999', { headers: elyfnExecHeaders });
       assert.equal(unknownJob.status, 404);
 
       // 5. GET /jobs lists recent tracked jobs. Since the auth hardening the
@@ -1565,7 +1613,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       const callBeforeDel = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/ephemeral`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: '{}',
       });
       assert.equal(callBeforeDel.status, 200);
@@ -1585,12 +1633,12 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       const callAfterDel = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/ephemeral`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...elyfnExecHeaders, 'Content-Type': 'application/json' },
         body: '{}',
       });
       assert.equal(callAfterDel.status, 404);
 
-      const catAfterDel = await httpReq('/fn/catalog');
+      const catAfterDel = await httpReq('/fn/catalog', { headers: elyfnExecHeaders });
       assert.equal(catAfterDel.json?.functions?.[ELYFN_TEST_FOLDER]?.includes('ephemeral') ?? false, false);
     });
   });
