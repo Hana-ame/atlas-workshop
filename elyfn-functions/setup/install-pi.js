@@ -71,7 +71,7 @@ module.exports = {
     }
 
     const action = String(input.action || 'install').trim().toLowerCase();
-    const piBin = String(process.env.PI_PATH || 'pi').trim();
+    const piBin = String(process.env.PI_BIN_PATH || 'pi').trim();
 
     if (input.dryRun === true) {
       return {
