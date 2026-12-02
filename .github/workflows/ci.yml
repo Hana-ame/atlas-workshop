@@ -466,7 +466,10 @@ jobs:
 
       - name: Start hybrid stack (Core 4 containers, no pi-runner) and wait healthy
         run: |
-          ./scripts/init-host-dirs.sh
+          # pi-runner 上一版刚在宿主机上启动，data/pi-runner 已是当前用户（CI 上 uid 1001）所有；
+          # 若在这里把它 chown 给容器 UID 1000，宿主机 runner 就写不进 functions/，
+          # PUT /fn/... 会以 EACCES 返回 400。hybrid 模式只 chown 容器真正要用的那三组。
+          ./scripts/init-host-dirs.sh --skip pi,sandbox
           docker compose up -d --wait --wait-timeout 180
 
       - name: Verify hybrid topology (s3-proxy in its own container, pi-runner on host)

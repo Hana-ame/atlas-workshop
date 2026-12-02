@@ -74,6 +74,29 @@ assert_has() {
   esac
 }
 
+# PUT /fn/<folder>/<file> 期望 201。
+# 不要用 curl -f：它会把 400 的响应体直接吞掉，CI 上只剩 "curl: (22) ... 400"，
+# 而这行 400 恰恰是 pi-runner 给出失败原因的地方（Test cases failed 的 details、
+# EACCES 的具体路径、编译错误原文都只在 body 里）。所以这里显式打印状态码与 body。
+put_fn() {
+  local src="$1" name="$2" folder="${3:-smoke}"
+  local resp code body
+  resp=$(curl -sS -X PUT \
+    -H "Authorization: Bearer ${FN_ADMIN_KEY}" \
+    -F "file=@${src};filename=${name}" \
+    -w $'\n%{http_code}' \
+    "${BASE_URL}/fn/${folder}/${name}")
+  code="${resp##*$'\n'}"
+  body="${resp%$'\n'*}"
+  if [ "${code}" != "201" ]; then
+    echo "Assertion failed (fn upload ${folder}/${name}): HTTP ${code}" >&2
+    echo "  response: ${body}" >&2
+    exit 1
+  fi
+  echo "  fn upload ${folder}/${name} -> ${code}"
+  printf '%s' "${body}" | grep -q '"success"'
+}
+
 echo "[1/4] Checking Atlas Hybrid Canvas (UI, REST, Agent API, WebSocket)..."
 curl -fsS "${BASE_URL}/" | grep -qi "Atlas Hybrid Canvas"
 curl -fsS -H "Accept: text/html" "${BASE_URL}/team/design" | grep -qi "Atlas Hybrid Canvas"
@@ -125,10 +148,7 @@ export async function main(input: GreetInput): Promise<{ greeting: string }> {
 export const testCases = [{ input: { name: 'world' }, expected: { greeting: 'hello world' } }];
 EOF
 
-curl -fsS -X PUT \
-  -H "Authorization: Bearer ${FN_ADMIN_KEY}" \
-  -F "file=@${TMP_JS};filename=square.js" \
-  "${BASE_URL}/fn/smoke/square.js" | grep -q "success"
+put_fn "${TMP_JS}" square.js
 
 CATALOG_JSON=$(curl -fsS "${EXEC_AUTH_HDR[@]}" "${BASE_URL}/fn/catalog")
 echo "  pi-runner fn catalog: ${CATALOG_JSON}"
@@ -138,10 +158,7 @@ EXEC_JS=$(curl -fsS -X POST "${EXEC_AUTH_HDR[@]}" -H "Content-Type: application/
 echo "  pi-runner fn js execute: ${EXEC_JS}"
 printf '%s' "${EXEC_JS}" | grep -q '"square":49'
 
-curl -fsS -X PUT \
-  -H "Authorization: Bearer ${FN_ADMIN_KEY}" \
-  -F "file=@${TMP_TS};filename=greet.ts" \
-  "${BASE_URL}/fn/smoke/greet.ts" | grep -q "success"
+put_fn "${TMP_TS}" greet.ts
 
 EXEC_TS=$(curl -fsS -X POST "${EXEC_AUTH_HDR[@]}" -H "Content-Type: application/json" -d '{"name":"atlas"}' "${BASE_URL}/fn/smoke/greet")
 echo "  pi-runner fn ts execute: ${EXEC_TS}"

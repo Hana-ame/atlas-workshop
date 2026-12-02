@@ -34,12 +34,21 @@ test('LOCK-2: nginx.conf routes /admin through git-gateway with rate limiting an
     /proxy_pass\s+http:\/\/__GIT_GATEWAY_UPSTREAM__/,
     'owner-scoped /admin must proxy to git-gateway'
   );
-  // 服务端已退役的 PDF/存储/代理端点：nginx 侧直接 410，别再回落给 atlas
-  for (const retired of ['location ^~ /api/pdf/', 'location ^~ /api/storage/', 'location ^~ /api/proxy/']) {
-    const idx = ng.indexOf(retired);
-    assert.ok(idx >= 0, `missing 410 Gone block for ${retired}`);
-    assert.match(ng.slice(idx, idx + 120), /return\s+410;/, `${retired} must return 410 Gone`);
+  // /api/pdf、/api/storage、/api/proxy 不能由 nginx 抢先 410：
+  //  - PDF 的 410 在应用层（server/server.ts 的 app.all('/api/pdf/*')），带 deprecated JSON；
+  //    nginx 抢答会把响应体换成 HTML，boundaries 的 JSON 断言必红。
+  //  - storage（媒体上传）与 proxy（SSRF 白名单代理）都是活接口，410 等于砍功能。
+  // 所以：文件里所有 return 410 都必须挂在 /admin 上。
+  const ret410 = [...ng.matchAll(/return\s+410;/g)];
+  assert.ok(ret410.length > 0, 'expected at least one 410 Gone block');
+  for (const hit of ret410) {
+    const head = ng.slice(Math.max(0, hit.index - 240), hit.index);
+    const loc = head.lastIndexOf('location');
+    const stmt = loc >= 0 ? head.slice(loc, loc + 80) : '';
+    assert.match(stmt, /\/admin/, `return 410 at offset ${hit.index} is not an /admin location: ${stmt.split('\n')[0]}`);
   }
+  // 应用层退役的兜底必须真的有人接：/api/ 前缀仍反代给 atlas（410 由 app.all 负责）
+  assert.match(ng, /location \^~ \/api\/ \{\s*\n\s*proxy_pass http:\/\/__ATLAS_UPSTREAM__/, '/api/ must proxy to atlas so the app-owned 410 can answer');
   const streamCount = (ng.match(/proxy_request_buffering\s+off;/g) || []).length;
   assert.ok(streamCount >= 8, `expected >= 8 streaming locations in nginx.conf, got ${streamCount}`);
 });
