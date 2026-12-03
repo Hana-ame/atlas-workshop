@@ -143,9 +143,9 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 
 [`Dockerfile`](Dockerfile) 按变更频率排布多 target 分层：`COPY --chown` / `--chmod` 省掉 `chown` / `chmod` 层，npm 与 Go 依赖走 BuildKit `--mount=type=cache`，改业务代码不会重下依赖。Docker 23+ 与 Compose v2 默认开启 BuildKit；旧版本请 `export DOCKER_BUILDKIT=1`。
 
-四个子仓库默认**钉在固定 commit**（`ATLAS_BUILD_REF` / `GITGW_BUILD_REF` / `PI_BUILD_REF` / `S3_BUILD_REF`），同一份代码任何时间构建出同一个镜像。
+当前处于活跃开发期，四个子仓库（`ATLAS_BUILD_REF` / `GITGW_BUILD_REF` / `PI_BUILD_REF` / `S3_BUILD_REF`）默认均指向 **`main`**。
 
-要跟随上游，把这四项在 **`.env` 里改成 `main`**（或任意分支 / tag / SHA）即可覆盖，不必改 Dockerfile。这几个值同时写在 `.env.example`、`docker-compose.yml` 的 `${X:-默认值}`、`Dockerfile` 的 `ARG` 默认值三处；`node scripts/ci-env-contract.mjs` 会校验三处一致，漂移直接让 CI 的 `Config contract` job 变红。
+需要可复现的固定版本构建时，把这四项在 **`.env` 里改为指定 commit SHA 或 tag** 即可覆盖，不必改 Dockerfile。这几个值同时写在 `.env.example`、`docker-compose.yml` 的 `${X:-默认值}`、`Dockerfile` 的 `ARG` 默认值三处；`node scripts/ci-env-contract.mjs` 会校验三处一致，漂移直接让 CI 的 `Config contract` job 变红。
 
 ## 服务、镜像与数据卷
 
@@ -242,7 +242,7 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 | `GET` | `/fn/stats` | 带 Auth | `Bearer <PI_FN_EXEC_KEY>` |
 | `GET` | `/fn/manage`、`/fn/admin` | 匿名（仅 HTML 外壳） | — |
 | `GET` | `/fn/catalog` | 带 Auth | `Bearer <PI_FN_EXEC_KEY>` |
-| `GET` | `/fn/jobs` | **Admin** | `Bearer <PI_ADMIN_KEY>` / `PI_FN_ADMIN_KEY` |
+| `GET` | `/fn/jobs` | **Admin** | `Bearer <PI_FN_ADMIN_KEY>`（严禁回退 `PI_ADMIN_KEY`，未配返回 `403`） |
 | `GET` | `/fn/jobs/:id` | 带 Auth | `Bearer <PI_FN_EXEC_KEY>` |
 | `GET` | `/fn/manage/list` | **Admin** | 同上 |
 | `DELETE` | `/fn/manage/<folder>/<file>` | **Admin** | 同上 |
@@ -293,11 +293,11 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 | `GET` | `/pi/runs/:runId` | 按会话 | 运行状态快照 |
 | `*` | `/pi/admin/*` | `PI_ADMIN_KEY` | 后端探知/切换、会话控制、全局 SSE `/pi/admin/events/stream`、宿主机会话 |
 
-`PI_ADMIN_KEY` 与 `AGENT_API_KEY` 严格分离。CSP `frame-ancestors` 由 `PI_FRAME_ANCESTORS` 控制，Nginx 在 `/pi/` 上**故意不发** `X-Frame-Options`，避免覆盖 pi-runner 自己的嵌入策略。
+`PI_ADMIN_KEY` 与 `PI_ATLAS_AGENT_API_KEY`（即 `ATLAS_AGENT_API_KEY`）严格分离。CSP `frame-ancestors` 由 `PI_FRAME_ANCESTORS` 控制，Nginx 在 `/pi/` 上**故意不发** `X-Frame-Options`，避免覆盖 pi-runner 自己的嵌入策略。
 
 ### 5. `s3proxy`（`:9000`）
 
-默认开启（`ENABLE_S3_STORAGE=true`）。[`scripts/s3-entrypoint.sh`](scripts/s3-entrypoint.sh) **每次启动都重新渲染**配置到 `/tmp/s3-config.json`（tmpfs、`umask 077`，容器 `read_only`，不落盘），`S3_SECRET_KEY` 缺失时**拒绝启动**。
+默认随 Core 4 容器常驻开启。[`scripts/s3-entrypoint.sh`](scripts/s3-entrypoint.sh) **每次启动都重新渲染**配置到 `/tmp/s3-config.json`（tmpfs、`umask 077`，容器 `read_only`，不落盘），`S3_SECRET_KEY` 缺失时**拒绝启动**。
 
 这意味着改 `.env` 里的 `S3_SECRET_KEY` / `S3_COLD_*` / `S3_WEBHOOK_*` 后 `docker compose restart s3proxy` 立刻生效，**不需要**再进容器手改 `/data/s3/config.json`（那份旧文件现在已无人读取）。
 
@@ -361,16 +361,16 @@ ATLAS_NO_PROXY=127.0.0.1,localhost,::1,172.16.0.0/12,host.docker.internal,atlas,
 
 `git-gateway` 按优先级读取：
 
-1. `.env` 里的 `GH_TOKEN` 或 `GITHUB_TOKEN`
-2. 只读挂载的宿主机 `hosts.yml`：`${GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro`（Windows 可设 `GH_HOST_CONFIG_DIR=C:/Users/<you>/AppData/Roaming/GitHub CLI`）
-3. `GH_CLI_PATH` 指定的宿主机 `gh` 可执行文件
+1. `.env` 里的 `GITGW_GH_TOKEN`（历史无前缀的 `GH_TOKEN` / `GITHUB_TOKEN` 已废弃，不再识别）
+2. 只读挂载的宿主机 `hosts.yml`：`${GITGW_GH_HOST_CONFIG_DIR:-${HOME}/.config/gh}:/home/node/.config/gh:ro`（Windows 可设 `GITGW_GH_HOST_CONFIG_DIR=C:/Users/<you>/AppData/Roaming/GitHub CLI`）
+3. `GITGW_GH_CLI_PATH` 指定的宿主机 `gh` 可执行文件（需启用 `GITGW_USE_GH_CLI=true`）
 
 ### 内置 Atlas MCP Server（stdio）
 
 ```bash
 docker exec -i atlas-canvas \
   env ATLAS_BASE_URL=http://127.0.0.1:8787 \
-      AGENT_API_KEY=<your-agent-api-key> \
+      ATLAS_AGENT_API_KEY=<your-agent-api-key> \
       ATLAS_DEFAULT_ROOM=atlas-main \
   node /app/atlas/dist-server/mcp-server.mjs
 ```
