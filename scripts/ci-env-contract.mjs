@@ -65,7 +65,9 @@ function isRuntimeVar(name) {
 }
 
 function readText(p) {
-  return fs.readFileSync(p, 'utf8');
+  // 统一换行：Windows 工作区 core.autocrlf=true 时检出为 CRLF，而 `(.*)$` 里的 `.`
+  // 不匹配 \r，会让所有键都被判成「未声明」（CI 是 LF 所以一直没暴雷）。
+  return fs.readFileSync(p, 'utf8').replace(/\r\n?/g, '\n');
 }
 
 function getActiveEnvValue(declared, name) {

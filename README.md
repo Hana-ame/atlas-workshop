@@ -105,8 +105,6 @@ docker compose --profile full-docker --profile experimental-sandbox \
 | `sandbox-js` | 追加 `atlas-pi-sandbox-js`（仅 Node） |
 | `toolchain-init` | 一次性构建只读语言工具链镜像/卷（见 [只读工具链](#只读语言工具链)） |
 
-> `atlas-pi-sandbox-polyglot` 之所以收进 `experimental-sandbox`：pi-runner 的 `/internal/llm/*` 代理与容器调度器还没接通，沙箱起来后无法被 pi-runner 真正驱动。默认启动它只会白占内存。
-
 沙箱只接 `pi-cage` 出网网桥，**不接** `front-net` / `control-net`。
 
 ### 只读语言工具链

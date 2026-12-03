@@ -337,8 +337,8 @@ services:
       - control-net
       - pi-cage
 
-  # NOTE: Experimental sandbox container — pi-runner `/internal/llm/*` proxy & container dispatcher
-  # are not yet wired. Opt in explicitly with `--profile experimental-sandbox`.
+  # NOTE: Experimental sandbox container — the container dispatcher is not yet wired.
+  # Opt in explicitly with `--profile experimental-sandbox`.
   pi-sandbox-polyglot:
     user: "${SANDBOX_RUN_UID:-1000}:${SANDBOX_RUN_GID:-1000}"
     profiles:
@@ -364,10 +364,6 @@ services:
     cpus: "2.0"
     pids_limit: 256
     environment:
-      OPENAI_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
-      ANTHROPIC_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
-      OPENAI_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
-      ANTHROPIC_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
       HTTP_PROXY: "${SANDBOX_HTTP_PROXY:-}"
       HTTPS_PROXY: "${SANDBOX_HTTPS_PROXY:-}"
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
@@ -406,10 +402,6 @@ services:
     cpus: "2.0"
     pids_limit: 256
     environment:
-      OPENAI_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
-      ANTHROPIC_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
-      OPENAI_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
-      ANTHROPIC_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
       HTTP_PROXY: "${SANDBOX_HTTP_PROXY:-}"
       HTTPS_PROXY: "${SANDBOX_HTTPS_PROXY:-}"
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
@@ -447,10 +439,6 @@ services:
     cpus: "2.0"
     pids_limit: 256
     environment:
-      OPENAI_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/openai/v1"
-      ANTHROPIC_BASE_URL: "http://pi-runner:${SANDBOX_PI_RUNNER_PORT:-4000}/internal/llm/anthropic"
-      OPENAI_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
-      ANTHROPIC_API_KEY: "${SANDBOX_LLM_TOKEN:-}"
       HTTP_PROXY: "${SANDBOX_HTTP_PROXY:-}"
       HTTPS_PROXY: "${SANDBOX_HTTPS_PROXY:-}"
       NO_PROXY: "${SANDBOX_NO_PROXY:-127.0.0.1,localhost,pi-runner}"
