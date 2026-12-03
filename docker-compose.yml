@@ -164,7 +164,6 @@ services:
         if [ ! -f /data/git-gateway/repos.txt ] && [ -f /app/defaults/repos.txt ]; then
           cp /app/defaults/repos.txt /data/git-gateway/repos.txt
         fi
-        if [ -n "$${GITGW_GH_TOKEN:-}" ]; then export GH_TOKEN="$${GITGW_GH_TOKEN}" GITHUB_TOKEN="$${GITGW_GH_TOKEN}"; fi
         exec node /app/git-gateway/index.js
     environment:
       NODE_ENV: production
