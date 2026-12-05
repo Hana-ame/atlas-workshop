@@ -288,7 +288,7 @@ services:
       PI_TRUST_PROXY_HOPS: "${PI_TRUST_PROXY_HOPS:-1}"
       PI_TRUSTED_PROXIES: "${PI_TRUSTED_PROXIES:-172.16.0.0/12}"
       PI_SANDBOX_MODE: "${PI_SANDBOX_MODE:-direct}"
-      PI_FN_ADMIN_KEY: "${PI_FN_ADMIN_KEY:-${PI_ADMIN_KEY:-}}"
+      PI_FN_ADMIN_KEY: "${PI_FN_ADMIN_KEY:-}"
       PI_FN_EXEC_KEY: "${PI_FN_EXEC_KEY:-}"
       PI_FN_CORS_ORIGIN: "${PI_FN_CORS_ORIGIN:-}"
       PI_FN_ATLAS_URL: "${PI_FN_ATLAS_URL:-http://atlas:8787}"
@@ -379,6 +379,7 @@ services:
       - pi-cage
 
   pi-sandbox-py:
+    user: "${SANDBOX_RUN_UID:-1000}:${SANDBOX_RUN_GID:-1000}"
     profiles:
       - sandbox-py
     build:
@@ -417,6 +418,7 @@ services:
       - pi-cage
 
   pi-sandbox-js:
+    user: "${SANDBOX_RUN_UID:-1000}:${SANDBOX_RUN_GID:-1000}"
     profiles:
       - sandbox-js
     build:
