@@ -35,9 +35,15 @@ ARCHIVE="${REAL_OUT_DIR}/atlas-workshop-data-${STAMP}.tar.gz"
 TMP_ARCHIVE="${ARCHIVE}.tmp.$$"
 SNAP_DIR="$(mktemp -d "${REAL_OUT_DIR}/.sqlite-snap-${STAMP}.XXXXXX")"
 LIST_FILE="${SNAP_DIR}/.tar-files.list"
+STAGE_DIR=""
+STAGE_IN_DATA=0
 cleanup() {
   rm -f "${TMP_ARCHIVE}"
   rm -rf "${SNAP_DIR}"
+  # 中断时也要清掉落在数据卷里的 staging 目录，否则下次备份会把它当数据打进包
+  if [ -n "${STAGE_DIR}" ] && [ "${STAGE_IN_DATA}" -eq 1 ]; then
+    rm -rf "${STAGE_DIR}"
+  fi
 }
 trap cleanup EXIT INT TERM
 
@@ -65,17 +71,52 @@ if [ -n "${TIER_DBS}" ]; then
 fi
 
 if [ "${HAS_SQLITE_SNAP}" -eq 1 ]; then
-  # Portable across GNU tar, BSD tar, and BusyBox tar (no GNU-only --transform):
-  # build an explicit relative file list excluding live tier.db* & transient .tmp-* files,
-  # then pack the clean SQLite snapshots from ${SNAP_DIR}/snap at their exact relative paths.
+  # Portable across GNU tar, BSD tar and BusyBox tar — no GNU-only --transform,
+  # and no "-T list" combined with two -C roots: BusyBox tar resolves the -T
+  # entries against the LAST -C, so the archive silently loses every non-DB file
+  # (caught by the alpine:3.21 job in CI, which packs a WAL db plus a text file).
+  #
+  # Instead materialise the final layout in a staging root, then pack that single
+  # root: non-DB files are hardlinked (zero-copy when staging sits on the same
+  # filesystem) and fall back to cp -p across devices; each tier.db is replaced
+  # by its clean .backup snapshot at the same relative path.
   (
     cd "${REAL_DATA_DIR}"
-    find . -mindepth 1 \( -type f -o -type l \)       ! -name '*.tmp-*' ! -name '.tmp-*'       ! -name 'tier.db' ! -name 'tier.db-wal' ! -name 'tier.db-shm'       | sed 's|^\./||'
+    find . -mindepth 1 \( -type f -o -type l \)       ! -name '*.tmp-*' ! -name '.tmp-*'       ! -name 'tier.db' ! -name 'tier.db-wal' ! -name 'tier.db-shm'       ! -name '.atlas-stage-*'       | sed 's|^\./||'
   ) > "${LIST_FILE}"
-  if [ -s "${LIST_FILE}" ]; then
-    tar -czf "${TMP_ARCHIVE}" -C "${REAL_DATA_DIR}" -T "${LIST_FILE}" -C "${SNAP_DIR}/snap" .
+
+  if mkdir -p "${REAL_DATA_DIR}/.atlas-stage-${STAMP}" 2>/dev/null; then
+    STAGE_DIR="${REAL_DATA_DIR}/.atlas-stage-${STAMP}"
+    STAGE_IN_DATA=1
   else
-    tar -czf "${TMP_ARCHIVE}" -C "${SNAP_DIR}/snap" .
+    STAGE_DIR="${SNAP_DIR}/stage"
+    mkdir -p "${STAGE_DIR}"
+    STAGE_IN_DATA=0
+  fi
+
+  while IFS= read -r rel_path; do
+    [ -n "${rel_path}" ] || continue
+    dst="${STAGE_DIR}/${rel_path}"
+    mkdir -p "$(dirname "${dst}")"
+    ln "${REAL_DATA_DIR}/${rel_path}" "${dst}" 2>/dev/null || cp -p "${REAL_DATA_DIR}/${rel_path}" "${dst}"
+  done < "${LIST_FILE}"
+
+  OLD_IFS="${IFS}"
+  IFS='
+'
+  for db_path in ${TIER_DBS}; do
+    [ -f "${db_path}" ] || continue
+    rel_path="${db_path#${REAL_DATA_DIR}/}"
+    dst="${STAGE_DIR}/${rel_path}"
+    mkdir -p "$(dirname "${dst}")"
+    rm -f "${dst}"
+    cp -p "${SNAP_DIR}/snap/${rel_path}" "${dst}"
+  done
+  IFS="${OLD_IFS}"
+
+  tar -czf "${TMP_ARCHIVE}" -C "${STAGE_DIR}" .
+  if [ "${STAGE_IN_DATA}" -eq 1 ]; then
+    rm -rf "${STAGE_DIR}"
   fi
 else
   tar -czf "${TMP_ARCHIVE}" --exclude='*.tmp-*' --exclude='.tmp-*' -C "${REAL_DATA_DIR}" .
