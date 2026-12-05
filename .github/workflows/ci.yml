@@ -87,7 +87,26 @@ jobs:
         run: |
           node scripts/ci-env-contract.mjs
           node scripts/ci-architecture-orthogonality.mjs --profile atlas-workshop --root .
-          node --test tests/hostLauncher.test.mjs tests/v4Locks.test.mjs
+          node --test tests/hostLauncher.test.mjs tests/v4Locks.test.mjs tests/auditLocks.test.mjs
+
+      # backup.sh 的可移植性只能靠真跑 BusyBox tar + 真 WAL 库来证：
+      # 本机（Windows）没有 docker，GNU tar 也不会暴露 --transform 的问题。
+      - name: Audit lock — backup.sh BusyBox/Alpine SQLite WAL snapshot test
+        run: |
+          docker run --rm -v "${PWD}/scripts/backup.sh:/backup.sh:ro" alpine:3.21 sh -eu -c '
+            apk add --no-cache sqlite >/dev/null
+            mkdir -p /tmp/d/state /tmp/out
+            printf "hello" > /tmp/d/readme.txt
+            sqlite3 /tmp/d/state/tier.db "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES (42);"
+            DATA_DIR=/tmp/d sh /backup.sh /tmp/out
+            archive=$(ls /tmp/out/atlas-workshop-data-*.tar.gz)
+            mkdir -p /tmp/verify
+            tar -xzf "$archive" -C /tmp/verify
+            test "$(cat /tmp/verify/readme.txt)" = "hello"
+            test "$(sqlite3 /tmp/verify/state/tier.db "SELECT x FROM t;")" = "42"
+            test "$(sqlite3 /tmp/verify/state/tier.db "PRAGMA integrity_check;")" = "ok"
+            echo "✓ Alpine BusyBox tar + SQLite WAL backup verified"
+          '
 
   # ── 2.6 浏览器 UI：独立 Playwright Job（Actions 页面单独可见） ─────────────
   ui-playwright:
