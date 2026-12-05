@@ -3,7 +3,10 @@
 # Automatically performs online SQLite `.backup` snapshots for any `tier.db` WAL database found.
 # Usage (v1.6.0 Full-Split named volumes):
 #   Backup a local directory: DATA_DIR=./data ./scripts/backup.sh ./backups
-#   Backup a Docker volume:   docker run --rm -v atlas_data:/data:ro -v "$(pwd)/backups:/backups" -v "$(pwd)/scripts/backup.sh:/backup.sh:ro" alpine:3.21 sh /backup.sh /backups
+#   Backup a non-SQLite Docker volume:
+#     docker run --rm -v atlas_data:/data:ro -v "$(pwd)/backups:/backups" -v "$(pwd)/scripts/backup.sh:/backup.sh:ro" alpine:3.21 sh /backup.sh /backups
+#   Backup a SQLite WAL volume (e.g. s3_data — mount rw so sqlite3 .backup can mmap -shm safely):
+#     docker run --rm -v s3_data:/data -v "$(pwd)/backups:/backups" -v "$(pwd)/scripts/backup.sh:/backup.sh:ro" alpine:3.21 sh -c "apk add --no-cache sqlite >/dev/null && sh /backup.sh /backups"
 #   Core 4 volumes:           atlas_data, gitgw_data, s3_data, pi_runner_data
 set -eu
 
@@ -31,6 +34,7 @@ esac
 ARCHIVE="${REAL_OUT_DIR}/atlas-workshop-data-${STAMP}.tar.gz"
 TMP_ARCHIVE="${ARCHIVE}.tmp.$$"
 SNAP_DIR="$(mktemp -d "${REAL_OUT_DIR}/.sqlite-snap-${STAMP}.XXXXXX")"
+LIST_FILE="${SNAP_DIR}/.tar-files.list"
 cleanup() {
   rm -f "${TMP_ARCHIVE}"
   rm -rf "${SNAP_DIR}"
@@ -48,13 +52,10 @@ if [ -n "${TIER_DBS}" ]; then
     for db_path in ${TIER_DBS}; do
       [ -f "${db_path}" ] || continue
       rel_path="${db_path#${REAL_DATA_DIR}/}"
-      # Snapshot is staged with a .snapshot suffix: tar's unanchored --exclude='tier.db'
-      # would otherwise also drop the snapshot itself (it matches any basename component),
-      # leaving the archive without any database at all. --transform strips the suffix back
-      # to the original relative path at pack time.
-      snap_target="${SNAP_DIR}/${rel_path}.snapshot"
+      snap_target="${SNAP_DIR}/snap/${rel_path}"
       mkdir -p "$(dirname "${snap_target}")"
-      sqlite3 "${db_path}" ".timeout 5000" ".backup '${snap_target}'"
+      escaped_target="$(printf '%s' "${snap_target}" | sed "s/'/''/g")"
+      sqlite3 "${db_path}" ".timeout 5000" ".backup '${escaped_target}'"
       HAS_SQLITE_SNAP=1
     done
     IFS="${OLD_IFS}"
@@ -64,7 +65,18 @@ if [ -n "${TIER_DBS}" ]; then
 fi
 
 if [ "${HAS_SQLITE_SNAP}" -eq 1 ]; then
-  tar -czf "${TMP_ARCHIVE}" --exclude='*.tmp-*' --exclude='.tmp-*' --exclude='tier.db' --exclude='tier.db-wal' --exclude='tier.db-shm' --transform='s/\.snapshot$//' -C "${REAL_DATA_DIR}" . -C "${SNAP_DIR}" .
+  # Portable across GNU tar, BSD tar, and BusyBox tar (no GNU-only --transform):
+  # build an explicit relative file list excluding live tier.db* & transient .tmp-* files,
+  # then pack the clean SQLite snapshots from ${SNAP_DIR}/snap at their exact relative paths.
+  (
+    cd "${REAL_DATA_DIR}"
+    find . -mindepth 1 \( -type f -o -type l \)       ! -name '*.tmp-*' ! -name '.tmp-*'       ! -name 'tier.db' ! -name 'tier.db-wal' ! -name 'tier.db-shm'       | sed 's|^\./||'
+  ) > "${LIST_FILE}"
+  if [ -s "${LIST_FILE}" ]; then
+    tar -czf "${TMP_ARCHIVE}" -C "${REAL_DATA_DIR}" -T "${LIST_FILE}" -C "${SNAP_DIR}/snap" .
+  else
+    tar -czf "${TMP_ARCHIVE}" -C "${SNAP_DIR}/snap" .
+  fi
 else
   tar -czf "${TMP_ARCHIVE}" --exclude='*.tmp-*' --exclude='.tmp-*' -C "${REAL_DATA_DIR}" .
 fi
