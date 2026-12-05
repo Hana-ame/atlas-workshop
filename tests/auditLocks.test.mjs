@@ -72,3 +72,38 @@ test('AUDIT-LOCK-3: backup.sh 不用 GNU 专属 tar --transform，且不再推�
     'WAL SQLite 卷的示例不能用 :ro 挂载'
   );
 });
+
+
+test('AUDIT-LOCK-4: 冷启动脚本真的被 CI 执行，且「全停」停的是 target 本身', () => {
+  const ci = readNorm('.github/workflows/ci.yml');
+  assert.ok(
+    ci.includes('./scripts/test-cold-start.sh --quick'),
+    'ci.yml 必须真的执行 scripts/test-cold-start.sh --quick：这条路径此前从未被任何环境跑过'
+  );
+  assert.ok(
+    ci.includes('./scripts/install-systemd-units.sh'),
+    'ci.yml 必须走运维真实路径 install-systemd-units.sh，而不是手搓 systemctl 命令'
+  );
+
+  // 成员单元都是 PartOf=atlas-stack.target。只停成员时 target 仍为 active，
+  // 后续 `systemctl start atlas-stack.target` 是空操作，成员不会被重新拉起。
+  const cold = readNorm('scripts/test-cold-start.sh');
+  const start = cold.indexOf('stop_all() {');
+  const end = cold.indexOf('ensure_systemd_units() {');
+  assert.ok(start > -1 && end > start, 'test-cold-start.sh 应保留 stop_all() 与 ensure_systemd_units()');
+  const stopAll = cold.slice(start, end);
+  assert.ok(
+    stopAll.includes('systemctl stop atlas-stack.target'),
+    'stop_all() 必须先停 atlas-stack.target（成员靠 PartOf 连带停），否则第二次运行起不来'
+  );
+
+  // ensure-container-healthy.sh 的两个调用方都带 PrivateTmp=yes，各自的 /tmp 不互通，
+  // flock 落在 /tmp 等于没加锁。
+  const ensure = readNorm('scripts/ensure-container-healthy.sh');
+  const lockLine = ensure.split('\n').find((l) => l.startsWith('LOCK_FILE='));
+  assert.ok(lockLine, 'scripts/ensure-container-healthy.sh 应有 LOCK_FILE 定义');
+  assert.ok(
+    !lockLine.includes('/tmp/'),
+    'flock 锁文件不能落在 /tmp：atlas-stack-compose 与 atlas-stack-health 都有 PrivateTmp=yes'
+  );
+});

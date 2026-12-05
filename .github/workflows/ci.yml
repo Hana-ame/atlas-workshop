@@ -647,3 +647,168 @@ jobs:
       - name: Stop native services
         if: always()
         run: ./scripts/ci-host-stack.sh stop
+
+  # ── 3D. 冷启动（systemd target）：唯一走"装机后开机"这条路径的 job ──────────────
+  # 3A/3B/3C 都是 CI 直接拉起服务，绕过了 systemd 与 atlas-stack.target。运维真正执行的是
+  # install-systemd-units.sh → 开机自启 → 崩溃重启，而 test-cold-start.sh 此前从未被任何
+  # 环境执行过（本地无 systemd，CI 也没引用）。这里按真实顺序完整跑一遍。
+  cold-start:
+    name: Cold start · systemd target (Core 4 + host pi-runner)
+    runs-on: ubuntu-latest
+    needs: [test]
+    timeout-minutes: 35
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+
+      - name: Install test dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Resolve live upstream commit SHAs
+        id: upstream
+        run: |
+          resolve_sha() {
+            local repo="$1" ref="$2"
+            local sha
+            sha=$(git ls-remote "$repo" "refs/heads/${ref}" | awk 'NR==1 {print $1}')
+            if [ -z "$sha" ]; then
+              sha="${ref}"
+            fi
+            echo "$sha"
+          }
+          atlas_sha=$(resolve_sha "https://github.com/Hana-ame/atlas-hybrid-canvas.git" "main")
+          gitgw_sha=$(resolve_sha "https://github.com/Hana-ame/git-gateway.git" "main")
+          pi_sha=$(resolve_sha "https://github.com/Hana-ame/pi-runner.git" "main")
+          s3_sha=$(resolve_sha "https://github.com/Hana-ame/s3proxy.git" "main")
+          {
+            echo "atlas=${atlas_sha}"
+            echo "git_gateway=${gitgw_sha}"
+            echo "pi_runner=${pi_sha}"
+            echo "s3proxy=${s3_sha}"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: "Prepare .env (hybrid: Core 4 容器 + 宿主 pi-runner)"
+        run: |
+          cp .env.example .env
+          set_env() {
+            local key="$1" val="$2"
+            if grep -qE "^#?\s*${key}=" .env; then
+              sed -i -E "s|^#?\s*${key}=.*|${key}=${val}|" .env
+            else
+              printf '%s=%s\n' "${key}" "${val}" >> .env
+            fi
+          }
+          set_env NGINX_UPSTREAM_PI "host.docker.internal:4000"
+          set_env NGINX_GIT_OWNER "Hana-ame"
+          set_env NGINX_S3_BUCKET "atlas"
+          set_env NGINX_S3_ENABLED "true"
+          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
+          set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env ATLAS_PROXY_RATE_LIMIT_PER_MIN "100000"
+          set_env ATLAS_ENABLE_S3 "true"
+          set_env ATLAS_S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env GITGW_OWNER "Hana-ame"
+          set_env GITGW_ADMIN_TOKEN "ci-git-gateway-token-3a7f9c2e5b8d1a40"
+          set_env GITGW_GH_TOKEN "${{ github.token }}"
+          set_env S3_BUCKET "atlas"
+          set_env S3_SECRET_KEY "ci-s3-secret-7c1e4a9f2b6d8e50"
+          set_env PI_BIND_ADDR "0.0.0.0:4000"
+          set_env PI_RUNNER_HOST "0.0.0.0"
+          set_env PI_RUNNER_PORT "4000"
+          # systemd 单元带 PrivateTmp=yes，看不到 /tmp 下 CI 预解包的内容，
+          # 所以宿主 pi-runner 必须放在 /tmp 之外。
+          set_env PI_RUNNER_DIR "/opt/atlas-host/pi-runner"
+          set_env PI_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
+          set_env PI_FN_ADMIN_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          set_env PI_FN_TRIGGER_KEY "ci-pi-admin-6d3c9e2a8f1b5a70"
+          # /fn/* 执行面 fail-closed：不配这个键，/fn/catalog 与函数调用都会 403
+          set_env PI_FN_EXEC_KEY "ci-fn-exec-4b8d1f6a2c9e7350"
+          mkdir -p "${HOME}/.config/gh"
+          echo "--- 检查 .env 是否还有 change-me-* 占位密钥（install-systemd-units.sh 会因此拒绝安装）---"
+          if grep -nE '^[A-Z0-9_]+=change-me-' .env; then
+            echo "::error::.env 仍有占位密钥，安装脚本的预检会直接失败"
+            exit 1
+          fi
+          echo "OK: 无占位密钥"
+
+      - name: Build split service images
+        env:
+          ATLAS_BUILD_REF: ${{ steps.upstream.outputs.atlas }}
+          GITGW_BUILD_REF: ${{ steps.upstream.outputs.git_gateway }}
+          PI_BUILD_REF: ${{ steps.upstream.outputs.pi_runner }}
+          S3_BUILD_REF: ${{ steps.upstream.outputs.s3proxy }}
+        run: |
+          if [ "${{ inputs.cachebust }}" = "true" ]; then
+            docker compose --profile full-docker build --no-cache
+          else
+            docker compose --profile full-docker build
+          fi
+
+      - name: Extract pi-runner from image for host execution
+        env:
+          PI_BUILD_REF: ${{ steps.upstream.outputs.pi_runner }}
+        run: |
+          sudo mkdir -p /opt/atlas-host
+          sudo chown "$(id -u):$(id -g)" /opt/atlas-host
+          docker compose --profile full-docker build pi-runner
+          cid=$(docker create atlas-workshop-pi-runner:latest)
+          docker cp "${cid}:/app/pi-runner" /opt/atlas-host/pi-runner
+          docker rm -f "${cid}" >/dev/null
+          test -f /opt/atlas-host/pi-runner/index.js
+
+      - name: Verify systemd is usable on this runner
+        run: |
+          test -d /run/systemd/system || { echo "::error::runner 上没有可用的 systemd，冷启动脚本无法执行"; exit 1; }
+          systemctl --version | head -1
+
+      - name: Prepare host data directories
+        run: ./scripts/init-host-dirs.sh --skip pi,sandbox
+
+      - name: Install systemd units (what operators actually run)
+        run: |
+          chmod +x scripts/install-systemd-units.sh scripts/ensure-container-healthy.sh scripts/test-cold-start.sh
+          ./scripts/install-systemd-units.sh
+
+      - name: Stop watchdog timer before the stop/start scenarios
+        run: |
+          # atlas-stack-health.timer 每 2 分钟会自行把容器拉回来，且与
+          # atlas-stack-compose.service 共用同一个 flock —— 会和下面"全停 → 起 target"
+          # 的场景抢锁，导致偶发的假失败。场景验证的是 target 这条路径本身，
+          # watchdog 属于独立的兜底机制，不参与本次判定。
+          sudo systemctl stop atlas-stack-health.timer
+
+      - name: Cold start scenarios (--quick)
+        run: ./scripts/test-cold-start.sh --quick
+
+      - name: Dump systemd & container logs on failure
+        if: failure()
+        run: |
+          echo "===== systemctl status ====="
+          sudo systemctl status atlas-stack.target --no-pager || true
+          sudo systemctl status atlas-host-pi-runner.service --no-pager || true
+          sudo systemctl status atlas-stack-compose.service --no-pager || true
+          echo "===== journal: atlas-host-pi-runner ====="
+          sudo journalctl -u atlas-host-pi-runner.service -n 200 --no-pager || true
+          echo "===== journal: atlas-stack-compose ====="
+          sudo journalctl -u atlas-stack-compose.service -n 200 --no-pager || true
+          echo "===== containers ====="
+          docker ps -a || true
+          docker compose logs --no-color --tail=120 || true
+
+      - name: Tear down systemd units and stack
+        if: always()
+        run: |
+          sudo systemctl stop atlas-stack.target || true
+          sudo systemctl stop atlas-stack-health.timer || true
+          sudo systemctl disable atlas-stack-health.timer atlas-stack-compose.service atlas-host-pi-runner.service || true
+          sudo systemctl reset-failed || true
+          docker compose down -v || true
