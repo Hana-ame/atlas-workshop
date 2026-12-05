@@ -68,6 +68,11 @@ check_endpoints() {
 }
 
 stop_all() {
+  # 必须先停 target 本身：三个成员单元都声明了 PartOf=atlas-stack.target，
+  # 停 target 才会连带停它们。反过来只停成员时 target 仍是 active，
+  # 后续 `systemctl start atlas-stack.target` 就是空操作（已激活的 target
+  # 不会重新拉起 Wants），场景 A/D 在第二次及以后运行必然误报"未恢复"。
+  sudo systemctl stop atlas-stack.target >/dev/null 2>&1 || true
   sudo systemctl stop atlas-stack-compose >/dev/null 2>&1 || true
   sudo systemctl stop atlas-host-pi-runner >/dev/null 2>&1 || true
 }

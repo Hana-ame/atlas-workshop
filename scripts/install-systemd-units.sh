@@ -176,7 +176,26 @@ echo
 
 # ---------- 验收 ----------
 echo "[验收]"
-sleep 12
+# 冷机器上 ensure-container-healthy.sh 要先等宿主 pi-runner 就绪（预算 60s）才拉起
+# 容器，容器自身还有 healthy 预算 90s（失败重试再加 80s）。原来固定 sleep 12 在同一
+# 次安装里几乎必然误判成"安装失败"。改成有界等待，超时后再进入下面的逐项断言，
+# 具体失败项仍由那些断言给出。
+wait_deadline=$(( $(date +%s) + ${ATLAS_INSTALL_WAIT_SECS:-240} ))
+while [ "$(date +%s)" -lt "$wait_deadline" ]; do
+  compose_state="$(systemctl is-active atlas-stack-compose.service 2>/dev/null)"
+  [ "$compose_state" = "failed" ] && break
+  if [ "$compose_state" = "active" ]; then
+    all_core_healthy=1
+    for c in "${CORE_CONTAINERS[@]}"; do
+      if [ "$(docker inspect "$c" --format '{{.State.Health.Status}}' 2>/dev/null || echo missing)" != "healthy" ]; then
+        all_core_healthy=0
+        break
+      fi
+    done
+    [ "$all_core_healthy" = "1" ] && break
+  fi
+  sleep 3
+done
 ok=1
 for u in atlas-host-pi-runner atlas-stack-compose atlas-stack-health.timer; do
   act=$(systemctl is-active "$u" 2>/dev/null)

@@ -9,7 +9,13 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
-LOCK_FILE="${ATLAS_HEALTH_LOCK:-/tmp/atlas-ensure-container-healthy.lock}"
+# 锁文件不能放在 /tmp：本脚本的调用方 atlas-stack-compose.service 与
+# atlas-stack-health.service 都带 PrivateTmp=yes，systemd 会给每个单元各自挂一个
+# 私有 /tmp 命名空间，同一个 /tmp 路径在两单元之间并不互通 —— 锁等于没加，
+# 开机启动与定时看护会同时 docker compose up。放到仓库的 data/ 下才是共享路径。
+REPO_DIR="$(pwd)"
+LOCK_FILE="${ATLAS_HEALTH_LOCK:-${REPO_DIR}/data/.atlas-ensure-container-healthy.lock}"
+mkdir -p "$(dirname "${LOCK_FILE}")" 2>/dev/null || true
 if command -v flock >/dev/null 2>&1; then
   exec 9>"${LOCK_FILE}"
   if ! flock -n 9; then
