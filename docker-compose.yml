@@ -99,6 +99,7 @@ services:
       ATLAS_PORT: "${ATLAS_PORT:-8787}"
       ATLAS_DATA_DIR: /data/atlas
       ATLAS_TRUST_PROXY: "${ATLAS_TRUST_PROXY:-true}"
+      ATLAS_TRUSTED_PROXIES: "${ATLAS_TRUSTED_PROXIES:-172.16.0.0/12}"
       ATLAS_CSP_ENFORCE: "${ATLAS_CSP_ENFORCE:-true}"
       ATLAS_SAVE_KEY: "${ATLAS_SAVE_KEY:?ATLAS_SAVE_KEY must be set}"
       ATLAS_AGENT_API_KEY: "${ATLAS_AGENT_API_KEY:?ATLAS_AGENT_API_KEY must be set}"
@@ -238,6 +239,7 @@ services:
       S3_WEBHOOK_URL: "${S3_WEBHOOK_URL:-}"
       S3_WEBHOOK_SECRET: "${S3_WEBHOOK_SECRET:-}"
       S3_WEBHOOK_ALLOW_PRIVATE_IPS: "${S3_WEBHOOK_ALLOW_PRIVATE_IPS:-0}"
+      S3_CORS_ALLOWED_ORIGINS: "${S3_CORS_ALLOWED_ORIGINS:-}"
       HTTP_PROXY: "${S3_HTTP_PROXY:-}"
       HTTPS_PROXY: "${S3_HTTPS_PROXY:-}"
       NO_PROXY: "${S3_NO_PROXY:-127.0.0.1,localhost,::1,host.docker.internal,nginx,atlas,git-gateway,pi-runner,s3proxy}"
