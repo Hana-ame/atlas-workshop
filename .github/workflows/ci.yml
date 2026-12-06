@@ -91,21 +91,35 @@ jobs:
 
       # backup.sh 的可移植性只能靠真跑 BusyBox tar + 真 WAL 库来证：
       # 本机（Windows）没有 docker，GNU tar 也不会暴露 --transform 的问题。
+      # v1.8.3 起额外覆盖三个异常现场：残留 .atlas-stage-* 必须被剪掉（否则
+      # 上次中断的整棵子树会进备份）、软链/悬空软链必须原样归档、备份不得因
+      # 瞬态文件消失而中止。
       - name: Audit lock — backup.sh BusyBox/Alpine SQLite WAL snapshot test
         run: |
           docker run --rm -v "${PWD}/scripts/backup.sh:/backup.sh:ro" alpine:3.21 sh -eu -c '
             apk add --no-cache sqlite >/dev/null
-            mkdir -p /tmp/d/state /tmp/out
+            mkdir -p /tmp/d/state /tmp/out /tmp/d/.atlas-stage-STALE/nested
             printf "hello" > /tmp/d/readme.txt
+            printf "must-not-appear" > /tmp/d/.atlas-stage-STALE/nested/leftover.txt
+            ln -s readme.txt /tmp/d/link.txt
+            ln -s /nonexistent/target /tmp/d/dangling.txt
             sqlite3 /tmp/d/state/tier.db "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES (42);"
             DATA_DIR=/tmp/d sh /backup.sh /tmp/out
             archive=$(ls /tmp/out/atlas-workshop-data-*.tar.gz)
             mkdir -p /tmp/verify
+            tar -tzf "$archive" > /tmp/list.txt
+            if grep -q "atlas-stage-STALE" /tmp/list.txt; then
+              echo "FAIL: 残留 .atlas-stage-* 目录被递归打进备份" >&2; exit 1; fi
             tar -xzf "$archive" -C /tmp/verify
             test "$(cat /tmp/verify/readme.txt)" = "hello"
             test "$(sqlite3 /tmp/verify/state/tier.db "SELECT x FROM t;")" = "42"
             test "$(sqlite3 /tmp/verify/state/tier.db "PRAGMA integrity_check;")" = "ok"
-            echo "✓ Alpine BusyBox tar + SQLite WAL backup verified"
+            # 软链必须仍是软链（cp -p 会把 readme.txt 解引用成普通文件）
+            test -L /tmp/verify/link.txt
+            test "$(readlink /tmp/verify/link.txt)" = "readme.txt"
+            test -L /tmp/verify/dangling.txt
+            test "$(readlink /tmp/verify/dangling.txt)" = "/nonexistent/target"
+            echo "✓ Alpine BusyBox tar + SQLite WAL + staging prune + symlink verified"
           '
 
   # ── 2.6 浏览器 UI：独立 Playwright Job（Actions 页面单独可见） ─────────────

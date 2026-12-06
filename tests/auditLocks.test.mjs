@@ -73,6 +73,41 @@ test('AUDIT-LOCK-3: backup.sh 不用 GNU 专属 tar --transform，且不再推�
   );
 });
 
+// v1.8.2 的 staging 逻辑有三个只在"异常现场"才暴露的边界：
+//   a) `! -name '.atlas-stage-*'` 只匹配 basename，find 仍会递归进残留 staging 目录，
+//      把上次中断留下的整棵子树打进备份；
+//   b) 跨设备回退 `cp -p` 会解引用软链，悬空软链直接让 set -eu 终止整次备份；
+//   c) find 与 ln/cp 之间文件被删（日志轮转/临时文件），非零退出同样中止备份。
+// 这里钉住修法本身；真跑 BusyBox 的行为由 CI 的 alpine job 验。
+test('AUDIT-LOCK-3b: staging 剪枝、软链保留与瞬态文件容错', () => {
+  const backup = readNorm('scripts/backup.sh');
+  assert.match(
+    backup,
+    /-type d -name '\.atlas-stage-\*' -prune/,
+    'find 必须用 -prune 剪掉残留 .atlas-stage-* 目录，而不是只靠 -name 过滤'
+  );
+  assert.ok(
+    !/-name '\.atlas-stage-\*'\s*\|/.test(backup),
+    '不得回退到 `... ! -name .atlas-stage-*` 的写法（只匹配文件名，仍会递归）'
+  );
+  assert.match(backup, /cp -P -p/, '软链必须用 cp -P -p 原样保留，避免解引用/悬空链失败');
+  assert.match(
+    backup,
+    /\[ -e "\$\{src\}" \] \|\| \[ -L "\$\{src\}" \] \|\| continue/,
+    '拷贝前必须校验源仍存在，并容忍扫描后被删除的瞬态文件'
+  );
+  assert.match(
+    backup,
+    /--exclude='\.atlas-stage-\*'/,
+    '非 SQLite 回退分支的 tar 也要排除残留 staging 目录'
+  );
+
+  // 动态断言必须在 CI 里真跑，否则上面只是"源码里有这个字符串"
+  const ci = readNorm('.github/workflows/ci.yml');
+  assert.ok(ci.includes('atlas-stage-STALE'), 'CI 的 alpine 备份实测必须造一个残留 staging 目录');
+  assert.ok(ci.includes('readlink'), 'CI 必须断言软链被原样归档（readlink 校验）');
+});
+
 
 test('AUDIT-LOCK-4: 冷启动脚本真的被 CI 执行，且「全停」停的是 target 本身', () => {
   const ci = readNorm('.github/workflows/ci.yml');

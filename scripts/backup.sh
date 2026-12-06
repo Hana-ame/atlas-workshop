@@ -82,7 +82,7 @@ if [ "${HAS_SQLITE_SNAP}" -eq 1 ]; then
   # by its clean .backup snapshot at the same relative path.
   (
     cd "${REAL_DATA_DIR}"
-    find . -mindepth 1 \( -type f -o -type l \)       ! -name '*.tmp-*' ! -name '.tmp-*'       ! -name 'tier.db' ! -name 'tier.db-wal' ! -name 'tier.db-shm'       ! -name '.atlas-stage-*'       | sed 's|^\./||'
+    find . -mindepth 1 \( -type d -name '.atlas-stage-*' -prune \) -o \( \( -type f -o -type l \) ! -name '*.tmp-*' ! -name '.tmp-*' ! -name 'tier.db' ! -name 'tier.db-wal' ! -name 'tier.db-shm' -print \) | sed 's|^\./||'
   ) > "${LIST_FILE}"
 
   if mkdir -p "${REAL_DATA_DIR}/.atlas-stage-${STAMP}" 2>/dev/null; then
@@ -96,9 +96,22 @@ if [ "${HAS_SQLITE_SNAP}" -eq 1 ]; then
 
   while IFS= read -r rel_path; do
     [ -n "${rel_path}" ] || continue
+    src="${REAL_DATA_DIR}/${rel_path}"
+    [ -e "${src}" ] || [ -L "${src}" ] || continue
     dst="${STAGE_DIR}/${rel_path}"
     mkdir -p "$(dirname "${dst}")"
-    ln "${REAL_DATA_DIR}/${rel_path}" "${dst}" 2>/dev/null || cp -p "${REAL_DATA_DIR}/${rel_path}" "${dst}"
+    if [ -L "${src}" ]; then
+      cp -P -p "${src}" "${dst}" 2>/dev/null || {
+        [ ! -L "${src}" ] && continue
+        cp -P "${src}" "${dst}"
+      }
+    else
+      ln "${src}" "${dst}" 2>/dev/null || cp -p "${src}" "${dst}" 2>/dev/null || {
+        [ ! -e "${src}" ] && continue
+        echo "[ERROR] failed to stage file: ${rel_path}" >&2
+        exit 1
+      }
+    fi
   done < "${LIST_FILE}"
 
   OLD_IFS="${IFS}"
@@ -119,7 +132,7 @@ if [ "${HAS_SQLITE_SNAP}" -eq 1 ]; then
     rm -rf "${STAGE_DIR}"
   fi
 else
-  tar -czf "${TMP_ARCHIVE}" --exclude='*.tmp-*' --exclude='.tmp-*' -C "${REAL_DATA_DIR}" .
+  tar -czf "${TMP_ARCHIVE}" --exclude='*.tmp-*' --exclude='.tmp-*' --exclude='.atlas-stage-*' -C "${REAL_DATA_DIR}" .
 fi
 
 mv "${TMP_ARCHIVE}" "${ARCHIVE}"
