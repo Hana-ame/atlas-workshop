@@ -82,6 +82,7 @@ load_env() {
   export ATLAS_PORT="${ATLAS_PORT:-8787}"
   export ATLAS_DATA_DIR="${DATA_DIR}/atlas"
   export ATLAS_TRUST_PROXY="${ATLAS_TRUST_PROXY:-true}"
+  export ATLAS_TRUSTED_PROXIES="${ATLAS_TRUSTED_PROXIES:-127.0.0.1/32,::1}"
   # 四个子仓库在 v1.7 都改成了「启动期 fail-closed 密钥校验」：
   # 密钥为空 / 以 change-me- 开头 / 短于 16 位，进程会直接退出而不是降级放行。
   # .env 里原样留着模板占位符时，这里补一个 CI 专用强值，否则 host-native 模式起不来。
@@ -104,6 +105,7 @@ load_env() {
   export GITGW_OWNER="${GITGW_OWNER:-Hana-ame}"
   export GITGW_TRUST_PROXY="${GITGW_TRUST_PROXY:-true}"
   export GITGW_TRUST_PROXY_HOPS="${GITGW_TRUST_PROXY_HOPS:-1}"
+  export GITGW_TRUSTED_PROXIES="${GITGW_TRUSTED_PROXIES:-127.0.0.1/32,::1}"
   export GITGW_GH_CONFIG_DIR="${GITGW_GH_CONFIG_DIR:-${HOME}/.config/gh}"
   ensure_strong GITGW_ADMIN_TOKEN "ci-git-gateway-token-3a7f9c2e5b8d1a40"
   # git-gateway v3.3.0 起只认 GITGW_GH_TOKEN：历史 GITHUB_TOKEN / GH_TOKEN 已被
@@ -118,6 +120,8 @@ load_env() {
 
   export PI_RUNNER_HOST="${PI_RUNNER_HOST:-127.0.0.1}"
   export PI_RUNNER_PORT="${PI_RUNNER_PORT:-4000}"
+  export PI_TRUST_PROXY_HOPS="${PI_TRUST_PROXY_HOPS:-1}"
+  export PI_TRUSTED_PROXIES="${PI_TRUSTED_PROXIES:-127.0.0.1/32,::1}"
   # PI_BIND_ADDR 优先于 PI_RUNNER_HOST/PORT，两者一起给最稳。
   export PI_BIND_ADDR="${PI_BIND_ADDR:-${PI_RUNNER_HOST}:${PI_RUNNER_PORT}}"
   export PI_DATA_DIR="${DATA_DIR}/pi-runner"

@@ -49,7 +49,7 @@ trap cleanup EXIT INT TERM
 
 # Online consistent snapshot for any SQLite WAL database (e.g., state/tier.db or s3/state/tier.db)
 HAS_SQLITE_SNAP=0
-TIER_DBS="$(find "${REAL_DATA_DIR}" -type f -name 'tier.db' 2>/dev/null || true)"
+TIER_DBS="$(find "${REAL_DATA_DIR}" \( -type d -name '.atlas-stage-*' -prune \) -o \( -type f -name 'tier.db' -print \) 2>/dev/null || true)"
 if [ -n "${TIER_DBS}" ]; then
   if command -v sqlite3 >/dev/null 2>&1; then
     OLD_IFS="${IFS}"
@@ -85,8 +85,8 @@ if [ "${HAS_SQLITE_SNAP}" -eq 1 ]; then
     find . -mindepth 1 \( -type d -name '.atlas-stage-*' -prune \) -o \( \( -type f -o -type l \) ! -name '*.tmp-*' ! -name '.tmp-*' ! -name 'tier.db' ! -name 'tier.db-wal' ! -name 'tier.db-shm' -print \) | sed 's|^\./||'
   ) > "${LIST_FILE}"
 
-  if mkdir -p "${REAL_DATA_DIR}/.atlas-stage-${STAMP}" 2>/dev/null; then
-    STAGE_DIR="${REAL_DATA_DIR}/.atlas-stage-${STAMP}"
+  if mkdir -p "${REAL_DATA_DIR}/.atlas-stage-${STAMP}.$$" 2>/dev/null; then
+    STAGE_DIR="${REAL_DATA_DIR}/.atlas-stage-${STAMP}.$$"
     STAGE_IN_DATA=1
   else
     STAGE_DIR="${SNAP_DIR}/stage"

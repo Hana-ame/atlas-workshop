@@ -22,7 +22,8 @@ else
     echo "[ERROR] S3_SECRET_KEY must be set (fail-closed)." >&2
     exit 1
   fi
-  case "${S3_SECRET_KEY}" in
+  S3_SECRET_KEY_LOWER="$(printf '%s' "${S3_SECRET_KEY}" | tr 'A-Z' 'a-z')"
+  case "${S3_SECRET_KEY_LOWER}" in
     change-me-*)
       echo "[ERROR] S3_SECRET_KEY must not use a change-me-* placeholder (fail-closed)." >&2
       exit 1

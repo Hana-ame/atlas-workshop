@@ -49,7 +49,7 @@ validate_upstream() {
 is_reserved_prefix() {
   lower_val=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
   case "${lower_val}" in
-    api|ws|room|r|assets|pi|fn) return 0 ;;
+    api|ws|room|r|assets|pi|fn|admin) return 0 ;;
     *) return 1 ;;
   esac
 }
