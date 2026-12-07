@@ -36,6 +36,15 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       # 仓库自带 package-lock.json：用 npm ci 保证可复现，而不是每次解析一遍 semver
+      - name: Forbid any changelog.md file (case-insensitive)
+        run: |
+          found=$(find . -path './.git' -prune -o -path './node_modules' -prune -o -iname 'changelog.md' -print)
+          if [ -n "$found" ]; then
+            echo "::error::Forbidden changelog.md file(s) found (move into changelog/<version>.md):"
+            echo "$found"
+            exit 1
+          fi
+
       - name: Install
         run: npm ci --no-audit --no-fund
       - name: Unit tests

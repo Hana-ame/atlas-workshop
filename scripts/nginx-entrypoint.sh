@@ -61,7 +61,7 @@ validate_git_owner() {
     exit 1
   fi
   if is_reserved_prefix "${val}"; then
-    echo "[ERROR] NGINX_GIT_OWNER '${val}' conflicts with reserved system prefix (api|ws|room|r|assets|pi|fn)" >&2
+    echo "[ERROR] NGINX_GIT_OWNER '${val}' conflicts with reserved system prefix (api|ws|room|r|assets|pi|fn|admin)" >&2
     exit 1
   fi
 }
@@ -74,7 +74,7 @@ validate_s3_bucket() {
     exit 1
   fi
   if is_reserved_prefix "${val}"; then
-    echo "[ERROR] NGINX_S3_BUCKET '${val}' conflicts with reserved system prefix (api|ws|room|r|assets|pi|fn)" >&2
+    echo "[ERROR] NGINX_S3_BUCKET '${val}' conflicts with reserved system prefix (api|ws|room|r|assets|pi|fn|admin)" >&2
     exit 1
   fi
   owner_lower=$(printf '%s' "${owner}" | tr 'A-Z' 'a-z')

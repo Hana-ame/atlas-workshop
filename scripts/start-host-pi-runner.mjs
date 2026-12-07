@@ -96,12 +96,19 @@ export function resolveHostPiRunnerPlan({
     );
   }
   const adminKey = String(getEnvCaseInsensitive(env, 'PI_ADMIN_KEY') || '').trim();
-  if (!adminKey || adminKey.startsWith('change-me-')) {
+  if (!adminKey || /^change-me-/i.test(adminKey)) {
     warnings.push('PI_ADMIN_KEY 未设置或仍为默认占位值（已与 ATLAS_AGENT_API_KEY 独立分离），管理员接口将返回 403/401！');
   }
 
+  const FOREIGN_SERVICE_PREFIXES = ['ATLAS_', 'GITGW_', 'S3_', 'NGINX_', 'SANDBOX_'];
+  const filteredEnv = {};
+  for (const [k, v] of Object.entries(env)) {
+    const ku = k.toUpperCase();
+    if (FOREIGN_SERVICE_PREFIXES.some((p) => ku.startsWith(p))) continue;
+    filteredEnv[k] = v;
+  }
   const childEnv = {
-    ...env,
+    ...filteredEnv,
     PI_BIN_PATH: detectedPi,
     PI_BIND_ADDR: `${bindHost}:${port}`,
     PI_RUNNER_HOST: bindHost,
