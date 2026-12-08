@@ -24,6 +24,8 @@ function resolveSiblingRepo(envVar, dirName) {
 
 const CANVAS_ROOT = resolveSiblingRepo('ATLAS_CANVAS_DIR', 'atlas-hybrid-canvas');
 const PI_ROOT = resolveSiblingRepo('PI_RUNNER_DIR', 'pi-runner');
+const S3_ROOT = resolveSiblingRepo('S3PROXY_DIR', 's3proxy');
+const GITGW_ROOT = resolveSiblingRepo('GIT_GATEWAY_DIR', 'git-gateway');
 
 function readText(root, rel) {
   return fs.readFileSync(path.join(root, rel), 'utf8');
@@ -138,4 +140,38 @@ test('atlas-hybrid-canvas MCP server & agentRoutes conform to golden MCP JSON-RP
     agentRoutesTs.includes(GOLDEN.authHeaders.atlasAgentApiKey),
     'agentRoutes.ts must advertise X-Agent-Api-Key authHeader'
   );
+});
+
+test('atlas-hybrid-canvas <-> s3proxy SigV4 & storage endpoint contract agrees', (t) => {
+  if (!CANVAS_ROOT || !S3_ROOT) {
+    t.skip('Sibling atlas-hybrid-canvas or s3proxy repo not present');
+    return;
+  }
+  const s3ClientTs = readText(CANVAS_ROOT, 'server/s3StorageClient.ts');
+  const storageRoutesTs = readText(CANVAS_ROOT, 'server/storageRoutes.ts');
+  const sigv4Go = readText(S3_ROOT, 'internal/gate/sigv4.go');
+
+  assert.ok(s3ClientTs.includes(GOLDEN.canvasToS3Proxy.sigv4Algorithm), 's3StorageClient.ts must sign AWS4-HMAC-SHA256');
+  assert.ok(sigv4Go.includes(GOLDEN.canvasToS3Proxy.sigv4Algorithm), 's3proxy sigv4.go must verify AWS4-HMAC-SHA256');
+  for (const hdr of GOLDEN.canvasToS3Proxy.requiredHeaders) {
+    assert.ok(sigv4Go.includes(hdr), `s3proxy sigv4.go must parse ${hdr}`);
+  }
+  for (const ep of GOLDEN.canvasToS3Proxy.canvasStorageEndpoints) {
+    assert.ok(storageRoutesTs.includes(ep), `storageRoutes.ts must expose ${ep}`);
+  }
+});
+
+test('git-gateway <-> nginx patch submission & X-Patch-Key contract agrees', (t) => {
+  const nginx = readText(WORKSHOP_ROOT, 'config/nginx.conf');
+  assert.ok(nginx.includes('/patches/?$'), 'nginx.conf must route /patches endpoint');
+  if (!GITGW_ROOT) {
+    t.skip('Sibling git-gateway repo not present');
+    return;
+  }
+  const appJs = readText(GITGW_ROOT, 'src/app.js');
+  const patchAuthJs = readText(GITGW_ROOT, 'src/gate/patchAuth.js');
+
+  assert.ok(appJs.includes(`suffix === '${GOLDEN.agentToGitGateway.patchSuffix}'`), 'git-gateway app.js must handle patches suffix');
+  assert.ok(patchAuthJs.toLowerCase().includes('x-patch-key'), 'git-gateway patchAuth.js must accept X-Patch-Key');
+  assert.ok(patchAuthJs.toLowerCase().includes('authorization'), 'git-gateway patchAuth.js must accept Authorization Bearer');
 });

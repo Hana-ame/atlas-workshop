@@ -107,6 +107,8 @@ jobs:
           done
           ATLAS_CANVAS_DIR="/tmp/atlas-siblings/atlas-hybrid-canvas" \
             PI_RUNNER_DIR="/tmp/atlas-siblings/pi-runner" \
+            S3PROXY_DIR="/tmp/atlas-siblings/s3proxy" \
+            GIT_GATEWAY_DIR="/tmp/atlas-siblings/git-gateway" \
             node --test tests/protocolContract.test.mjs
 
       # backup.sh 的可移植性只能靠真跑 BusyBox tar + 真 WAL 库来证：

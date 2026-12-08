@@ -53,8 +53,6 @@ export const REPO_PROFILES = {
     maxNonRouterFanOut: 3,
     routers: ['src/app'],
     primitives: ['src/models', 'src/config'],
-    // src/config currently constructs PatchKeyStore from src/patchAuth; ratcheted to 1 edge until DI refactor
-    allowedPeerEdges: [['src/config', 'src/patchAuth']],
     legacyRatchet: {},
   },
   's3proxy': {
@@ -274,6 +272,21 @@ export function auditRepoArchitecture(rootDir, profileName, customProfile = null
         if (rule.toPrefixes.some((tp) => dep.startsWith(tp))) {
           errors.push(`[REVERSE-LAYER] ${mod} must not import higher layer ${dep}`);
         }
+      }
+    }
+  }
+
+  // 5. Router bloat soft warning (non-blocking: alerts when composition root grows past 1200 lines)
+  const maxRouterLines = profile.maxRouterLines ?? 1200;
+  for (const router of routers) {
+    for (const ext of ['.ts', '.tsx', '.js', '.mjs']) {
+      const candidate = path.join(rootDir, `${router}${ext}`);
+      if (fs.existsSync(candidate)) {
+        const lineCount = fs.readFileSync(candidate, 'utf8').split('\n').length;
+        if (lineCount > maxRouterLines) {
+          warnings.push(`[ROUTER-BLOAT] router "${router}" has ${lineCount} lines (soft cap=${maxRouterLines})`);
+        }
+        break;
       }
     }
   }

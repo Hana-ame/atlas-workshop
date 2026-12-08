@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "description": "Golden wire contract between atlas-hybrid-canvas and pi-runner (SSE + MCP)",
+  "version": "1.1.0",
+  "description": "Golden cross-repo wire contracts across Atlas 5-repo suite (SSE/MCP, S3 SigV4, Git Patch)",
   "sse": {
     "eventNames": [
       "pi_event",
@@ -62,6 +62,26 @@
       "ATLAS_BASE_URL",
       "ATLAS_AGENT_API_KEY",
       "ATLAS_DEFAULT_ROOM"
+    ]
+  },
+  "canvasToS3Proxy": {
+    "sigv4Algorithm": "AWS4-HMAC-SHA256",
+    "requiredHeaders": [
+      "X-Amz-Content-Sha256",
+      "X-Amz-Date"
+    ],
+    "canvasStorageEndpoints": [
+      "/api/storage/status",
+      "/api/storage/upload",
+      "/api/storage/files/*"
+    ]
+  },
+  "agentToGitGateway": {
+    "patchSuffix": "patches",
+    "patchMethod": "POST",
+    "authHeaders": [
+      "X-Patch-Key",
+      "Authorization"
     ]
   }
 }
