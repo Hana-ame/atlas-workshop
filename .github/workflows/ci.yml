@@ -98,6 +98,17 @@ jobs:
           node scripts/ci-architecture-orthogonality.mjs --profile atlas-workshop --root .
           node --test tests/hostLauncher.test.mjs tests/v4Locks.test.mjs tests/auditLocks.test.mjs
 
+      - name: Cross-repo 5-repo orthogonality gate & SSE/MCP protocol contract
+        run: |
+          mkdir -p /tmp/atlas-siblings
+          for repo in atlas-hybrid-canvas pi-runner git-gateway s3proxy; do
+            git clone --depth 1 "https://github.com/Hana-ame/${repo}.git" "/tmp/atlas-siblings/${repo}"
+            node scripts/ci-architecture-orthogonality.mjs --profile "${repo}" --root "/tmp/atlas-siblings/${repo}"
+          done
+          ATLAS_CANVAS_DIR="/tmp/atlas-siblings/atlas-hybrid-canvas" \
+            PI_RUNNER_DIR="/tmp/atlas-siblings/pi-runner" \
+            node --test tests/protocolContract.test.mjs
+
       # backup.sh 的可移植性只能靠真跑 BusyBox tar + 真 WAL 库来证：
       # 本机（Windows）没有 docker，GNU tar 也不会暴露 --transform 的问题。
       # v1.8.3 起额外覆盖三个异常现场：残留 .atlas-stage-* 必须被剪掉（否则

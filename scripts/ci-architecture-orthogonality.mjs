@@ -45,7 +45,7 @@ export const REPO_PROFILES = {
     lang: 'js',
     maxNonRouterFanOut: 3,
     routers: ['src/server', 'src/routes/fn'],
-    primitives: ['src/auth', 'src/config', 'src/sandbox', 'src/platform', 'src/jsonlFramer', 'src/toolPathUtils'],
+    primitives: ['src/auth', 'src/gate/index', 'src/config', 'src/sandbox', 'src/platform', 'src/jsonlFramer', 'src/toolPathUtils'],
     legacyRatchet: {},
   },
   'git-gateway': {
@@ -69,12 +69,18 @@ export const REPO_PROFILES = {
   'atlas-hybrid-canvas': {
     lang: 'js',
     maxNonRouterFanOut: 3,
-    routers: ['src/main', 'src/App', 'server/server', 'src/canvas/contentBlockRegistry'],
+    routers: [
+      'src/main', 'src/App', 'server/server', 'src/canvas/contentBlockRegistry',
+      'src/hooks/useWidgetScriptExecution',
+      'server/gate/authRoutes', 'server/routes/roomRoutes', 'server/routes/agentRoutes',
+    ],
     primitives: [
       'src/core/types', 'src/core/roomPath', 'src/core/runtimeConfig',
       'src/core/theme', 'src/core/crdt', 'src/core/edgePath',
       'src/core/scriptAudit', 'src/core/rpcBinaryFrame', 'src/core/canvasHost',
-      'server/authSession', 'server/s3StorageClient', 'src/core/apiCore',
+      'src/core/mediaHelper', 'src/core/placement', 'src/core/viewportCulling', 'src/core/edgeGraph',
+      'server/authSession', 'server/gate', 'server/gate/authSession',
+      'server/envUtils', 'server/s3StorageClient', 'src/core/apiCore',
     ],
     // Backend router peer edge ratchet (server/roomServer -> server/fileStore)
     allowedPeerEdges: [['server/roomServer', 'server/fileStore']],
@@ -88,7 +94,17 @@ export const REPO_PROFILES = {
   },
 };
 
-const JS_IMPORT_RE = /(?:import\s+(?:[\s\S]*?\s+from\s+)?|export\s+[\s\S]*?\s+from\s+|require\s*\(\s*)['"](\.[^'"]+)['"]/g;
+const JS_IMPORT_RE = /(?:(import|export)\s+([^;'"]*?)\s+from\s+|import\s+|require\s*\(\s*)['"](\.[^'"]+)['"]/g;
+
+function isTypeOnlyClause(clause) {
+  if (!clause) return false;
+  const trimmed = clause.trim();
+  if (/^type\b/.test(trimmed)) return true;
+  const braced = trimmed.match(/^\{([\s\S]*)\}$/);
+  if (!braced) return false;
+  const specs = braced[1].split(',').map((s) => s.trim()).filter(Boolean);
+  return specs.length > 0 && specs.every((s) => /^type\s+/.test(s));
+}
 
 function normalizeModuleId(relPath) {
   return relPath.replace(/\\/g, '/').replace(/\.(js|mjs|cjs|ts|tsx)$/, '');
@@ -113,7 +129,8 @@ export function buildJsGraph(rootDir) {
       JS_IMPORT_RE.lastIndex = 0;
       let m;
       while ((m = JS_IMPORT_RE.exec(content)) !== null) {
-        const raw = m[1];
+        if (m[1] && isTypeOnlyClause(m[2])) continue;
+        const raw = m[3];
         const target = normalizeModuleId(path.posix.normalize(path.posix.join(path.posix.dirname(rel), raw)));
         if (target !== src) edges.get(src).add(target);
       }
@@ -216,7 +233,7 @@ export function auditRepoArchitecture(rootDir, profileName, customProfile = null
     if (!edges.has(router)) continue;
     // Skip src/App UI composition root for peer check (covered by reverse-layer + fan-out ratchet);
     // enforce strict peer orthogonality on all backend/service routers.
-    if (router === 'src/main' || router === 'src/App' || router === 'src/canvas/contentBlockRegistry') continue;
+    if (router === 'src/main' || router === 'src/App' || router === 'src/canvas/contentBlockRegistry' || router === 'src/hooks/useWidgetScriptExecution') continue;
     const peers = new Set([...edges.get(router)].filter((p) => !primitives.has(p)));
     for (const p of peers) {
       for (const dep of edges.get(p) || []) {

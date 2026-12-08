@@ -1,0 +1,67 @@
+{
+  "version": "1.0.0",
+  "description": "Golden wire contract between atlas-hybrid-canvas and pi-runner (SSE + MCP)",
+  "sse": {
+    "eventNames": [
+      "pi_event",
+      "done",
+      "session_exit"
+    ],
+    "piEventPayloads": [
+      {
+        "type": "message_update",
+        "assistantMessageEvent": {
+          "type": "text_delta",
+          "delta": "hello"
+        }
+      },
+      {
+        "type": "tool_execution_start",
+        "toolName": "read_file"
+      },
+      {
+        "type": "workspace_files_changed",
+        "files": [
+          "src/index.ts"
+        ]
+      },
+      {
+        "type": "stop_condition_triggered",
+        "reason": "max_turns_reached"
+      },
+      {
+        "type": "agent_settled"
+      }
+    ],
+    "donePayload": {
+      "status": "completed",
+      "outputText": "hello",
+      "error": ""
+    },
+    "endpoints": {
+      "health": "/pi/health",
+      "publicRunPattern": "/pi/public/:room/:nodeId/run",
+      "runStreamPattern": "/pi/runs/:runId/stream",
+      "adminMcpTogglePattern": "/pi/admin/:room/:nodeId/mcp"
+    }
+  },
+  "authHeaders": {
+    "piAdminKey": "X-Pi-Admin-Key",
+    "atlasAgentApiKey": "X-Agent-Api-Key"
+  },
+  "mcp": {
+    "jsonrpc": "2.0",
+    "protocolVersion": "2024-11-05",
+    "tools": [
+      "atlas_list_templates",
+      "atlas_inspect_room",
+      "atlas_apply_ops",
+      "atlas_rollback_room"
+    ],
+    "envVars": [
+      "ATLAS_BASE_URL",
+      "ATLAS_AGENT_API_KEY",
+      "ATLAS_DEFAULT_ROOM"
+    ]
+  }
+}
