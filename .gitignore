@@ -2,3 +2,8 @@
 data/
 *.log
 node_modules/
+
+# Playwright 产物（本地跑 tests/ui 会生成，CI 里只上传 artifact 不入库）
+test-results/
+playwright-report/
+blob-report/
