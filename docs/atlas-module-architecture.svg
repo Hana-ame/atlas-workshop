@@ -51,7 +51,7 @@
   <rect x="36" y="106" width="1328" height="118" rx="12" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#shadow)"/>
   <rect x="36" y="106" width="1328" height="32" rx="12" fill="#0F172A"/>
   <rect x="36" y="126" width="1328" height="12" fill="#0F172A"/>
-  <text x="54" y="127" class="t-h3" fill="#FFFFFF">atlas-workshop (v1.8.10) · 统一网关、Compose 编排与跨仓架构门禁</text>
+  <text x="54" y="127" class="t-h3" fill="#FFFFFF">atlas-workshop (v1.8.11) · 统一网关、Compose 编排与跨仓架构门禁</text>
   <text x="1175" y="127" class="t-mono" fill="#94A3B8">8 modules · w=1 · 0 cycles</text>
 
   <rect x="56" y="152" width="290" height="56" rx="8" fill="#EFF6FF" stroke="#BFDBFE"/>

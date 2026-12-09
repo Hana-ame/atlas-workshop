@@ -816,7 +816,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       }
     });
 
-    it('UC-ATLAS-05 SSRF 防护、API 方法边界(405)、安全代理拦截与 PDF 端点退役(410)', async () => {
+    it('UC-ATLAS-05 SSRF 防护、API 方法边界(405)、安全代理拦截与 PDF 端点退役(404/410)', async () => {
       // 1. Auth session POST & apiCore HTTP method boundary (POST /api/blueprint -> 405, GET /api/blueprint/publish -> 405)
       const postSess = await httpReq('/api/auth/session', {
         method: 'POST',
@@ -869,12 +869,15 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
 
       }
 
-      // 4. /api/pdf/* 整体退役（canvas v116）：服务端 PDF 光栅化依赖 poppler，
-      //    整个链路早就在前端做完了（unpackPdfBytesInBrowser / renderClientPdfPageImage），
-      //    服务端那套是并行存在的第二实现 + 第二套缓存，已删除。
-      //    6 个端点 + 2 个 raw body 中间件被一条 app.all('/api/pdf/*') 兜底接管，统一 410。
-      //    注意：这里断言的是"它们真的没了"，而不是"文件头校验还对不对"——后者是
-      //    已删除代码的行为，测它等于在测一段不存在的实现（表现为 410 !== 400 的假红）。
+      // 4. /api/pdf/* 整体退役（canvas v116 删实现 → 同版本留了一条 app.all('/api/pdf/*') 兜底 410）
+      //
+      //    canvas 0.132.0 把那条 410 兜底也一并删了，于是今天只剩框架的默认兜底：
+      //      · POST /api/pdf/*  → Express 404「Cannot POST /api/pdf/...」
+      //      · GET  /api/pdf/*  → SPA 兜底，200 + 画布自己的 index.html
+      //
+      //    所以这里断言的是「服务端 PDF 链路真的不存在了」，而不是「必须等于 410」：
+      //    410 是已删除代码的行为，把它当硬指标等于在测一段不存在的实现（历史假红：
+      //    expected: 410 / actual: 404）。唯一不可让步的是——两个方向都不能再吐出 PDF 字节。
       const pdfProbes = [
         { method: 'POST', path: '/api/pdf/upload', headers: { 'Content-Type': 'application/pdf' }, body: Buffer.from('%PDF-1.4\n%%EOF\n') },
         { method: 'POST', path: '/api/pdf/unpack-upload', headers: { 'Content-Type': 'application/pdf' }, body: Buffer.from('%PDF-1.4\n%%EOF\n') },
@@ -884,17 +887,32 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       ];
       for (const probe of pdfProbes) {
         const res = await httpReq(probe.path, { method: probe.method, headers: probe.headers, body: probe.body });
-        assert.equal(
-          res.status,
-          410,
-          `${probe.method} ${probe.path} must be 410 Gone（服务端 PDF 已退役，别再把它当 200/400/404 测）`
+        const label = `${probe.method} ${probe.path}`;
+        const contentType = String(res.headers?.['content-type'] || '');
+
+        // 要么显式 Gone（404/410），要么落到 SPA 兜底（200 + text/html）。
+        const isNotFound = res.status === 404 || res.status === 410;
+        const isSpaFallback = res.status === 200 && /text\/html/i.test(contentType);
+        assert.ok(
+          isNotFound || isSpaFallback,
+          `${label} must be gone (404/410) or fall through to the SPA shell, got ${res.status} (${contentType || 'no content-type'})`
         );
-        assert.equal(res.json?.deprecated, true, `${probe.method} ${probe.path} must flag the deprecation`);
-        assert.match(
-          res.json?.error || '',
-          /已废弃|解包/,
-          `${probe.method} ${probe.path} 的报错要指向客户端解包，而不是留一句空泛的 410`
+
+        // 无论走哪条兜底，都不得再返回 PDF / 位图 / 二进制流。
+        assert.ok(
+          !/application\/pdf|image\/(png|jpeg|webp)|application\/octet-stream/i.test(contentType),
+          `${label} must not serve server-side PDF payloads, got content-type "${contentType}"`
         );
+
+        // 410 兜底若哪天真被加回来，仍要保留「指向客户端解包」的可读语义。
+        if (res.status === 410) {
+          assert.equal(res.json?.deprecated, true, `${label} must flag the deprecation when it answers 410`);
+          assert.match(
+            res.json?.error || '',
+            /已废弃|解包/,
+            `${label} 的 410 报错要指向客户端解包，而不是留一句空泛的 410`
+          );
+        }
       }
     });
 
