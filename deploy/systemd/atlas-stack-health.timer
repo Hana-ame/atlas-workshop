@@ -3,7 +3,7 @@
 
 [Unit]
 Description=Atlas workshop container health watchdog
-Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/README.md
 After=atlas-stack-compose.service
 
 [Timer]

@@ -22,7 +22,7 @@ test('LOCK-2: nginx.conf routes /admin through git-gateway with rate limiting an
   assert.match(ng, /zone=git_admin_zone:2m\s+rate=10r\/m/);
   // git-gateway v3.3.0 起 /admin 是正式命名空间：根 /admin 与 owner 下的 /admin
   // 都必须转给网关并吃限流；把它们写成 return 410 会把管理页整页打死。
-  const rootAdminAt = ng.indexOf('location ~* "^/admin(/|$)"');
+  const rootAdminAt = ng.indexOf('location ~* "^(?:/__GIT_OWNER__)?/admin(/|$)"');
   assert.ok(rootAdminAt >= 0, 'root /admin must route to git-gateway');
   const rootAdminBlock = ng.slice(rootAdminAt, rootAdminAt + 500);
   assert.match(rootAdminBlock, /limit_req\s+zone=git_admin_zone/, 'root /admin must be rate limited');

@@ -96,7 +96,7 @@ jobs:
         run: |
           node scripts/ci-env-contract.mjs
           node scripts/ci-architecture-orthogonality.mjs --profile atlas-workshop --root .
-          node --test tests/hostLauncher.test.mjs tests/v4Locks.test.mjs tests/auditLocks.test.mjs
+          node --test tests/hostLauncher.test.mjs tests/v4Locks.test.mjs tests/auditLocks.test.mjs tests/readme-facts.test.mjs
 
       - name: Cross-repo 5-repo orthogonality gate & SSE/MCP protocol contract
         run: |

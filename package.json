@@ -4,7 +4,7 @@
     "node": ">=18.17.0"
   },
   "private": true,
-  "version": "1.8.9",
+  "version": "1.8.10",
   "type": "commonjs",
   "scripts": {
     "test": "node --test tests/hostLauncher.test.mjs",
@@ -13,7 +13,8 @@
     "test:boundaries": "node --test tests/boundaries.test.mjs",
     "test:contract": "node scripts/ci-env-contract.mjs",
     "test:mutation": "node scripts/security-mutations.mjs",
-    "test:protocol": "node --test tests/protocolContract.test.mjs"
+    "test:protocol": "node --test tests/protocolContract.test.mjs",
+    "test:facts": "node --test tests/readme-facts.test.mjs"
   },
   "devDependencies": {
     "ws": "^8.18.0"

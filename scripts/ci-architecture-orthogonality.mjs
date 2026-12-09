@@ -37,7 +37,7 @@ export const REPO_PROFILES = {
   'atlas-workshop': {
     lang: 'js',
     maxNonRouterFanOut: 3,
-    routers: ['scripts/host-launcher'],
+    routers: ['scripts/start-host-pi-runner'],
     primitives: [],
     legacyRatchet: {},
   },
@@ -73,12 +73,13 @@ export const REPO_PROFILES = {
       'server/gate/authRoutes', 'server/routes/roomRoutes', 'server/routes/agentRoutes',
     ],
     primitives: [
-      'src/core/types', 'src/core/roomPath', 'src/core/runtimeConfig',
+      'src/core/types', 'src/core/roomPath', 'src/core/boundarySchemas', 'src/core/runtimeConfig',
       'src/core/theme', 'src/core/crdt', 'src/core/edgePath',
       'src/core/scriptAudit', 'src/core/rpcBinaryFrame', 'src/core/canvasHost',
       'src/core/mediaHelper', 'src/core/placement', 'src/core/viewportCulling', 'src/core/edgeGraph',
       'server/authSession', 'server/gate', 'server/gate/authSession',
       'server/envUtils', 'server/s3StorageClient', 'src/core/apiCore',
+      'src/components/CanvasWorkspaceContext',
     ],
     // Backend router peer edge ratchet (server/roomServer -> server/fileStore)
     allowedPeerEdges: [['server/roomServer', 'server/fileStore']],

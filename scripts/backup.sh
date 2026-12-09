@@ -1,13 +1,13 @@
 #!/usr/bin/env sh
 # Lightweight hot backup for Atlas Workshop /data volume (excludes transient .tmp-* files).
 # Automatically performs online SQLite `.backup` snapshots for any `tier.db` WAL database found.
-# Usage (v1.6.0 Full-Split named volumes):
-#   Backup a local directory: DATA_DIR=./data ./scripts/backup.sh ./backups
-#   Backup a non-SQLite Docker volume:
-#     docker run --rm -v atlas_data:/data:ro -v "$(pwd)/backups:/backups" -v "$(pwd)/scripts/backup.sh:/backup.sh:ro" alpine:3.21 sh /backup.sh /backups
-#   Backup a SQLite WAL volume (e.g. s3_data — mount rw so sqlite3 .backup can mmap -shm safely):
-#     docker run --rm -v s3_data:/data -v "$(pwd)/backups:/backups" -v "$(pwd)/scripts/backup.sh:/backup.sh:ro" alpine:3.21 sh -c "apk add --no-cache sqlite >/dev/null && sh /backup.sh /backups"
-#   Core 4 volumes:           atlas_data, gitgw_data, s3_data, pi_runner_data
+# Usage (explicit host *_HOST_*_DIR bind-mounts, zero Docker named volumes):
+#   Backup a local host bind-mount directory directly:
+#     DATA_DIR="${ATLAS_HOST_DATA_DIR:-./data/atlas}" ./scripts/backup.sh ./backups
+#   Backup s3proxy host directory with SQLite WAL online snapshot (mount rw so sqlite3 .backup can mmap -shm safely):
+#     docker run --rm -v "${S3_HOST_DATA_DIR:-$(pwd)/data/s3}:/data" -v "$(pwd)/backups:/backups" -v "$(pwd)/scripts/backup.sh:/backup.sh:ro" alpine:3.21 sh -c "apk add --no-cache sqlite >/dev/null && sh /backup.sh /backups"
+#   Core 4 host bind-mount dirs: ATLAS_HOST_DATA_DIR, GITGW_HOST_DATA_DIR, S3_HOST_DATA_DIR, PI_HOST_DATA_DIR
+#   Restore counterpart:         ./scripts/restore.sh <archive.tar.gz> <target_dir> [--dry-run]
 set -eu
 
 DATA_DIR="${DATA_DIR:-/data}"

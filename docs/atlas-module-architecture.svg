@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 960" width="1400" height="960">
+
+  <defs>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0891B2"/>
+    </marker>
+    <style>
+      .t-title { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 24px; font-weight: 700; fill: #0F172A; }
+      .t-sub { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #475569; }
+      .t-h2 { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 700; fill: #0F172A; }
+      .t-h3 { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 700; fill: #1E293B; }
+      .t-body { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 400; fill: #334155; }
+      .t-muted { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; font-weight: 400; fill: #64748B; }
+      .t-mono { font-family: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; font-weight: 500; fill: #334155; }
+      .t-badge { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; font-weight: 600; }
+    </style>
+  </defs>
+
+  <rect width="1400" height="960" fill="#F8FAFC"/>
+  <rect x="0" y="0" width="1400" height="84" fill="#FFFFFF"/>
+  <line x1="0" y1="84" x2="1400" y2="84" stroke="#E2E8F0"/>
+  <text x="36" y="38" class="t-title">Atlas 五仓生态 · 模块分层与协议拓扑图</text>
+  <text x="36" y="64" class="t-sub">展示 5 个仓库的内部模块分层、静态树宽 (w)、路由器软上限 (≤1,200 行) 与跨仓协议边界（全部 0 循环依赖、0 门禁违规）</text>
+
+  <!-- Legend -->
+  <rect x="970" y="26" width="12" height="12" rx="2" fill="#2563EB"/>
+  <text x="988" y="36" class="t-muted">Router 编排层</text>
+  <rect x="1080" y="26" width="12" height="12" rx="2" fill="#DC2626"/>
+  <text x="1098" y="36" class="t-muted">Gate 安全层</text>
+  <rect x="1180" y="26" width="12" height="12" rx="2" fill="#059669"/>
+  <text x="1198" y="36" class="t-muted">Core/Feature 层</text>
+  <rect x="1296" y="26" width="12" height="12" rx="2" fill="#64748B"/>
+  <text x="1314" y="36" class="t-muted">Leaf 原语</text>
+
+  <!-- TOP LAYER: atlas-workshop -->
+  <rect x="36" y="106" width="1328" height="118" rx="12" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#shadow)"/>
+  <rect x="36" y="106" width="1328" height="32" rx="12" fill="#0F172A"/>
+  <rect x="36" y="126" width="1328" height="12" fill="#0F172A"/>
+  <text x="54" y="127" class="t-h3" fill="#FFFFFF">atlas-workshop (v1.8.10) · 统一网关、Compose 编排与跨仓架构门禁</text>
+  <text x="1175" y="127" class="t-mono" fill="#94A3B8">8 modules · w=1 · 0 cycles</text>
+
+  <rect x="56" y="152" width="290" height="56" rx="8" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="70" y="173" class="t-h3" fill="#1D4ED8">Nginx 反向代理网关</text>
+  <text x="70" y="193" class="t-mono">/  /api/*  /ws/*  /pi/*  /fn/*  /&lt;OWNER&gt;/*  /&lt;BUCKET&gt;/*</text>
+
+  <rect x="366" y="152" width="310" height="56" rx="8" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <text x="380" y="173" class="t-h3" fill="#15803D">Docker Compose 3 模式编排</text>
+  <text x="380" y="193" class="t-body">8 服务单前缀隔离 · 0 env_file · 显式 Bind-Mount</text>
+
+  <rect x="696" y="152" width="315" height="56" rx="8" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="710" y="173" class="t-h3" fill="#B91C1C">CI 架构正交与配置契约门禁</text>
+  <text x="710" y="193" class="t-mono">ci-architecture-orthogonality · ci-env-contract</text>
+
+  <rect x="1031" y="152" width="313" height="56" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1045" y="173" class="t-h3" fill="#334155">运维与宿主机启动工具</text>
+  <text x="1045" y="193" class="t-body">hostLauncher · backup.sh · cold-start · smoke</text>
+
+  <!-- MIDDLE LAYER: atlas-hybrid-canvas -->
+  <rect x="36" y="264" width="1328" height="270" rx="12" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="36" y="264" width="1328" height="34" rx="12" fill="#1D4ED8"/>
+  <rect x="36" y="286" width="1328" height="12" fill="#1D4ED8"/>
+  <text x="54" y="286" class="t-h3" fill="#FFFFFF">atlas-hybrid-canvas (v0.132.0) · 协作画布前端 + Node/WS/MCP 后端</text>
+  <text x="1115" y="286" class="t-mono" fill="#DBEAFE">126 modules · w=8 · App.tsx 1,141L</text>
+
+  <!-- Frontend Sub-boxes -->
+  <rect x="56" y="314" width="300" height="202" rx="8" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="70" y="336" class="t-h3" fill="#1D4ED8">前端编排 &amp; 壳层 (src/components)</text>
+  <text x="70" y="358" class="t-mono">• App.tsx (Router, 1,141L ≤ 1,200)</text>
+  <text x="70" y="378" class="t-mono">• CanvasWorkspaceContext (Leaf, 0 dep)</text>
+  <text x="70" y="398" class="t-body">• 零 Props 壳层：TopBar / SideDrawers /</text>
+  <text x="80" y="416" class="t-body">ModalsOverlay (仅消费低频 UI + Actions)</text>
+  <text x="70" y="438" class="t-body">• Inspector / History / Search / Trust 弹窗</text>
+  <text x="70" y="460" class="t-body">• Hooks: Toolbar / History / Edge / IO /</text>
+  <text x="80" y="478" class="t-body">Collab / OverlaySync / Shortcuts</text>
+  <text x="70" y="500" class="t-muted">高频 rfNodes/rfEdges 留在 ReactFlow 局部</text>
+
+  <rect x="372" y="314" width="305" height="202" rx="8" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <text x="386" y="336" class="t-h3" fill="#15803D">画布渲染 &amp; 积木 (src/canvas)</text>
+  <text x="386" y="358" class="t-body">• WidgetNode + AnnotationNode + Resizer</text>
+  <text x="386" y="378" class="t-body">• ControllableEdge (Catmull-Rom 控制点)</text>
+  <text x="386" y="398" class="t-body">• ChunkUnderlayCanvas (512px 分块离屏)</text>
+  <text x="386" y="418" class="t-body">• contentBlockRegistry 积木注册表：</text>
+  <text x="396" y="438" class="t-body">Image / Video / PDF / Slider / Pad2D /</text>
+  <text x="396" y="456" class="t-body">ApiPoller / PiAgent / Elyfn / GitGateway /</text>
+  <text x="396" y="474" class="t-body">EsmPluginBlock (Cordis)</text>
+  <text x="386" y="500" class="t-muted">按需懒加载 chunk，首屏主包 118 KB gz</text>
+
+  <rect x="693" y="314" width="320" height="202" rx="8" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <text x="707" y="336" class="t-h3" fill="#15803D">同构核心 &amp; 沙箱引擎 (src/core)</text>
+  <text x="707" y="358" class="t-body">• CRDT 字段级 LWW 合并 + LayeredStore</text>
+  <text x="707" y="378" class="t-body">• apiCore (浏览器 IndexedDB 与后端同构)</text>
+  <text x="707" y="398" class="t-body">• agentOps + DAG 拓扑校验 + 语义边流</text>
+  <text x="707" y="418" class="t-body">• Web Worker 脚本沙箱 + scriptAudit</text>
+  <text x="707" y="438" class="t-body">• ChunkManager + 3-Ring 视口裁剪</text>
+  <text x="707" y="458" class="t-body">• piMuxStream SSE + RoomClient + WebRTC</text>
+  <text x="707" y="478" class="t-body">• proxySecurity / urlSafety / remoteBlueprint</text>
+  <text x="707" y="500" class="t-muted">纯 TypeScript 核心，零 DOM 强耦合</text>
+
+  <rect x="1029" y="314" width="315" height="202" rx="8" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="1043" y="336" class="t-h3" fill="#B91C1C">Node 服务端 &amp; 安全门 (server/)</text>
+  <text x="1043" y="358" class="t-mono">• server.ts (HTTP/WS 装配路由)</text>
+  <text x="1043" y="378" class="t-body">• roomServer (房间同步 + rev 钳位 + 信令)</text>
+  <text x="1043" y="398" class="t-body">• mcpServer.ts (stdio MCP JSON-RPC)</text>
+  <text x="1043" y="418" class="t-body">• agentRoutes (Agent Ops HTTP API)</text>
+  <text x="1043" y="438" class="t-body">• fileStore (原子落盘 + 版本历史 + LRU)</text>
+  <text x="1043" y="458" class="t-body">• s3StorageClient (SigV4 流式读写)</text>
+  <text x="1043" y="478" class="t-body">• Gate: sessionAuth / trustedProxy / CSP</text>
+  <text x="1043" y="500" class="t-muted">esbuild 产出 server.mjs &amp; mcp-server.mjs</text>
+
+  <!-- Protocol arrows from workshop -> canvas & canvas -> bottom 3 services -->
+  <line x1="200" y1="224" x2="200" y2="262" stroke="#2563EB" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <text x="210" y="248" class="t-mono" fill="#2563EB">HTTP / WS / Static</text>
+
+  <line x1="260" y1="534" x2="260" y2="594" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)"/>
+  <rect x="130" y="550" width="260" height="22" rx="4" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="260" y="565" text-anchor="middle" class="t-mono" fill="#065F46">SSE /pi/* · MCP JSON-RPC · /fn/*</text>
+
+  <line x1="700" y1="534" x2="700" y2="594" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrow-purple)"/>
+  <rect x="580" y="550" width="240" height="22" rx="4" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text x="700" y="565" text-anchor="middle" class="t-mono" fill="#5B21B6">零前缀 /&lt;GIT_OWNER&gt;/* · X-Patch-Key</text>
+
+  <line x1="1140" y1="534" x2="1140" y2="594" stroke="#0891B2" stroke-width="2" marker-end="url(#arrow-cyan)"/>
+  <rect x="1020" y="550" width="240" height="22" rx="4" fill="#ECFEFF" stroke="#A5F3FC"/>
+  <text x="1140" y="565" text-anchor="middle" class="t-mono" fill="#155E75">S3 SigV4 Stream / Multipart</text>
+
+  <!-- BOTTOM LAYER: 3 Backend Services -->
+  <!-- 1. pi-runner -->
+  <rect x="36" y="598" width="430" height="280" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="36" y="598" width="430" height="34" rx="12" fill="#059669"/>
+  <rect x="36" y="620" width="430" height="12" fill="#059669"/>
+  <text x="54" y="620" class="t-h3" fill="#FFFFFF">pi-runner (v1.5.11) · Agent 网关 &amp; /fn/*</text>
+  <text x="322" y="620" class="t-mono" fill="#D1FAE5">48 mods · w=4</text>
+
+  <rect x="54" y="646" width="394" height="44" rx="6" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="66" y="665" class="t-mono" fill="#1D4ED8">Router: src/server.js (1,129L ≤ 1,200)</text>
+  <text x="66" y="682" class="t-muted">子路由: adminRoutes · runRoutes · uiPageRoutes (0 dep)</text>
+
+  <rect x="54" y="700" width="190" height="82" rx="6" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <text x="66" y="720" class="t-h3" fill="#15803D">Agent 会话与驱动</text>
+  <text x="66" y="739" class="t-body">• 12-CLI streamJsonAdapters</text>
+  <text x="66" y="757" class="t-body">• sessionRegistry + LRU</text>
+  <text x="66" y="775" class="t-body">• acpBridge + traceTracker</text>
+
+  <rect x="256" y="700" width="192" height="82" rx="6" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="268" y="720" class="t-h3" fill="#B45309">/fn/* FaaS 与桥接</text>
+  <text x="268" y="739" class="t-body">• fnWorkerPool (fork/bwrap)</text>
+  <text x="268" y="757" class="t-body">• fnJobStore + CJS scope</text>
+  <text x="268" y="775" class="t-body">• dshBridge + workspaceTools</text>
+
+  <rect x="54" y="792" width="394" height="70" rx="6" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="66" y="812" class="t-h3" fill="#B91C1C">Gate 安全层 &amp; Leaf 原语</text>
+  <text x="66" y="831" class="t-body">• src/gate/auth.js (IPv6 CIDR + 渐进锁定 + exec/admin 隔离)</text>
+  <text x="66" y="850" class="t-body">• toolPathUtils (realpath 防逃逸) · PI_OWN_SECRET_KEYS 剥离</text>
+
+  <!-- 2. git-gateway -->
+  <rect x="486" y="598" width="428" height="280" rx="12" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="486" y="598" width="428" height="34" rx="12" fill="#7C3AED"/>
+  <rect x="486" y="620" width="428" height="12" fill="#7C3AED"/>
+  <text x="504" y="620" class="t-h3" fill="#FFFFFF">git-gateway (v3.4.9) · 受控 Git 网关</text>
+  <text x="772" y="620" class="t-mono" fill="#EDE9FE">18 mods · w=3</text>
+
+  <rect x="504" y="646" width="392" height="44" rx="6" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="516" y="665" class="t-mono" fill="#1D4ED8">Entry: index.js + src/app.js</text>
+  <text x="516" y="682" class="t-muted">单实例 GITGW_OWNER 命名空间隔离 + Admin UI</text>
+
+  <rect x="504" y="700" width="392" height="82" rx="6" fill="#F5F3FF" stroke="#DDD6FE"/>
+  <text x="516" y="720" class="t-h3" fill="#5B21B6">核心 Git 作业与状态</text>
+  <text x="516" y="739" class="t-body">• Bare 裸仓缓存 + 并发引用计数防驱逐 + worktree 清理</text>
+  <text x="516" y="757" class="t-body">• PatchKeyStore (JSON/文本热重载 + 仓库作用域 + 昵称绑定)</text>
+  <text x="516" y="775" class="t-body">• ContentStore (异步 inode 文件锁 + 损坏隔离) + PR CI 缓存</text>
+
+  <rect x="504" y="792" width="392" height="70" rx="6" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="516" y="812" class="t-h3" fill="#B91C1C">Gate 安全层</text>
+  <text x="516" y="831" class="t-body">• 禁改路径表 (CI 投毒/gitlink 160000 拦截) · Cookie 剥离</text>
+  <text x="516" y="850" class="t-body">• adminGuard / patchAuthGuard 隔离 + IPv6/NAT64 SSRF 拦截</text>
+
+  <!-- 3. s3proxy -->
+  <rect x="934" y="598" width="430" height="280" rx="12" fill="#FFFFFF" stroke="#67E8F9" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="934" y="598" width="430" height="34" rx="12" fill="#0891B2"/>
+  <rect x="934" y="620" width="430" height="12" fill="#0891B2"/>
+  <text x="952" y="620" class="t-h3" fill="#FFFFFF">s3proxy (v1.0.6, Go) · 冷热分层 S3 存储</text>
+  <text x="1230" y="620" class="t-mono" fill="#CFFAFE">9 pkgs · w=3</text>
+
+  <rect x="952" y="646" width="394" height="44" rx="6" fill="#EFF6FF" stroke="#BFDBFE"/>
+  <text x="964" y="665" class="t-mono" fill="#1D4ED8">Entry: cmd/s3-proxy &amp; cmd/s3-store</text>
+  <text x="964" y="682" class="t-muted">internal/api (S3 REST + Chunked + Multipart + CORS)</text>
+
+  <rect x="952" y="700" width="394" height="82" rx="6" fill="#ECFEFF" stroke="#A5F3FC"/>
+  <text x="964" y="720" class="t-h3" fill="#0E7490">分层与持久化引擎</text>
+  <text x="964" y="739" class="t-body">• internal/tier: Hot/Cold 分层调度 + 故障注入恢复</text>
+  <text x="964" y="757" class="t-body">• internal/store: 原子写入 + Multipart 分片装配</text>
+  <text x="964" y="775" class="t-body">• 49 个 internal 文件，严格单向依赖 DAG</text>
+
+  <rect x="952" y="792" width="394" height="70" rx="6" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="964" y="812" class="t-h3" fill="#B91C1C">Gate 安全层</text>
+  <text x="964" y="831" class="t-body">• internal/gate: SigV4 签名鉴权 + 常量时间比对</text>
+  <text x="964" y="850" class="t-body">• Webhook SSRF 拦截 + XML 请求体硬限额 + 速率限制</text>
+
+  <!-- Footer summary -->
+  <rect x="36" y="896" width="1328" height="44" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="56" y="923" class="t-body" fill="#334155">架构指标汇总：五仓全部满足静态树宽 w ≤ 8（失控红线 w ≥ 20）、非路由器扇出 cap ≤ 3、路由器软上限 ≤ 1,200 行、跨仓协议由 golden fixture 锁定。</text>
+</svg>

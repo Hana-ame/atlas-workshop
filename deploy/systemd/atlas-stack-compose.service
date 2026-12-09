@@ -3,7 +3,7 @@
 
 [Unit]
 Description=Atlas workshop container (ensure healthy after host services)
-Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/README.md
 After=atlas-host-pi-runner.service docker.service
 Wants=atlas-host-pi-runner.service docker.service
 Requires=docker.service

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 
 // Windows 上 new URL(import.meta.url).pathname 会拼出 /C:/... 这种坏路径，
 // 必须走 fileURLToPath，否则本文件在本地一律 ENOENT 而不是真的断言失败。
@@ -141,4 +143,68 @@ test('AUDIT-LOCK-4: 冷启动脚本真的被 CI 执行，且「全停」停的�
     !lockLine.includes('/tmp/'),
     'flock 锁文件不能落在 /tmp：atlas-stack-compose 与 atlas-stack-health 都有 PrivateTmp=yes'
   );
+});
+
+test('AUDIT-LOCK-5: git.* vhost rate-limits both /admin and /<GIT_OWNER>/admin', () => {
+  const conf = fs.readFileSync(path.join(ROOT, 'config/nginx.conf'), 'utf8');
+  assert.ok(
+    conf.includes('location ~* "^(?:/__GIT_OWNER__)?/admin(/|$)"'),
+    'git.* vhost must rate-limit owner-prefixed /admin path as well'
+  );
+});
+
+test('AUDIT-LOCK-6: restore.sh rejects escaping symlinks/hardlinks via tar -tvzf and uses --no-same-owner', () => {
+  const restoreSh = readNorm('scripts/restore.sh');
+  assert.ok(restoreSh.includes('tar -tvzf'), 'restore.sh must inspect archive metadata with tar -tvzf');
+  assert.ok(restoreSh.includes('--no-same-owner'), 'restore.sh must use --no-same-owner when supported by tar');
+
+  // Functional drill on POSIX hosts with sh + tar
+  if (process.platform === 'win32') return;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-restore-audit-'));
+  try {
+    const restoreScript = path.join(ROOT, 'scripts/restore.sh');
+
+    // Case A: absolute symlink -> must be rejected
+    const absSrc = path.join(tmp, 'abs-src');
+    fs.mkdirSync(absSrc);
+    fs.symlinkSync('/etc/passwd', path.join(absSrc, 'evil-abs'));
+    const absTar = path.join(tmp, 'abs.tar.gz');
+    assert.equal(spawnSync('tar', ['-czf', absTar, '-C', absSrc, '.']).status, 0);
+    const absRes = spawnSync('sh', [restoreScript, absTar, path.join(tmp, 'out-abs')], { encoding: 'utf8' });
+    assert.notEqual(absRes.status, 0, 'restore.sh must reject archive containing absolute symlink');
+
+    // Case B: relative escaping symlink -> must be rejected
+    const relSrc = path.join(tmp, 'rel-src');
+    fs.mkdirSync(path.join(relSrc, 'sub'), { recursive: true });
+    fs.symlinkSync('../../outside', path.join(relSrc, 'sub', 'evil-rel'));
+    const relTar = path.join(tmp, 'rel.tar.gz');
+    assert.equal(spawnSync('tar', ['-czf', relTar, '-C', relSrc, '.']).status, 0);
+    const relRes = spawnSync('sh', [restoreScript, relTar, path.join(tmp, 'out-rel')], { encoding: 'utf8' });
+    assert.notEqual(relRes.status, 0, 'restore.sh must reject archive containing escaping relative symlink');
+
+    // Case C: hardlink -> must be rejected
+    const hlSrc = path.join(tmp, 'hl-src');
+    fs.mkdirSync(hlSrc);
+    fs.writeFileSync(path.join(hlSrc, 'a.txt'), 'hello');
+    fs.linkSync(path.join(hlSrc, 'a.txt'), path.join(hlSrc, 'b.txt'));
+    const hlTar = path.join(tmp, 'hl.tar.gz');
+    assert.equal(spawnSync('tar', ['-czf', hlTar, '-C', hlSrc, '.']).status, 0);
+    const hlRes = spawnSync('sh', [restoreScript, hlTar, path.join(tmp, 'out-hl')], { encoding: 'utf8' });
+    assert.notEqual(hlRes.status, 0, 'restore.sh must reject archive containing hardlinks');
+
+    // Case D: normal files + safe in-bounds relative symlink -> must succeed
+    const okSrc = path.join(tmp, 'ok-src');
+    fs.mkdirSync(path.join(okSrc, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(okSrc, 'data.txt'), 'safe-payload');
+    fs.symlinkSync('../data.txt', path.join(okSrc, 'sub', 'safe-link'));
+    const okTar = path.join(tmp, 'ok.tar.gz');
+    assert.equal(spawnSync('tar', ['-czf', okTar, '-C', okSrc, '.']).status, 0);
+    const okOut = path.join(tmp, 'out-ok');
+    const okRes = spawnSync('sh', [restoreScript, okTar, okOut], { encoding: 'utf8' });
+    assert.equal(okRes.status, 0, `restore.sh should accept safe archive, stderr: ${okRes.stderr}`);
+    assert.equal(fs.readFileSync(path.join(okOut, 'data.txt'), 'utf8'), 'safe-payload');
+    assert.equal(fs.readlinkSync(path.join(okOut, 'sub', 'safe-link')), '../data.txt');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

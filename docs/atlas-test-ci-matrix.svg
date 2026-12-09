@@ -1,0 +1,251 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 920" width="1400" height="920">
+
+  <defs>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0891B2"/>
+    </marker>
+    <style>
+      .t-title { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 24px; font-weight: 700; fill: #0F172A; }
+      .t-sub { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #475569; }
+      .t-h2 { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 700; fill: #0F172A; }
+      .t-h3 { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 700; fill: #1E293B; }
+      .t-body { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 400; fill: #334155; }
+      .t-muted { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; font-weight: 400; fill: #64748B; }
+      .t-mono { font-family: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; font-weight: 500; fill: #334155; }
+      .t-badge { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11px; font-weight: 600; }
+    </style>
+  </defs>
+
+<rect width="1400" height="920" fill="#F8FAFC"/>
+<rect x="0" y="0" width="1400" height="84" fill="#FFFFFF"/>
+<line x1="0" y1="84" x2="1400" y2="84" stroke="#E2E8F0"/>
+<text x="36" y="38" class="t-title">Atlas 五仓生态 · 测试防线与 CI 验证矩阵</text>
+<text x="36" y="64" class="t-sub">6 层纵深验证体系 × 5 个仓库，区分「沙箱本机已实跑绿灯」与「需 Go / Docker / 浏览器由 GitHub Actions 执行」</text>
+<rect x="945" y="28" width="132" height="26" rx="13" fill="#DCFCE7"/>
+<text x="1011" y="45" text-anchor="middle" class="t-badge" fill="#166534">✓ 本机实跑通过</text>
+<rect x="1087" y="28" width="140" height="26" rx="13" fill="#FEF3C7"/>
+<text x="1157" y="45" text-anchor="middle" class="t-badge" fill="#92400E">☁ CI 环境执行</text>
+<rect x="1237" y="28" width="126" height="26" rx="13" fill="#F1F5F9"/>
+<text x="1300" y="45" text-anchor="middle" class="t-badge" fill="#64748B">— 不适用/已覆盖</text>
+<rect x="36" y="102" width="254" height="74" rx="10" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+<rect x="36" y="102" width="5" height="74" rx="2" fill="#059669"/>
+<text x="56" y="135" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" fill="#059669">414+</text>
+<text x="146" y="130" class="t-h3">本机实跑通过用例</text>
+<text x="146" y="152" class="t-muted">276 + 70 + 39 + 29</text>
+<rect x="304" y="102" width="254" height="74" rx="10" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+<rect x="304" y="102" width="5" height="74" rx="2" fill="#0891B2"/>
+<text x="324" y="135" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" fill="#0891B2">150</text>
+<text x="414" y="130" class="t-h3">Go 单元测试函数</text>
+<text x="414" y="152" class="t-muted">s3proxy (CI 执行)</text>
+<rect x="572" y="102" width="254" height="74" rx="10" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+<rect x="572" y="102" width="5" height="74" rx="2" fill="#2563EB"/>
+<text x="592" y="135" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" fill="#2563EB">31</text>
+<text x="682" y="130" class="t-h3">契约与冒烟断言</text>
+<text x="682" y="152" class="t-muted">20 smoke + 11 env</text>
+<rect x="840" y="102" width="254" height="74" rx="10" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+<rect x="840" y="102" width="5" height="74" rx="2" fill="#DC2626"/>
+<text x="860" y="135" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" fill="#DC2626">22</text>
+<text x="950" y="130" class="t-h3">安全变异体</text>
+<text x="950" y="152" class="t-muted">6 + 7 + 7 + 2</text>
+<rect x="1108" y="102" width="254" height="74" rx="10" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#shadow)"/>
+<rect x="1108" y="102" width="5" height="74" rx="2" fill="#7C3AED"/>
+<text x="1128" y="135" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" fill="#7C3AED">5 / 5</text>
+<text x="1218" y="130" class="t-h3">架构正交门禁</text>
+<text x="1218" y="152" class="t-muted">0 环 · 0 错 · 0 膨胀</text>
+<rect x="36" y="196" width="192" height="50" rx="8" fill="#0F172A"/>
+<text x="132" y="226" text-anchor="middle" class="t-h3" fill="#FFFFFF">验证层级 / 维度</text>
+<rect x="236" y="196" width="222" height="50" rx="8" fill="#2563EB"/>
+<text x="347.0" y="218" text-anchor="middle" class="t-h3" fill="#FFFFFF">atlas-hybrid-canvas</text>
+<text x="347.0" y="236" text-anchor="middle" class="t-mono" fill="#E2E8F0">v0.132.0 · TS/Node</text>
+<rect x="466" y="196" width="222" height="50" rx="8" fill="#059669"/>
+<text x="577.0" y="218" text-anchor="middle" class="t-h3" fill="#FFFFFF">pi-runner</text>
+<text x="577.0" y="236" text-anchor="middle" class="t-mono" fill="#E2E8F0">v1.5.11 · Node ESM</text>
+<rect x="696" y="196" width="222" height="50" rx="8" fill="#7C3AED"/>
+<text x="807.0" y="218" text-anchor="middle" class="t-h3" fill="#FFFFFF">git-gateway</text>
+<text x="807.0" y="236" text-anchor="middle" class="t-mono" fill="#E2E8F0">v3.4.9 · Node ESM</text>
+<rect x="926" y="196" width="222" height="50" rx="8" fill="#0891B2"/>
+<text x="1037.0" y="218" text-anchor="middle" class="t-h3" fill="#FFFFFF">s3proxy</text>
+<text x="1037.0" y="236" text-anchor="middle" class="t-mono" fill="#E2E8F0">v1.0.6 · Go</text>
+<rect x="1156" y="196" width="222" height="50" rx="8" fill="#334155"/>
+<text x="1267.0" y="218" text-anchor="middle" class="t-h3" fill="#FFFFFF">atlas-workshop</text>
+<text x="1267.0" y="236" text-anchor="middle" class="t-mono" fill="#E2E8F0">v1.8.10 · Ops/CI</text>
+<rect x="36" y="256" width="192" height="98" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="50" y="310" class="t-h3" fill="#0F172A">L1 语法 / 类型 / 构建</text>
+<rect x="236" y="256" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="246" y="266" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="298" y="280" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="248" y="310" class="t-h3" fill="#1E293B">tsc --noEmit (0 err)</text>
+<text x="248" y="332" class="t-muted">Vite 1,791 mods + esbuild</text>
+<rect x="466" y="256" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="476" y="266" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="528" y="280" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="478" y="310" class="t-h3" fill="#1E293B">node --check 全量</text>
+<text x="478" y="332" class="t-muted">零外部依赖 (18/20/22)</text>
+<rect x="696" y="256" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="706" y="266" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="758" y="280" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="708" y="310" class="t-h3" fill="#1E293B">node --check 全量</text>
+<text x="708" y="332" class="t-muted">零外部依赖</text>
+<rect x="926" y="256" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#FDE68A"/>
+<rect x="936" y="266" width="104" height="20" rx="10" fill="#FEF3C7"/>
+<text x="988" y="280" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#92400E">☁ GitHub Actions</text>
+<text x="938" y="310" class="t-h3" fill="#1E293B">go vet / go build</text>
+<text x="938" y="332" class="t-muted">CI: Go 工具链执行</text>
+<rect x="1156" y="256" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="1166" y="266" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="1218" y="280" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="1168" y="310" class="t-h3" fill="#1E293B">ci-env-contract</text>
+<text x="1168" y="332" class="t-muted">11/11 契约通过</text>
+<rect x="36" y="362" width="192" height="98" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="50" y="416" class="t-h3" fill="#0F172A">L2 架构 / 边界 / 日志门禁</text>
+<rect x="236" y="362" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="246" y="372" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="298" y="386" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="248" y="416" class="t-h3" fill="#1E293B">gate-boundary + changelog</text>
+<text x="248" y="438" class="t-muted">正交门禁 126 mods 0 err</text>
+<rect x="466" y="362" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="476" y="372" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="528" y="386" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="478" y="416" class="t-h3" fill="#1E293B">gate-boundary (0 违规)</text>
+<text x="478" y="438" class="t-muted">正交门禁 48 mods 0 err</text>
+<rect x="696" y="362" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="706" y="372" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="758" y="386" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="708" y="416" class="t-h3" fill="#1E293B">gate-boundary (0 违规)</text>
+<text x="708" y="438" class="t-muted">正交门禁 18 mods 0 err</text>
+<rect x="926" y="362" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="936" y="372" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="988" y="386" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="938" y="416" class="t-h3" fill="#1E293B">正交门禁 9 pkgs PASS</text>
+<text x="938" y="438" class="t-muted">0 环 · w=3</text>
+<rect x="1156" y="362" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="1166" y="372" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="1218" y="386" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="1168" y="416" class="t-h3" fill="#1E293B">五仓正交门禁总控</text>
+<text x="1168" y="438" class="t-muted">5/5 PASS · 0 BLOAT</text>
+<rect x="36" y="468" width="192" height="98" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="50" y="522" class="t-h3" fill="#0F172A">L3 单元 / SSR / 锁测试</text>
+<rect x="236" y="468" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="246" y="478" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="298" y="492" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="248" y="522" class="t-h3" fill="#1E293B">47 文件 · 276/276 PASS</text>
+<text x="248" y="544" class="t-muted">含 Context + SSR + CRDT</text>
+<rect x="466" y="468" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="476" y="478" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="528" y="492" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="478" y="522" class="t-h3" fill="#1E293B">10 文件 · 70/70 PASS</text>
+<text x="478" y="544" class="t-muted">含 uiPageRoutes/Registry</text>
+<rect x="696" y="468" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="706" y="478" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="758" y="492" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="708" y="522" class="t-h3" fill="#1E293B">6 文件 · 39/39 PASS</text>
+<text x="708" y="544" class="t-muted">含 PatchKey/BareCache/锁</text>
+<rect x="926" y="468" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#FDE68A"/>
+<rect x="936" y="478" width="104" height="20" rx="10" fill="#FEF3C7"/>
+<text x="988" y="492" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#92400E">☁ GitHub Actions</text>
+<text x="938" y="522" class="t-h3" fill="#1E293B">19 文件 · 150 Go Test*</text>
+<text x="938" y="544" class="t-muted">含故障注入与分片恢复</text>
+<rect x="1156" y="468" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="1166" y="478" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="1218" y="492" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="1168" y="522" class="t-h3" fill="#1E293B">22/22 锁与启动器通过</text>
+<text x="1168" y="544" class="t-muted">hostLauncher/v4/audit</text>
+<rect x="36" y="574" width="192" height="98" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="50" y="628" class="t-h3" fill="#0F172A">L4 实进程 / 协议契约 / 冒烟</text>
+<rect x="236" y="574" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="246" y="584" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="298" y="598" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="248" y="628" class="t-h3" fill="#1E293B">真后端 WS + stdio MCP</text>
+<text x="248" y="650" class="t-muted">含审计锁与暴力锁定实测</text>
+<rect x="466" y="574" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="476" y="584" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="528" y="598" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="478" y="628" class="t-h3" fill="#1E293B">smoke-fn.mjs 20/20</text>
+<text x="478" y="650" class="t-muted">12-CLI/联邦/SSE 实进程</text>
+<rect x="696" y="574" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="706" y="584" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="758" y="598" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="708" y="628" class="t-h3" fill="#1E293B">真实 bare 仓 push/PR</text>
+<text x="708" y="650" class="t-muted">HTTP 代理与锁竞争实测</text>
+<rect x="926" y="574" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#FDE68A"/>
+<rect x="936" y="584" width="104" height="20" rx="10" fill="#FEF3C7"/>
+<text x="988" y="598" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#92400E">☁ GitHub Actions</text>
+<text x="938" y="628" class="t-h3" fill="#1E293B">SigV4 / SDK 兼容套件</text>
+<text x="938" y="650" class="t-muted">CI: Go 实进程测试</text>
+<rect x="1156" y="574" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="1166" y="584" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="1218" y="598" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="1168" y="628" class="t-h3" fill="#1E293B">protocolContract 7/7</text>
+<text x="1168" y="650" class="t-muted">五仓黄金契约真仓校验</text>
+<rect x="36" y="680" width="192" height="98" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="50" y="734" class="t-h3" fill="#0F172A">L5 安全变异校验 (Mutation)</text>
+<rect x="236" y="680" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#86EFAC"/>
+<rect x="246" y="690" width="104" height="20" rx="10" fill="#DCFCE7"/>
+<text x="298" y="704" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#166534">✓ 本机实跑通过</text>
+<text x="248" y="734" class="t-h3" fill="#1E293B">CSP 变异 6/6 killed</text>
+<text x="248" y="756" class="t-muted">0 survived (本机实跑)</text>
+<rect x="466" y="680" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#FDE68A"/>
+<rect x="476" y="690" width="104" height="20" rx="10" fill="#FEF3C7"/>
+<text x="528" y="704" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#92400E">☁ GitHub Actions</text>
+<text x="478" y="734" class="t-h3" fill="#1E293B">安全变异 7 个变异体</text>
+<text x="478" y="756" class="t-muted">CI 20m job (本机超 590s)</text>
+<rect x="696" y="680" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+<rect x="706" y="690" width="104" height="20" rx="10" fill="#F1F5F9"/>
+<text x="758" y="704" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#64748B">— 上游/同层覆盖</text>
+<text x="708" y="734" class="t-h3" fill="#1E293B">由单元测试与审计锁覆盖</text>
+<text x="708" y="756" class="t-muted">暂无独立 mutation 脚本</text>
+<rect x="926" y="680" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+<rect x="936" y="690" width="104" height="20" rx="10" fill="#F1F5F9"/>
+<text x="988" y="704" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#64748B">— 上游/同层覆盖</text>
+<text x="938" y="734" class="t-h3" fill="#1E293B">由故障注入与 SSRF 覆盖</text>
+<text x="938" y="756" class="t-muted">暂无独立 mutation 脚本</text>
+<rect x="1156" y="680" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+<rect x="1166" y="690" width="104" height="20" rx="10" fill="#F1F5F9"/>
+<text x="1218" y="704" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#64748B">— 上游/同层覆盖</text>
+<text x="1168" y="734" class="t-h3" fill="#1E293B">由 3 条审计锁覆盖</text>
+<text x="1168" y="756" class="t-muted">nginx/backup/cold-start</text>
+<rect x="36" y="786" width="192" height="98" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="50" y="840" class="t-h3" fill="#0F172A">L6 容器 / 浏览器端到端 E2E</text>
+<rect x="236" y="786" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+<rect x="246" y="796" width="104" height="20" rx="10" fill="#F1F5F9"/>
+<text x="298" y="810" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#64748B">— 上游/同层覆盖</text>
+<text x="248" y="840" class="t-h3" fill="#1E293B">静态/后端由 L4 覆盖</text>
+<text x="248" y="862" class="t-muted">浏览器 E2E 归 workshop</text>
+<rect x="466" y="786" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+<rect x="476" y="796" width="104" height="20" rx="10" fill="#F1F5F9"/>
+<text x="528" y="810" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#64748B">— 上游/同层覆盖</text>
+<text x="478" y="840" class="t-h3" fill="#1E293B">HTTP/SSE 由 L4 覆盖</text>
+<text x="478" y="862" class="t-muted">容器联调归 workshop</text>
+<rect x="696" y="786" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+<rect x="706" y="796" width="104" height="20" rx="10" fill="#F1F5F9"/>
+<text x="758" y="810" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#64748B">— 上游/同层覆盖</text>
+<text x="708" y="840" class="t-h3" fill="#1E293B">Git 代理由 L4 覆盖</text>
+<text x="708" y="862" class="t-muted">容器联调归 workshop</text>
+<rect x="926" y="786" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#FDE68A"/>
+<rect x="936" y="796" width="104" height="20" rx="10" fill="#FEF3C7"/>
+<text x="988" y="810" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#92400E">☁ GitHub Actions</text>
+<text x="938" y="840" class="t-h3" fill="#1E293B">Docker 镜像构建测试</text>
+<text x="938" y="862" class="t-muted">CI: s3-proxy + s3-store</text>
+<rect x="1156" y="786" width="222" height="98" rx="8" fill="#FFFFFF" stroke="#FDE68A"/>
+<rect x="1166" y="796" width="104" height="20" rx="10" fill="#FEF3C7"/>
+<text x="1218" y="810" text-anchor="middle" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="600" fill="#92400E">☁ GitHub Actions</text>
+<text x="1168" y="840" class="t-h3" fill="#1E293B">Compose + Playwright</text>
+<text x="1168" y="862" class="t-muted">冷启动 + canvas/http-ws</text>
+<rect x="36" y="898" width="1328" height="36" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
+<text x="52" y="920" class="t-body" fill="#334155">说明：本机已验证所有 Node/TS 测试、跨仓协议契约、fn 冒烟、CSP 安全变异与五仓正交门禁；Go 单测、7 变异体全量与 Compose/Playwright E2E 已完整接入各仓 GitHub Actions。</text>
+</svg>

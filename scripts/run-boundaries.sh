@@ -100,7 +100,7 @@ if [ "$proxy_probe" = "200" ] || [ "$proxy_probe" = "403" ]; then
 else
   echo "  ✗ git-gateway 无法连上游 GitHub（HTTP $proxy_probe）" >&2
   echo "    排查：容器内是否缺 HTTPS_PROXY / NODE_USE_ENV_PROXY？" >&2
-  echo "    参考 docs/deployment-baseline.md 的「出站代理」一节。" >&2
+  echo "    参考 README.md 的「代理上网（受限网络）」一节。" >&2
   exit 1
 fi
 

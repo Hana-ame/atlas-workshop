@@ -3,7 +3,7 @@
 
 [Unit]
 Description=Atlas workshop container health check (periodic)
-Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/README.md
 After=atlas-host-pi-runner.service docker.service
 
 [Service]

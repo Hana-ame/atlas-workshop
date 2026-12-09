@@ -3,7 +3,7 @@
 
 [Unit]
 Description=Atlas host pi-runner (agent bridge, host-deployed mode)
-Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/README.md
 After=network-online.target
 Wants=network-online.target
 PartOf=atlas-stack.target

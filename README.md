@@ -20,6 +20,7 @@
 
 ## 目录
 
+- [五仓架构与业务全景](#五仓架构与业务全景)
 - [部署模式](#部署模式)
 - [快速开始](#快速开始)
 - [服务、镜像与数据卷](#服务镜像与数据卷)
@@ -29,6 +30,43 @@
 - [生产运维陷阱](#生产运维陷阱)
 - [验证、测试与 CI](#验证测试与-ci)
 - [已知限制](#已知限制)
+
+## 五仓架构与业务全景
+
+以下三张图汇总了 Atlas 五仓生态（`atlas-hybrid-canvas` / `pi-runner` / `git-gateway` / `s3proxy` / `atlas-workshop`）的业务条线、模块分层与测试防线，均为当前定型版本的实测基线。
+
+### 1. 业务条线与核心功能
+
+![Atlas 五仓业务条线全景图](docs/atlas-business-lines.svg)
+
+五条端到端业务线中，**4 条边界清晰，1 条存在职责跨界**：
+
+- **协作空间画布与实时白板**（`atlas-hybrid-canvas`）：无限画布、3-Ring 视口裁剪 + 512px 分块离屏缓存、字段级 LWW CRDT 多人协作、版本快照与回滚、多类型积木卡片（文本/待办、Slider/2D Pad、音视频、PDF 拆页）、可控 Catmull-Rom 语义连线与纯静态 IndexedDB 演示模式。
+- **AI Agent 编排与多后端会话网关**（`atlas-hybrid-canvas` + `pi-runner`）：画布侧 `PiAgentBlock` 与 MCP（`agentOps` 乐观锁/回滚）驱动，后端统一适配 12 种 AI CLI，支持多会话隔离、LRU 驱逐、联邦 `remote-runner`、SSE 断线续传与独立 Web 终端/编辑器/时间线控制台。
+- **无服务器函数（FaaS）与画布内脚本/插件**（`pi-runner /fn/*` + `atlas-hybrid-canvas`）：后端 `/fn/*` Worker 池、`bwrap` 沙箱与异步 Job，前端 Web Worker 沙箱、CSP 兜底与 Cordis 插件宿主。*（注：这是唯一明显的职责跨界点——`pi-runner` 同时承载了长连接 Agent 网关、无状态 FaaS 与多套独立 HTML 控制台。）*
+- **受控 Git 补丁提交与仓库托管网关**（`git-gateway`）：按贡献者/仓库细粒度鉴权的 `X-Patch-Key`、Bare 裸仓缓存与并发引用计数、防 CI 投毒禁改路径表、安全 `git clone/fetch` 代理与 Admin 原子锁持久化。
+- **冷热分层对象存储与统一安全交付底座**（`s3proxy` + `atlas-workshop`）：Go 实现的 S3 SigV4 / Chunked / Multipart 冷热分层存储与故障恢复，配合 `atlas-workshop` 的单入口 Nginx、8 服务单前缀零 `env_file` 隔离与 3 模式 Compose 编排。
+
+### 2. 模块分层与协议拓扑
+
+![Atlas 五仓模块分层与协议拓扑图](docs/atlas-module-architecture.svg)
+
+全生态五仓均受 `scripts/ci-architecture-orthogonality.mjs` 机械门禁守护：**0 循环依赖、0 门禁违规、非路由器扇出 `cap <= 3`、路由器文件软上限 `<= 1,200` 行**（`atlas-hybrid-canvas` `w=8`、`pi-runner` `w=4`、`git-gateway` `w=3`、`s3proxy` `w=3`、`atlas-workshop` `w=1`）。
+
+### 3. 测试防线与 CI 验证矩阵
+
+![Atlas 五仓测试防线与 CI 验证矩阵](docs/atlas-test-ci-matrix.svg)
+
+### 4. 架构复盘（若从零重写）
+
+当前版本已定型稳定运行；若未来启动下一代重写，可优先采用以下简化手段消除历史演进带来的摩擦：
+
+1. **拆分 `/fn/*` FaaS 与 Agent 网关**：将无状态短时函数运行时从有状态长连接 `pi-runner` 中剥离。
+2. **协作同步直接采用成熟 CRDT（如 Yjs）**：替代手写字段级 LWW、rev 钳位与墓碑合并逻辑。
+3. **画布前端用外部原子 Store（Zustand / Jotai）分离高频画布态与低频壳层态**：避免顶层 `App.tsx` 膨胀。
+4. **抽取跨仓零依赖安全原语包**：统一维护 `trustedProxy`（IPv6 CIDR）、渐进 IP 锁定、SSRF 过滤与 CSP nonce。
+5. **用共享 Schema（JSON Schema / TypeBox）作为跨仓协议单一事实源**：由契约直接生成 TS 类型与校验器。
+6. **统一前端控制台工程**：将 `pi-runner` 内的 5 套服务端模板 HTML 控制台收拢到统一多入口 SPA。
 
 ## 部署模式
 
@@ -86,7 +124,8 @@ docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml up -d
 ### 2B. Full-Docker 模式（一条命令，无需宿主机 Node）
 
 ```bash
-docker compose --profile full-docker up -d
+# 切到容器内 pi-runner 时，需在 .env 中设置 NGINX_UPSTREAM_PI=pi-runner:4000（默认指向宿主机 host.docker.internal:4000）
+NGINX_UPSTREAM_PI=pi-runner:4000 docker compose --profile full-docker up -d
 ```
 
 需要沙箱隔离时再显式叠加 profile。`full-docker` **只**带 `atlas-pi-runner`；沙箱全部是 opt-in：
@@ -150,12 +189,12 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 | 容器 | 服务 | 监听 | 镜像 | profile | 网络 | 数据卷 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `atlas-nginx` | Nginx 反向代理 | `:8080`（唯一对外端口） | `atlas-workshop-nginx:latest` | 无（常驻） | `front-net` | —（`tmpfs` 渲染配置） |
-| `atlas-canvas` | [atlas-hybrid-canvas](https://github.com/Hana-ame/atlas-hybrid-canvas) | `:8787` | `atlas-workshop-atlas:latest` | 无（常驻） | `front-net` | `atlas_data` → `/data/atlas` |
-| `atlas-git-gateway` | [git-gateway](https://github.com/Hana-ame/git-gateway) | `:8000` | `atlas-workshop-git-gateway:latest` | 无（常驻） | `front-net` | `gitgw_data` → `/data/git-gateway` |
-| `atlas-s3proxy` | [s3proxy](https://github.com/Hana-ame/s3proxy) | `:9000` | `atlas-workshop-s3proxy:latest` | 无（常驻） | `front-net` | `s3_data` → `/data/s3` |
-| `atlas-pi-runner` | [pi-runner](https://github.com/Hana-ame/pi-runner)（含 `/fn` 函数引擎） | `:4000` | `atlas-workshop-pi-runner:latest` | `full-docker` | `front-net` + `control-net` + `pi-cage` | `pi_runner_data`、`pi_workspaces`、`pi_tool_cache`、`pi_agent_home` |
-| `atlas-pi-sandbox-polyglot` | 多语言沙箱 | — | `atlas-workshop-pi-sandbox-polyglot:latest` | `experimental-sandbox` | `pi-cage` | 共享 `pi_tool_cache` |
-| `atlas-pi-sandbox-py` / `-js` | 单语言沙箱 | — | `atlas-workshop-pi-sandbox-{py,js}:latest` | `sandbox-py` / `sandbox-js` | `pi-cage` | 共享 `pi_tool_cache` |
+| `atlas-canvas` | [atlas-hybrid-canvas](https://github.com/Hana-ame/atlas-hybrid-canvas) | `:8787` | `atlas-workshop-atlas:latest` | 无（常驻） | `front-net` | `${ATLAS_HOST_DATA_DIR}` → `/data/atlas`（宿主机 bind-mount） |
+| `atlas-git-gateway` | [git-gateway](https://github.com/Hana-ame/git-gateway) | `:8000` | `atlas-workshop-git-gateway:latest` | 无（常驻） | `front-net` | `${GITGW_HOST_DATA_DIR}` → `/data/git-gateway`（宿主机 bind-mount） |
+| `atlas-s3proxy` | [s3proxy](https://github.com/Hana-ame/s3proxy) | `:9000` | `atlas-workshop-s3proxy:latest` | 无（常驻） | `front-net` | `${S3_HOST_DATA_DIR}` → `/data/s3`（宿主机 bind-mount） |
+| `atlas-pi-runner` | [pi-runner](https://github.com/Hana-ame/pi-runner)（含 `/fn` 函数引擎） | `:4000` | `atlas-workshop-pi-runner:latest` | `full-docker` | `front-net` + `control-net` + `pi-cage` | `${PI_HOST_DATA_DIR}`、`${PI_HOST_WORKSPACES_DIR}`（宿主机 bind-mount） |
+| `atlas-pi-sandbox-polyglot` | 多语言沙箱 | — | `atlas-workshop-pi-sandbox-polyglot:latest` | `experimental-sandbox` | `pi-cage` | `${SANDBOX_HOST_TOOL_CACHE_DIR}`、`${SANDBOX_HOST_AGENT_HOME_DIR}`（宿主机 bind-mount） |
+| `atlas-pi-sandbox-py` / `-js` | 单语言沙箱 | — | `atlas-workshop-pi-sandbox-{py,js}:latest` | `sandbox-py` / `sandbox-js` | `pi-cage` | `${SANDBOX_HOST_TOOL_CACHE_DIR}`、`${SANDBOX_HOST_AGENT_HOME_DIR}`（宿主机 bind-mount） |
 | `atlas-toolchain-{py312,node22,go126}` | 只读语言工具链 | — | `atlas-toolchain-*:latest` | `toolchain-init` | —（仅构建/灌卷） | `toolchain_*` → `/opt/{py,node,go}`（`ro`） |
 
 **网络隔离**
@@ -202,7 +241,7 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 1. **`GET /`** 单域名下始终是 Atlas 画布；要访问函数引擎或 git-gateway 根请用 `Host: fn.*` / `Host: git.*`。
 2. **`/<GIT_OWNER>/...` 优先匹配命名空间端点**：`/<owner>` 本身（HTML 返回管理页，JSON 返回服务描述）、`/<owner>/health`、`/<owner>/repos`、`/<owner>/admin/*` 会被**先**匹配，所以仓库名不可能是 `health` / `repos` / `admin`。
 3. **残留前缀**：Atlas 房间名不能以 `/pi/`、`/fn/` 开头，也不能等于 `GIT_OWNER` 或 `S3_BUCKET`。
-4. **注**：[`docs/path-ownership.svg`](docs/path-ownership.svg) 是 v1.5 单容器时代的图，尚未随 Full-Split 更新，请以本表为准。
+4. **注**：当前五仓路由与模块拓扑图见 [`docs/atlas-module-architecture.svg`](docs/atlas-module-architecture.svg)。
 
 ## 完整路径与访问权限
 
@@ -316,7 +355,7 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 
 ## 关键配置
 
-完整模板见 [`.env.example`](.env.example)（136 个键，`node scripts/ci-env-contract.mjs` 会校验 compose / Dockerfile / workflow 引用的变量都在此声明且符合六前缀白名单）。
+完整模板见 [`.env.example`](.env.example)（164 个键，`node scripts/ci-env-contract.mjs` 会校验 compose / Dockerfile / workflow 引用的变量都在此声明且符合六前缀白名单）。
 
 ### 端口与上游
 
@@ -336,8 +375,8 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 | --- | --- |
 | `ATLAS_NO_AUTH` / `GITGW_NO_AUTH` / `S3_NO_AUTH` / `PI_NO_AUTH` | 必须是显式 `false`（契约 `[3]` 强制）。仅 CI / 本地自测才允许置 `true` 跳过启动期密钥强度校验 |
 | `ATLAS_SESSION_SECRET` | 留空则跳过 WS 会话校验。公网/多人环境**必须**配 32 位以上随机串 |
-| `PI_FN_EXEC_KEY` | 函数执行密钥；留空则函数调用面公开 |
-| `PI_FN_ADMIN_KEY` | 函数管理密钥；留空回退到 `PI_ADMIN_KEY` |
+| `PI_FN_EXEC_KEY` | 函数执行密钥（**fail-closed**）：未配置时拒绝 `/fn/*` 执行（仅 `PI_NO_AUTH=true` 可跳过）；且不接受 `PI_ADMIN_KEY` / `PI_FN_ADMIN_KEY` |
+| `PI_FN_ADMIN_KEY` | 函数管理密钥（**独立 fail-closed**，见 `AUDIT-LOCK-2`）：不再回退到 `PI_ADMIN_KEY`，未配置时 `/fn/manage/*` 拒绝访问 |
 | `PI_TRUST_PROXY_HOPS` / `PI_TRUSTED_PROXIES` | 默认 `1` / `172.16.0.0/12`：修复经 Nginx 后全站共享同一 IP 导致误锁 |
 | `PI_TRUST_X_REAL_IP` | 默认 `false`。仅当前置反代确实覆写 `X-Real-IP` 时才置 `true` |
 | `GITGW_TRUST_PROXY` / `GITGW_TRUST_X_REAL_IP` | 默认 `false`（v3.3.0 起由 `true` 收紧），前置反代场景需显式打开 |
@@ -382,7 +421,7 @@ docker exec -i atlas-canvas \
 ./scripts/install-systemd-units.sh         # 安装、启用并启动 atlas-stack.target
 ```
 
-更多实测数据与排障记录见 [`docs/deployment-baseline.md`](docs/deployment-baseline.md)。
+更多历史变更与需求基线见 [`changelog/`](changelog/)。
 
 ## 生产运维陷阱
 
@@ -411,6 +450,7 @@ docker exec -i atlas-canvas \
 | Job | 入口 | 覆盖范围 |
 | --- | --- | --- |
 | `test`（单元与语法） | `npm run test:unit`、`node --check`、`bash -n` | Node 18 / 20 / 22 矩阵，全仓 JS 与 Shell 语法 |
+| `orthogonality & protocol`（跨仓正交与协议契约） | [`scripts/ci-architecture-orthogonality.mjs`](scripts/ci-architecture-orthogonality.mjs)、[`tests/protocolContract.test.mjs`](tests/protocolContract.test.mjs) | 五仓静态树宽/扇出/循环依赖与 ≤1,200 行路由器软上限门禁，及 SSE/MCP/S3/Git 黄金协议契约校验 |
 | `config-contract`（配置契约） | `npm run test:contract`（[`scripts/ci-env-contract.mjs`](scripts/ci-env-contract.mjs)） | `.env.example` 无重复键、compose 引用的变量均已声明、workflow 引用的文件存在、无真实密钥 |
 | `mutation`（安全变异） | `npm run test:mutation`（[`scripts/security-mutations.mjs`](scripts/security-mutations.mjs)） | 把安全防线逐项改回漏洞版本，验证守护测试必红（`survived=0`） |
 | `ui-playwright` | [`tests/ui/`](tests/ui/) | Chromium + Playwright 13 项：种子节点、拖拽/点选、平移缩放、主题切换、`Ctrl+K`、导出下载、导入选择、`/fn/manage`、health/schema、401、WS 握手 |
@@ -435,6 +475,4 @@ CI 专用变量：`ATLAS_DISABLE_RATE_LIMIT=1` 与 `PROXY_RATE_LIMIT_PER_MIN=100
 
 ## 已知限制
 
-- **`docs/path-ownership.svg` 仍是 v1.5 的图**，与本文路由表不一致，请以文字表为准。
-- **`docs/deployment-baseline.md` 与 `docs/project-proposal-revised.md` 是 v1.5 时期的历史快照**：仍按「`workshop` 单容器 + 宿主 `elyfn`（`:3000`）」描述拓扑与实测数据，不要照此部署。两份文件顶部都已加过期声明，当前准确来源是本文与 [`changelog/v1.6.0.md`](changelog/v1.6.0.md)。
 - **未覆盖的测试面**：`s3proxy` 在此仓库只验证配置与端口存活（对象读写/预签名/webhook 由 s3proxy 上游仓库测试）；`pi-runner` 单测使用模拟后端；浏览器测试仅覆盖桌面 Chromium。

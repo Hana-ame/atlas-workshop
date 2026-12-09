@@ -3,7 +3,7 @@
 
 [Unit]
 Description=Atlas full stack (host services + workshop container)
-Documentation=file://@ATLAS_WORKDIR@/docs/deployment-baseline.md
+Documentation=file://@ATLAS_WORKDIR@/README.md
 Wants=atlas-host-pi-runner.service atlas-stack-compose.service
 After=atlas-host-pi-runner.service
 
