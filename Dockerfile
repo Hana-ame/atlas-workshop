@@ -23,8 +23,13 @@ ARG VITE_MOCK_SAVE_KEY=""
 ARG ATLAS_CACHEBUST=latest
 
 WORKDIR /src/atlas
+# cachebust 必须**被 RUN 引用**才算数。build arg 只在阶段里「声明」、不在任何指令里出现时，
+# 改它的值不会让这层失效，clone 到的永远是上一次的 main —— 实测踩过：远端已 0.132.0，
+# 镜像里还是 0.130.0，`docker compose build` 全程 CACHED、静默交付旧代码。
+# 所以把 cachebust echo 进命令串，让它成为缓存键的一部分。
 RUN --mount=type=cache,target=/root/.npm \
-    (git clone --depth 1 --branch "${ATLAS_BUILD_REF}" "${ATLAS_REPO}" . \
+    echo "atlas cachebust=${ATLAS_CACHEBUST}" \
+    && (git clone --depth 1 --branch "${ATLAS_BUILD_REF}" "${ATLAS_REPO}" . \
       || (git clone "${ATLAS_REPO}" . && git checkout "${ATLAS_BUILD_REF}")) \
     && npm ci --no-audit --no-fund \
     && VITE_BACKEND_WS_URL="${VITE_BACKEND_WS_URL}" \
@@ -47,8 +52,9 @@ ARG GITGW_BUILD_REF=main
 ARG GIT_GATEWAY_CACHEBUST=latest
 
 WORKDIR /src/git-gateway
-RUN git clone --depth 1 --branch "${GITGW_BUILD_REF}" "${GIT_GATEWAY_REPO}" . \
-    || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GITGW_BUILD_REF}")
+RUN echo "git-gateway cachebust=${GIT_GATEWAY_CACHEBUST}" \
+    && { git clone --depth 1 --branch "${GITGW_BUILD_REF}" "${GIT_GATEWAY_REPO}" . \
+      || (git clone "${GIT_GATEWAY_REPO}" . && git checkout "${GITGW_BUILD_REF}"); }
 
 # ── Build Stage 3: pi-runner (Control Plane + Embedded /fn Engine) ───────────
 FROM git-base AS pi-runner-builder
@@ -58,7 +64,8 @@ ARG PI_BUILD_REF=main
 ARG PI_RUNNER_CACHEBUST=latest
 
 WORKDIR /src/pi-runner
-RUN (git clone --depth 1 --branch "${PI_BUILD_REF}" "${PI_RUNNER_REPO}" . \
+RUN echo "pi-runner cachebust=${PI_RUNNER_CACHEBUST}" \
+    && (git clone --depth 1 --branch "${PI_BUILD_REF}" "${PI_RUNNER_REPO}" . \
       || (git clone "${PI_RUNNER_REPO}" . && git checkout "${PI_BUILD_REF}")) \
     && (npm install --omit=dev --no-audit --no-fund || true) \
     && (npm cache clean --force || true)
@@ -76,6 +83,7 @@ WORKDIR /src/s3proxy
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     apk add --no-cache git ca-certificates \
+    && echo "s3proxy cachebust=${S3PROXY_CACHEBUST}" \
     && (git clone --depth 1 --branch "${S3_BUILD_REF}" "${S3PROXY_REPO}" . \
         || (git clone "${S3PROXY_REPO}" . && git checkout "${S3_BUILD_REF}")) \
     && for i in 1 2 3 4 5; do \

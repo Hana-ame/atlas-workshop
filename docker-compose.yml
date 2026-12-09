@@ -75,6 +75,7 @@ services:
       target: target-atlas
       args:
         ATLAS_BUILD_REF: ${ATLAS_BUILD_REF:-main}
+        ATLAS_CACHEBUST: ${ATLAS_CACHEBUST:-latest}
         VITE_BACKEND_WS_URL: ${ATLAS_VITE_BACKEND_WS_URL:-/ws}
         VITE_FORCE_BACKEND_PROXY: ${ATLAS_VITE_FORCE_BACKEND_PROXY:-false}
         VITE_ENABLE_WEBRTC_P2P: ${ATLAS_VITE_ENABLE_WEBRTC_P2P:-false}
@@ -149,6 +150,7 @@ services:
       target: target-git-gateway
       args:
         GITGW_BUILD_REF: ${GITGW_BUILD_REF:-main}
+        GIT_GATEWAY_CACHEBUST: ${GITGW_CACHEBUST:-latest}
     image: atlas-workshop-git-gateway:latest
     container_name: atlas-git-gateway
     restart: unless-stopped
@@ -216,6 +218,7 @@ services:
       target: target-s3proxy
       args:
         S3_BUILD_REF: ${S3_BUILD_REF:-main}
+        S3PROXY_CACHEBUST: ${S3_CACHEBUST:-latest}
     image: atlas-workshop-s3proxy:latest
     container_name: atlas-s3proxy
     restart: unless-stopped
@@ -271,6 +274,7 @@ services:
       target: target-pi-runner
       args:
         PI_BUILD_REF: ${PI_BUILD_REF:-main}
+        PI_RUNNER_CACHEBUST: ${PI_CACHEBUST:-latest}
     image: atlas-workshop-pi-runner:latest
     container_name: atlas-pi-runner
     restart: unless-stopped

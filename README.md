@@ -355,7 +355,7 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 
 ## 关键配置
 
-完整模板见 [`.env.example`](.env.example)（164 个键，`node scripts/ci-env-contract.mjs` 会校验 compose / Dockerfile / workflow 引用的变量都在此声明且符合六前缀白名单）。
+完整模板见 [`.env.example`](.env.example)（168 个键，`node scripts/ci-env-contract.mjs` 会校验 compose / Dockerfile / workflow 引用的变量都在此声明且符合六前缀白名单）。
 
 ### 端口与上游
 
