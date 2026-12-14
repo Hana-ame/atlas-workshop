@@ -87,7 +87,12 @@ test('atlas-hybrid-canvas consumer conforms to golden SSE events and payload typ
     t.skip('Sibling atlas-hybrid-canvas repo not present');
     return;
   }
-  const blockTsx = readText(CANVAS_ROOT, 'src/canvas/blocks/integrations/PiAgentBlock.tsx');
+  // v137 起 PiAgentBlock 拆成卡片 + helpers + 配置面板；SSE 帧解析（message_update 等）
+  // 落在 piAgentHelpers.ts，断言要对两份源码的并集成立，否则拆文件就等于“协议忘了实现”。
+  const blockTsx = [
+    readText(CANVAS_ROOT, 'src/canvas/blocks/integrations/PiAgentBlock.tsx'),
+    readText(CANVAS_ROOT, 'src/canvas/blocks/integrations/piAgentHelpers.ts'),
+  ].join('\n');
 
   for (const eventName of GOLDEN.sse.eventNames) {
     assert.ok(
@@ -148,7 +153,7 @@ test('atlas-hybrid-canvas <-> s3proxy SigV4 & storage endpoint contract agrees',
     return;
   }
   const s3ClientTs = readText(CANVAS_ROOT, 'server/storage/s3StorageClient.ts');
-  const storageRoutesTs = readText(CANVAS_ROOT, 'server/storageRoutes.ts');
+  const storageRoutesTs = readText(CANVAS_ROOT, 'server/routes/storageRoutes.ts');
   const sigv4Go = readText(S3_ROOT, 'internal/gate/sigv4.go');
 
   assert.ok(s3ClientTs.includes(GOLDEN.canvasToS3Proxy.sigv4Algorithm), 's3StorageClient.ts must sign AWS4-HMAC-SHA256');
