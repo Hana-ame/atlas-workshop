@@ -87,7 +87,7 @@ test('atlas-hybrid-canvas consumer conforms to golden SSE events and payload typ
     t.skip('Sibling atlas-hybrid-canvas repo not present');
     return;
   }
-  const blockTsx = readText(CANVAS_ROOT, 'src/canvas/PiAgentBlock.tsx');
+  const blockTsx = readText(CANVAS_ROOT, 'src/canvas/blocks/integrations/PiAgentBlock.tsx');
 
   for (const eventName of GOLDEN.sse.eventNames) {
     assert.ok(
@@ -147,7 +147,7 @@ test('atlas-hybrid-canvas <-> s3proxy SigV4 & storage endpoint contract agrees',
     t.skip('Sibling atlas-hybrid-canvas or s3proxy repo not present');
     return;
   }
-  const s3ClientTs = readText(CANVAS_ROOT, 'server/s3StorageClient.ts');
+  const s3ClientTs = readText(CANVAS_ROOT, 'server/storage/s3StorageClient.ts');
   const storageRoutesTs = readText(CANVAS_ROOT, 'server/storageRoutes.ts');
   const sigv4Go = readText(S3_ROOT, 'internal/gate/sigv4.go');
 
