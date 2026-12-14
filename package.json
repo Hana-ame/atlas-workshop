@@ -14,7 +14,11 @@
     "test:contract": "node scripts/ci-env-contract.mjs",
     "test:mutation": "node scripts/security-mutations.mjs",
     "test:protocol": "node --test tests/protocolContract.test.mjs",
-    "test:facts": "node --test tests/readme-facts.test.mjs"
+    "test:facts": "node --test tests/readme-facts.test.mjs",
+    "workshop": "node scripts/workshop.mjs",
+    "doctor": "node scripts/gate-doctor.mjs",
+    "verify": "node scripts/live-verify.mjs",
+    "test:gate": "node --test tests/gateSuite.test.mjs"
   },
   "devDependencies": {
     "ws": "^8.18.0"

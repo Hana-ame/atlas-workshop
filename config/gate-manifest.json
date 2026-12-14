@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "description": "Single source of truth for Atlas Workshop 5-repo gate/ total gates (*_NO_AUTH), per-key sub-gates, feature endpoints, and paired environment invariants.",
+  "allowedPrefixes": ["NGINX_", "ATLAS_", "S3_", "GITGW_", "PI_", "SANDBOX_"],
+  "services": {
+    "atlas": {
+      "repo": "atlas-hybrid-canvas",
+      "prefix": "ATLAS_",
+      "gateDir": "server/gate",
+      "totalGateEnv": "ATLAS_NO_AUTH",
+      "totalGateDefault": "false",
+      "defaultPort": 8787,
+      "subGateKeys": [
+        { "env": "ATLAS_SAVE_KEY", "role": "admin-save", "required": true },
+        { "env": "ATLAS_AGENT_API_KEY", "role": "agent-mcp", "required": true },
+        { "env": "ATLAS_SESSION_SECRET", "role": "session-hmac", "required": false },
+        { "env": "ATLAS_ACCESS_PASSWORD", "role": "access-gate", "required": false },
+        { "env": "ATLAS_PROXY_ACCESS_KEY", "role": "proxy-gate", "required": false },
+        { "env": "ATLAS_STORAGE_FETCH_KEY", "role": "storage-fetch", "required": false }
+      ],
+      "featureEndpoints": [
+        "ATLAS_S3_ENDPOINT",
+        "ATLAS_PROXY_UPSTREAM"
+      ],
+      "proxyTrustEnvs": [
+        "ATLAS_TRUST_PROXY",
+        "ATLAS_TRUSTED_PROXIES"
+      ],
+      "intentionalFullPermission": [
+        {
+          "file": "src/core/runtime/runtimeConfig.ts",
+          "symbol": "parseCanvasJsMode",
+          "note": "VITE_ATLAS_CANVAS_JS_MODE=worker is an intentional opt-in non-sandboxed multithreaded channel; default remains sandbox."
+        },
+        {
+          "file": "src/core/runtime/scriptExecutors.ts",
+          "symbol": "executeBootstrapInDirectWorker",
+          "note": "Worker mode intentionally retains native fetch/IndexedDB on same-origin blob: Worker."
+        }
+      ]
+    },
+    "pi-runner": {
+      "repo": "pi-runner",
+      "prefix": "PI_",
+      "gateDir": "src/gate",
+      "totalGateEnv": "PI_NO_AUTH",
+      "totalGateDefault": "false",
+      "defaultPort": 4000,
+      "subGateKeys": [
+        { "env": "PI_ADMIN_KEY", "role": "control-plane-admin", "required": true },
+        { "env": "PI_FN_ADMIN_KEY", "role": "fn-admin", "required": false, "mustNotEqual": ["PI_ADMIN_KEY"] },
+        { "env": "PI_FN_EXEC_KEY", "role": "fn-exec", "required": false },
+        { "env": "PI_FN_TRIGGER_KEY", "role": "fn-trigger", "required": false }
+      ],
+      "featureEndpoints": [
+        "PI_ATLAS_BASE_URL",
+        "PI_FN_ATLAS_URL",
+        "PI_FN_GITGW_URL"
+      ],
+      "proxyTrustEnvs": [
+        "PI_TRUST_PROXY_HOPS",
+        "PI_TRUSTED_PROXIES",
+        "PI_TRUST_CF_CONNECTING_IP"
+      ],
+      "intentionalFullPermission": [
+        {
+          "file": "src/config.js",
+          "symbol": "fnExecMode",
+          "note": "Default fnExecMode='fork' and PI_FN_TRIGGER_KEY injection are intentional full-permission ergonomics for trusted single-owner deployments."
+        },
+        {
+          "file": "src/fnWorkerPool.js",
+          "symbol": "FnWorkerPool",
+          "note": "Warm worker pool reuse in fork mode is intentional; bwrap is an optional opt-in knob."
+        }
+      ]
+    },
+    "git-gateway": {
+      "repo": "git-gateway",
+      "prefix": "GITGW_",
+      "gateDir": "src/gate",
+      "totalGateEnv": "GITGW_NO_AUTH",
+      "totalGateDefault": "false",
+      "defaultPort": 8000,
+      "subGateKeys": [
+        { "env": "GITGW_ADMIN_TOKEN", "role": "admin-api", "required": true },
+        { "env": "GITGW_PATCH_API_KEY", "role": "patch-api", "required": false },
+        { "env": "GITGW_PATCH_KEYS", "role": "patch-multi-key", "required": false }
+      ],
+      "featureEndpoints": [
+        "GITGW_PUBLIC_URL"
+      ],
+      "proxyTrustEnvs": [
+        "GITGW_TRUST_PROXY",
+        "GITGW_TRUSTED_PROXIES",
+        "GITGW_TRUST_CF_CONNECTING_IP"
+      ],
+      "intentionalFullPermission": []
+    },
+    "s3proxy": {
+      "repo": "s3proxy",
+      "prefix": "S3_",
+      "gateDir": "internal/gate",
+      "totalGateEnv": "S3_NO_AUTH",
+      "totalGateDefault": "false",
+      "defaultPort": 9000,
+      "subGateKeys": [
+        { "env": "S3_ACCESS_KEY", "role": "sigv4-ak", "required": true },
+        { "env": "S3_SECRET_KEY", "role": "sigv4-sk", "required": true },
+        { "env": "S3_WEBHOOK_SECRET", "role": "webhook-hmac", "required": false }
+      ],
+      "featureEndpoints": [
+        "S3_COLD_ENDPOINT",
+        "S3_WEBHOOK_URL"
+      ],
+      "proxyTrustEnvs": [],
+      "intentionalFullPermission": []
+    }
+  },
+  "pairedEnvs": [
+    {
+      "label": "Atlas <-> pi-runner Agent API Key",
+      "keys": ["ATLAS_AGENT_API_KEY", "PI_ATLAS_AGENT_API_KEY"],
+      "isSecret": true
+    },
+    {
+      "label": "Atlas <-> s3proxy Access Key",
+      "keys": ["ATLAS_S3_ACCESS_KEY", "S3_ACCESS_KEY"],
+      "isSecret": false
+    },
+    {
+      "label": "Atlas <-> s3proxy Secret Key",
+      "keys": ["ATLAS_S3_SECRET_KEY", "S3_SECRET_KEY"],
+      "isSecret": true
+    },
+    {
+      "label": "Nginx <-> git-gateway Owner",
+      "keys": ["NGINX_GIT_OWNER", "GITGW_OWNER"],
+      "isSecret": false
+    },
+    {
+      "label": "Nginx <-> s3proxy <-> Atlas Bucket",
+      "keys": ["NGINX_S3_BUCKET", "S3_BUCKET", "ATLAS_S3_BUCKET"],
+      "isSecret": false
+    }
+  ],
+  "isolatedKeyPairs": [
+    ["ATLAS_SAVE_KEY", "ATLAS_AGENT_API_KEY"],
+    ["ATLAS_SAVE_KEY", "PI_ADMIN_KEY"],
+    ["ATLAS_SAVE_KEY", "GITGW_ADMIN_TOKEN"],
+    ["PI_ADMIN_KEY", "PI_FN_ADMIN_KEY"],
+    ["PI_ADMIN_KEY", "PI_FN_EXEC_KEY"],
+    ["PI_ADMIN_KEY", "GITGW_ADMIN_TOKEN"],
+    ["PI_FN_ADMIN_KEY", "PI_FN_EXEC_KEY"]
+  ]
+}

@@ -48,7 +48,9 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
       - name: Unit tests
-        run: npm run test:unit
+        run: |
+          npm run test:unit
+          npm run test:gate
       - name: Syntax check (JS)
         run: |
           fail=0
@@ -96,7 +98,8 @@ jobs:
         run: |
           node scripts/ci-env-contract.mjs
           node scripts/ci-architecture-orthogonality.mjs --profile atlas-workshop --root .
-          node --test tests/hostLauncher.test.mjs tests/v4Locks.test.mjs tests/auditLocks.test.mjs tests/readme-facts.test.mjs
+          node --test tests/hostLauncher.test.mjs tests/v4Locks.test.mjs tests/auditLocks.test.mjs tests/readme-facts.test.mjs tests/gateSuite.test.mjs
+          node scripts/gate-doctor.mjs --env .env.example
 
       - name: Cross-repo 5-repo orthogonality gate & SSE/MCP protocol contract
         run: |
@@ -109,7 +112,7 @@ jobs:
             PI_RUNNER_DIR="/tmp/atlas-siblings/pi-runner" \
             S3PROXY_DIR="/tmp/atlas-siblings/s3proxy" \
             GIT_GATEWAY_DIR="/tmp/atlas-siblings/git-gateway" \
-            node --test tests/protocolContract.test.mjs
+            node --test tests/protocolContract.test.mjs tests/crossRepoGateContract.test.mjs
 
       # backup.sh 的可移植性只能靠真跑 BusyBox tar + 真 WAL 库来证：
       # 本机（Windows）没有 docker，GNU tar 也不会暴露 --transform 的问题。

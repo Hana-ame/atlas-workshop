@@ -333,6 +333,34 @@ if (refDrift.length) {
   ok(`4 个子仓库 REF 三处一致`, REF_NAMES.map((n) => `${n}=${getActiveEnvValue(declared, n)?.slice(0, 9)}`).join(', '));
 }
 
+// ---------------------------------------------------------------- 10. gate-manifest.json 对齐
+console.log(`\n[10] config/gate-manifest.json 与 .env.example / 6 前缀契约一致`);
+const manifestPath = path.join(ROOT, 'config', 'gate-manifest.json');
+if (!fs.existsSync(manifestPath)) {
+  bad('缺少 config/gate-manifest.json');
+} else {
+  const manifest = JSON.parse(readText(manifestPath));
+  const manifestIssues = [];
+  for (const [svcName, spec] of Object.entries(manifest.services || {})) {
+    if (!declared.has(spec.totalGateEnv)) {
+      manifestIssues.push(`${svcName}: totalGateEnv ${spec.totalGateEnv} 未在 .env.example 声明`);
+    }
+    for (const k of spec.subGateKeys || []) {
+      if (!ALLOWED_PREFIXES.some((p) => k.env.startsWith(p))) {
+        manifestIssues.push(`${svcName}: subGateKey ${k.env} 不在 6 前缀白名单内`);
+      }
+      if (!declared.has(k.env)) {
+        manifestIssues.push(`${svcName}: subGateKey ${k.env} 未在 .env.example 声明`);
+      }
+    }
+  }
+  if (manifestIssues.length) {
+    bad('gate-manifest.json 存在漂移', manifestIssues.join('; '));
+  } else {
+    ok(`gate-manifest.json 与 .env.example 全部 ${Object.keys(manifest.services || {}).length} 个门控服务完全对齐`);
+  }
+}
+
 // ---------------------------------------------------------------- 汇总
 console.log(`\n${'-'.repeat(60)}`);
 if (failures.length) {
