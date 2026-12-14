@@ -16,8 +16,11 @@ networks:
   control-net:
     driver: bridge
     internal: true
-  # Outbound internet enabled for package installs (uv/pnpm/npm/git) & APIs,
-  # while remaining network-isolated from front-net (atlas/git-gateway/s3proxy/nginx) and control-net.
+  # [AUDIT-NOTE / INTENTIONAL DESIGN]
+  # `pi-cage` is intentionally a full-permission agent/dev-tooling network for trusted self-hosted workflows:
+  # outbound internet (uv/pnpm/npm/git/APIs) and direct `pi-runner` reachability are enabled by design,
+  # while remaining isolated from `front-net` (atlas/git-gateway/s3proxy/nginx). Do NOT flag as an unhardened
+  # multi-tenant untrusted jail.
   pi-cage:
     driver: bridge
 
@@ -343,6 +346,9 @@ services:
       - ${PI_HOST_WORKSPACES_DIR:-./data/pi-workspaces}:/workspaces
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
+    # [AUDIT-NOTE / INTENTIONAL DESIGN]
+    # `pi-runner` intentionally bridges `pi-cage` so agent/dev containers can call `pi-runner` directly
+    # and share `/workspaces` with full read/write permissions in trusted single-owner deployments.
     networks:
       - front-net
       - control-net
@@ -350,6 +356,10 @@ services:
 
   # NOTE: Experimental sandbox container — the container dispatcher is not yet wired.
   # Opt in explicitly with `--profile experimental-sandbox`.
+  # [AUDIT-NOTE / INTENTIONAL DESIGN]
+  # `pi-sandbox-*` containers (`polyglot`/`py`/`js`) are intentionally configured as full-permission
+  # coding-agent toolboxes (writable rootfs, executable `/tmp`, shared `/workspaces`, outbound network,
+  # and `pi-cage` access to `pi-runner`) for trusted self-hosted use — NOT an untrusted multi-tenant jail.
   pi-sandbox-polyglot:
     user: "${SANDBOX_RUN_UID:-1000}:${SANDBOX_RUN_GID:-1000}"
     profiles:

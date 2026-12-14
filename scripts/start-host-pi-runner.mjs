@@ -9,6 +9,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import {
+  detectDockerBridgeIp,
   findHostExecutable,
   getEnvCaseInsensitive,
   loadDotEnvDefaults,
@@ -57,7 +58,8 @@ export function resolveHostPiRunnerPlan({
   const bindHost =
     addrParts.host ||
     String(getEnvCaseInsensitive(env, 'PI_RUNNER_HOST') || '').trim() ||
-    '0.0.0.0';
+    detectDockerBridgeIp(undefined, platform) ||
+    '127.0.0.1';
   const port =
     addrParts.port ||
     String(getEnvCaseInsensitive(env, 'PI_RUNNER_PORT') || '').trim() ||

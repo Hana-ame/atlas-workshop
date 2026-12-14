@@ -208,3 +208,20 @@ test('AUDIT-LOCK-6: restore.sh rejects escaping symlinks/hardlinks via tar -tvzf
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('AUDIT-LOCK-7: host launchers delegate to .mjs without leaking .env, init-host-dirs.sh forbids sourcing .env & validates paths/UIDs', () => {
+  const sh = fs.readFileSync(path.join(ROOT, 'scripts/start-host-pi-runner.sh'), 'utf8');
+  const ps1 = fs.readFileSync(path.join(ROOT, 'scripts/start-host-pi-runner.ps1'), 'utf8');
+  const mjs = fs.readFileSync(path.join(ROOT, 'scripts/start-host-pi-runner.mjs'), 'utf8');
+  const initSh = fs.readFileSync(path.join(ROOT, 'scripts/init-host-dirs.sh'), 'utf8');
+
+  assert.ok(sh.includes('start-host-pi-runner.mjs'), '.sh launcher must delegate to .mjs');
+  assert.ok(!sh.includes('load_dotenv_safe'), '.sh launcher must not export full .env');
+  assert.ok(ps1.includes('start-host-pi-runner.mjs'), '.ps1 launcher must delegate to .mjs');
+  assert.ok(!ps1.includes('SetEnvironmentVariable'), '.ps1 launcher must not export full .env');
+  assert.ok(mjs.includes('detectDockerBridgeIp'), '.mjs launcher must default bindHost via detectDockerBridgeIp');
+
+  assert.ok(!/\.\s+\.\/\.env/.test(initSh), 'init-host-dirs.sh must not source .env');
+  assert.ok(initSh.includes('validate_target_dir'), 'init-host-dirs.sh must validate target directories');
+  assert.ok(initSh.includes('is_uint'), 'init-host-dirs.sh must validate numeric UID/GID');
+});
