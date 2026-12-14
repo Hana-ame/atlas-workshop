@@ -67,18 +67,23 @@ export const REPO_PROFILES = {
   'atlas-hybrid-canvas': {
     lang: 'js',
     maxNonRouterFanOut: 3,
+    // v137 目录重组后路径全部换到 graph|media|net|runtime|sync|templates 分组下，
+    // 这里的条目必须跟着走；留着旧路径等于把每个模块都当成非原语。
     routers: [
       'src/main', 'src/App', 'server/server', 'src/canvas/contentBlockRegistry',
-      'src/hooks/useWidgetScriptExecution',
+      'src/hooks/script/useWidgetScriptExecution',
       'server/gate/authRoutes', 'server/routes/roomRoutes', 'server/routes/agentRoutes',
     ],
     primitives: [
-      'src/core/types', 'src/core/roomPath', 'src/core/boundarySchemas', 'src/core/runtimeConfig',
-      'src/core/theme', 'src/core/crdt', 'src/core/edgePath',
-      'src/core/scriptAudit', 'src/core/rpcBinaryFrame', 'src/core/canvasHost',
-      'src/core/mediaHelper', 'src/core/placement', 'src/core/viewportCulling', 'src/core/edgeGraph',
-      'server/authSession', 'server/gate', 'server/gate/authSession',
-      'server/envUtils', 'server/s3StorageClient', 'src/core/apiCore',
+      'src/core/types', 'src/core/sync/roomPath', 'src/core/boundarySchemas',
+      'src/core/runtime/runtimeConfig', 'src/core/theme', 'src/core/sync/crdt',
+      'src/core/graph/edgePath', 'src/core/runtime/scriptAudit', 'src/core/net/rpcBinaryFrame',
+      'src/core/runtime/canvasHost', 'src/core/media/mediaHelper', 'src/core/graph/placement',
+      'src/core/graph/viewportCulling', 'src/core/graph/edgeGraph', 'src/core/graph/zonePermissions',
+      'src/core/net/apiCore', 'src/core/net/apiClient', 'src/core/net/httpButton',
+      'src/core/net/urlSafety', 'src/core/widgetNodeUtils', 'src/canvas/blocks/registry/shared',
+      'server/gate', 'server/gate/authSession', 'server/envUtils',
+      'server/storage/s3StorageClient', 'server/storage/mailboxStore', 'server/security/proxySecurity',
       'src/components/CanvasWorkspaceContext',
     ],
     // Backend router peer edge ratchet (server/roomServer -> server/fileStore)
@@ -232,7 +237,7 @@ export function auditRepoArchitecture(rootDir, profileName, customProfile = null
     if (!edges.has(router)) continue;
     // Skip src/App UI composition root for peer check (covered by reverse-layer + fan-out ratchet);
     // enforce strict peer orthogonality on all backend/service routers.
-    if (router === 'src/main' || router === 'src/App' || router === 'src/canvas/contentBlockRegistry' || router === 'src/hooks/useWidgetScriptExecution') continue;
+    if (router === 'src/main' || router === 'src/App' || router === 'src/canvas/contentBlockRegistry' || router === 'src/hooks/script/useWidgetScriptExecution') continue;
     const peers = new Set([...edges.get(router)].filter((p) => !primitives.has(p)));
     for (const p of peers) {
       for (const dep of edges.get(p) || []) {
