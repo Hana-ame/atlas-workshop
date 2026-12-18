@@ -170,14 +170,48 @@ export function runGateDoctor(options = {}) {
     }
   }
 
+  // Format check for GITGW_PATCH_KEYS (git-gateway rejects bare tokens on boot)
+  const patchKeysVal = (env.get('GITGW_PATCH_KEYS') || '').trim();
+  if (patchKeysVal) {
+    let validPatchKeys = false;
+    if (patchKeysVal.startsWith('{') || patchKeysVal.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(patchKeysVal);
+        validPatchKeys = parsed !== null && typeof parsed === 'object';
+      } catch {
+        validPatchKeys = false;
+      }
+    } else {
+      const items = patchKeysVal.split(',').map((s) => s.trim()).filter(Boolean);
+      validPatchKeys = items.length > 0 && items.every((item) => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}\s*[:=]\s*\S+$/.test(item));
+    }
+    if (!validPatchKeys) {
+      add(
+        'CRITICAL',
+        'invalid-format',
+        'GITGW_PATCH_KEYS must be JSON or comma-separated nickname:key / nickname=key entries',
+        'Bare tokens cause atlas-git-gateway to crash-loop on startup.'
+      );
+    }
+  }
+
   // Host bind exposure checks
-  const piBind = env.get('PI_BIND_ADDR') || '';
+  const piBind = (env.get('PI_BIND_ADDR') || '').trim();
+  const piRunnerHost = (env.get('PI_RUNNER_HOST') || '').trim();
+  const piBindHost = piBind.includes(':') ? piBind.slice(0, piBind.lastIndexOf(':')).trim() : piBind;
   if (/^0\.0\.0\.0(?::\d+)?$/.test(piBind)) {
     add(
       'WARN',
       'bind-exposure',
       `PI_BIND_ADDR=${piBind} binds all host interfaces`,
       'Leave PI_BIND_ADDR empty on Linux to auto-bind docker0 bridge IP (or set 127.0.0.1:4000).'
+    );
+  } else if (!piBindHost && piRunnerHost === '0.0.0.0') {
+    add(
+      'WARN',
+      'bind-exposure',
+      'PI_RUNNER_HOST=0.0.0.0 overrides host auto-detection and binds all interfaces',
+      'Leave PI_RUNNER_HOST empty in .env; docker-compose.yml defaults containers to 0.0.0.0 while host mode binds docker0.'
     );
   }
   const nginxBind = env.get('NGINX_BIND_ADDR') || '';

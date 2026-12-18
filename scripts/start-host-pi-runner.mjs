@@ -13,6 +13,7 @@ import {
   findHostExecutable,
   getEnvCaseInsensitive,
   loadDotEnvDefaults,
+  probeDocker0WithIpCli,
   seedElyfnDefaults,
   splitHostPort,
 } from './lib/host-launcher-utils.mjs';
@@ -58,7 +59,7 @@ export function resolveHostPiRunnerPlan({
   const bindHost =
     addrParts.host ||
     String(getEnvCaseInsensitive(env, 'PI_RUNNER_HOST') || '').trim() ||
-    detectDockerBridgeIp(undefined, platform) ||
+    detectDockerBridgeIp(undefined, platform, platform === 'linux' ? probeDocker0WithIpCli : null) ||
     '127.0.0.1';
   const port =
     addrParts.port ||

@@ -1,6 +1,22 @@
 #!/usr/bin/env sh
 # Initialize host bind-mount data directories (zero Docker named volumes, read-only containers).
 # Reads *_HOST_*_DIR and *_RUN_UID/*_RUN_GID overrides from .env safely (without sourcing/executing).
+#
+# 为什么要 chown：容器以非 root 的 <PREFIX>_RUN_UID/<PREFIX>_RUN_GID 运行（见 compose 的
+# user: 覆盖）。目录不存在时 docker 会以 root 代建，容器随后 mkdir 子目录就 EACCES，CI 上
+# 表现为 "container ... is unhealthy"。所以建目录的同时把属主交给容器 UID。
+#
+# 但「宿主机进程」和「容器」不能共用同一个属主：
+#   docker-compose 的默认行为（Core 4）里 pi-runner 跑在宿主机上（uid 是当前用户，CI 上
+#   通常是 1001 runner），而它要写 ./data/pi-runner/functions 来热更函数。若把该目录 chown
+#   给容器 UID 1000，宿主机 runner 就写不进去，表现为 PUT /fn/<folder>/<name>.js 返回 400
+#   （EACCES），smoke 的 "Run smoke test" 在第 2 步直接红。
+# 因此用 --skip 指定不参与 chown 的组，宿主机模式的组必须跳过。
+#
+# 用法：
+#   ./scripts/init-host-dirs.sh                   # 全容器（full-docker）：全部 chown 给容器 UID
+#   ./scripts/init-host-dirs.sh --skip pi,sandbox # 宿主机 pi-runner 模式：容器只占 4 个核心服务
+# 必须在对应服务启动之前执行；可重复执行，不会动已有数据。
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

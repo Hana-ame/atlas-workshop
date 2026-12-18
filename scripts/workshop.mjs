@@ -33,6 +33,9 @@ export function generateKeygenLines(rootDir = ROOT) {
     for (const k of spec.subGateKeys) {
       if (k.role === 'sigv4-ak') {
         generated.set(k.env, `atlas-${randHex(8)}`);
+      } else if (k.env === 'GITGW_PATCH_KEYS') {
+        // git-gateway requires JSON or nickname=key / nickname:key inline entries; bare hex crashes on startup.
+        generated.set(k.env, `contributor:${randHex(32)}`);
       } else {
         generated.set(k.env, randHex(32));
       }

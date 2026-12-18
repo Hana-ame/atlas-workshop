@@ -33,6 +33,13 @@ services:
     image: atlas-workshop-nginx:latest
     container_name: atlas-nginx
     restart: unless-stopped
+    depends_on:
+      atlas:
+        condition: service_started
+      git-gateway:
+        condition: service_started
+      s3proxy:
+        condition: service_started
     logging: *default-logging
     init: true
     read_only: true

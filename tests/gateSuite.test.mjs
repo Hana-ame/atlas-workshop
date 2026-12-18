@@ -58,8 +58,36 @@ test('gate-doctor detects NO_AUTH=true, cross-channel key reuse, 0.0.0.0/0 proxy
   }
 });
 
-test('workshop keygen produces unique strong secrets with paired keys aligned and passes doctor --strict', () => {
+test('gate-doctor catches bare GITGW_PATCH_KEYS and PI_RUNNER_HOST=0.0.0.0 bypass', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-doctor-format-'));
+  try {
+    const envFile = path.join(tmp, 'bad-format.env');
+    fs.writeFileSync(
+      envFile,
+      [
+        'ATLAS_NO_AUTH=false',
+        'PI_NO_AUTH=false',
+        'GITGW_NO_AUTH=false',
+        'S3_NO_AUTH=false',
+        'GITGW_PATCH_KEYS=bare-token-without-nickname-separator',
+        'PI_BIND_ADDR=',
+        'PI_RUNNER_HOST=0.0.0.0',
+      ].join('\n'),
+      'utf8'
+    );
+    const report = runGateDoctor({ rootDir: ROOT, envPath: envFile });
+    assert.ok(report.findings.some((f) => f.category === 'invalid-format' && f.message.includes('GITGW_PATCH_KEYS')));
+    assert.ok(report.findings.some((f) => f.category === 'bind-exposure' && f.message.includes('PI_RUNNER_HOST=0.0.0.0')));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('workshop keygen produces unique strong secrets with paired keys aligned and valid GITGW_PATCH_KEYS', () => {
   const lines = generateKeygenLines(ROOT);
+  const patchKeysLine = lines.find((l) => l.startsWith('GITGW_PATCH_KEYS='));
+  assert.ok(patchKeysLine, 'keygen must emit GITGW_PATCH_KEYS');
+  assert.match(patchKeysLine, /^GITGW_PATCH_KEYS=[a-zA-Z0-9][a-zA-Z0-9_-]*:[0-9a-f]{64}$/);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-keygen-test-'));
   try {
     const envFile = path.join(tmp, 'generated.env');
@@ -104,12 +132,37 @@ test('live-verify passes against fail-closed mock endpoints and fails when an en
       pi: baseUrl,
       gitgw: baseUrl,
       s3: baseUrl,
+      gitgwHost: 'git.localhost',
+      s3Host: 's3.localhost',
     });
     assert.equal(passReport.summary.ok, true, `expected all probes to pass: ${JSON.stringify(passReport.results)}`);
     assert.equal(passReport.summary.total, 8);
     assert.equal(passReport.summary.failed, 0);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+
+  // Verify --gateway Host header routing reaches git.* and s3.* vhosts on the wire
+  const seenHosts = {};
+  const vhostServer = http.createServer((req, res) => {
+    seenHosts[req.url] = req.headers.host;
+    res.writeHead(403);
+    res.end('denied');
+  });
+  await new Promise((resolve) => vhostServer.listen(0, '127.0.0.1', resolve));
+  const vhostUrl = `http://127.0.0.1:${vhostServer.address().port}`;
+  try {
+    const vhostReport = await runLiveVerify({
+      gitgw: vhostUrl,
+      s3: vhostUrl,
+      gitgwHost: 'git.localhost',
+      s3Host: 's3.localhost',
+    });
+    assert.equal(vhostReport.summary.ok, true);
+    assert.equal(seenHosts['/admin/status'], 'git.localhost');
+    assert.equal(seenHosts['/audit-probe-bucket?list-type=2&max-keys=0'], 's3.localhost');
+  } finally {
+    await new Promise((resolve) => vhostServer.close(resolve));
   }
 
   // Now verify failure detection when a service responds 200 anonymously without CSP

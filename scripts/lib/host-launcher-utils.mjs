@@ -160,7 +160,7 @@ export function findHostExecutable(
   return '';
 }
 
-/** Detect Docker Linux bridge (`docker0`) IPv4; return `0.0.0.0` on Windows/macOS so host.docker.internal works. */
+/** Detect Docker Linux bridge (`docker0`) IPv4; fall back to `127.0.0.1` on Linux without `docker0`, or `0.0.0.0` on Windows/macOS so host.docker.internal works. */
 export function detectDockerBridgeIp(interfaces = os.networkInterfaces(), platform = process.platform, ipProbeFn = null) {
   if (platform === 'linux') {
     if (interfaces && Array.isArray(interfaces.docker0)) {
@@ -171,6 +171,7 @@ export function detectDockerBridgeIp(interfaces = os.networkInterfaces(), platfo
       const probed = ipProbeFn();
       if (probed) return probed;
     }
+    return '127.0.0.1';
   }
   return '0.0.0.0';
 }

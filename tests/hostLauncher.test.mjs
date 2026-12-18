@@ -63,12 +63,17 @@ test('findHostExecutable() handles Windows mixed-case Path, PATHEXT preference (
   );
 });
 
-test('detectDockerBridgeIp() returns docker0 IPv4 on Linux and 0.0.0.0 on Windows/macOS', () => {
+test('detectDockerBridgeIp() returns docker0 IPv4 on Linux, 127.0.0.1 when absent on Linux, and 0.0.0.0 on Windows/macOS', () => {
   const fakeIfs = {
     lo: [{ family: 'IPv4', internal: true, address: '127.0.0.1' }],
     docker0: [{ family: 'IPv4', internal: false, address: '172.17.0.1' }],
   };
+  const noDockerIfs = {
+    lo: [{ family: 'IPv4', internal: true, address: '127.0.0.1' }],
+  };
   assert.equal(detectDockerBridgeIp(fakeIfs, 'linux'), '172.17.0.1');
+  assert.equal(detectDockerBridgeIp(noDockerIfs, 'linux'), '127.0.0.1');
+  assert.equal(detectDockerBridgeIp(noDockerIfs, 'linux', () => '172.18.0.1'), '172.18.0.1');
   assert.equal(detectDockerBridgeIp(fakeIfs, 'win32'), '0.0.0.0');
   assert.equal(detectDockerBridgeIp(fakeIfs, 'darwin'), '0.0.0.0');
 });
