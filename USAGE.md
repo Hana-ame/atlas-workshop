@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | **Hybrid 混合（默认）** | Core 4 容器（`nginx` / `atlas` / `git-gateway` / `s3proxy`）+ **宿主机** `pi-runner` | 日常开发与生产推荐；Agent CLI 与 `gh` 直接复用宿主机凭据 | 先 `./scripts/start-host-pi-runner.sh`，再 `docker compose up -d` |
 | **Full-Docker 全容器** | Core 4 容器 + `atlas-pi-runner` 容器（可选叠加沙箱） | 宿主机不装 Node/Agent；CI 与快速全栈验证 | `NGINX_UPSTREAM_PI=pi-runner:4000 docker compose --profile full-docker up -d --build` |
-| **Native 纯宿主机** | 5 个服务全部原生运行 | 无 Docker 环境 | `./scripts/ci-host-stack.sh start` |
+| **Native 纯宿主机** | 5 个服务全部原生运行 | 无 Docker 环境 / 本地联调 | `./scripts/start-native-mvp.sh start`（免鉴权 `127.0.0.1` 联调）或 `./scripts/ci-host-stack.sh start`（CI 全栈） |
 
 > 可选沙箱与只读工具链 profile：`experimental-sandbox`、`sandbox-py`、`sandbox-js`、`toolchain-init`（需与 `--profile full-docker` 按需叠加；停止清理时也必须带上同样的 `--profile`）。
 
@@ -83,6 +83,20 @@ docker compose ps
 ```
 
 `docker-compose.yml` 已在 `nginx` 上声明 `depends_on: [atlas, git-gateway, s3proxy]`，避免 Core 4 启动竞态；Full-Docker 模式下 `pi-runner` 属可选 profile，首次启动若偶发 `host not found in upstream "pi-runner:4000"`，容器会通过 `restart: unless-stopped` 自动重试就绪。
+
+**Native 全原生本地免鉴权 MVP（直接跑同级 5 仓，0 Docker）：**
+
+```bash
+# 仅限本地 127.0.0.1 开发调试：启用 *_NO_AUTH=true、关 CSP、放开 CORS/frame-ancestors、去 Nginx 限流
+./scripts/start-native-mvp.sh start          # 缺构建产物时会自动构建 canvas 与 s3proxy
+./scripts/start-native-mvp.sh status         # 查看 5 进程状态
+./scripts/start-native-mvp.sh logs           # 查看 5 服务日志
+./scripts/start-native-mvp.sh restart --build
+./scripts/start-native-mvp.sh stop
+
+# 如需前端 Vite HMR：ATLAS_DEV=1 ./scripts/start-native-mvp.sh restart
+# 注意：本机未安装 pi CLI 时会自动切到已安装的 agy；PiAgentBlock 卡片内仍需填任意非空占位串作为 PI_ADMIN_KEY。
+```
 
 **停止与清理：**
 
