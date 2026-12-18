@@ -137,18 +137,7 @@ USER s3
 EXPOSE 9000
 ENTRYPOINT ["/usr/local/bin/s3-entrypoint.sh"]
 
-# ── Target 4: nginx (Minimal Alpine Edge Proxy, worker_processes 2) ──────────
-FROM nginx:1.27-alpine AS target-nginx
-RUN apk add --no-cache curl \
-    && mkdir -p /var/cache/nginx /tmp \
-    && chown -R nginx:nginx /var/cache/nginx /etc/nginx
-COPY config/nginx.conf /etc/nginx/nginx.conf.template
-COPY --chmod=755 scripts/nginx-entrypoint.sh /usr/local/bin/nginx-entrypoint.sh
-USER nginx
-EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/nginx-entrypoint.sh"]
-
-# ── Target 5: pi-runner (Control Plane + /fn Pool, zero pi CLI inside) ───────
+# ── Target 4: pi-runner (Control Plane + /fn Pool, zero pi CLI inside) ───────
 FROM ${NODE_BASE_IMAGE} AS target-pi-runner
 ENV NODE_ENV=production
 RUN apt-get update \

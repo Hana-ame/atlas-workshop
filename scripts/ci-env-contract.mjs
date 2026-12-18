@@ -3,11 +3,11 @@
 //
 // 检查项：
 //   1. .env.example 无生效重复键
-//   2. .env.example 只允许 6 个容器专属前缀（NGINX_ / ATLAS_ / S3_ / GITGW_ / PI_ / SANDBOX_）
+//   2. .env.example 只允许 5 个容器专属前缀（ATLAS_ / S3_ / GITGW_ / PI_ / SANDBOX_）
 //   3. .env.example 4 个业务容器显式声明 *_NO_AUTH=false
 //   4. docker-compose*.yml 引用的变量必须全部在 .env.example 声明
-//   5. docker-compose.yml 严格单前缀隔离：无 env_file、每个服务只引用本服务专属前缀、nginx 零密钥
-//   6. 跨容器配对字段在 .env.example 默认值一致（NGINX_GIT_OWNER == GITGW_OWNER 等）
+//   5. docker-compose.yml 严格单前缀隔离：无 env_file、每个服务只引用本服务专属前缀
+//   6. 跨容器配对字段在 .env.example 默认值一致（ATLAS_GIT_OWNER == GITGW_OWNER 等）
 //   7. workflow 引用的 compose 与脚本真实存在
 //   8. .env.example 不含真实密钥字样
 //   9. 4 个 *_BUILD_REF 在 .env.example / docker-compose.yml / Dockerfile 三处一致
@@ -22,12 +22,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENV_EXAMPLE = path.join(ROOT, '.env.example');
 const WORKFLOWS_DIR = path.join(ROOT, '.github', 'workflows');
 
-const ALLOWED_PREFIXES = ['NGINX_', 'ATLAS_', 'S3_', 'GITGW_', 'PI_', 'SANDBOX_'];
+const ALLOWED_PREFIXES = ['ATLAS_', 'S3_', 'GITGW_', 'PI_', 'SANDBOX_'];
 const NO_AUTH_KEYS = ['ATLAS_NO_AUTH', 'S3_NO_AUTH', 'GITGW_NO_AUTH', 'PI_NO_AUTH'];
 const REF_NAMES = ['ATLAS_BUILD_REF', 'GITGW_BUILD_REF', 'PI_BUILD_REF', 'S3_BUILD_REF'];
 
 const SERVICE_PREFIX_MAP = {
-  nginx: 'NGINX_',
   atlas: 'ATLAS_',
   'git-gateway': 'GITGW_',
   s3proxy: 'S3_',
@@ -135,8 +134,8 @@ for (const [name, entries] of declared) {
 }
 if (!dup) ok(`${declared.size} 个键无生效重复`);
 
-// ---------------------------------------------------------------- 2. 6 前缀白名单
-console.log(`\n[2] .env.example 严格 6 前缀白名单（${ALLOWED_PREFIXES.join(' / ')}）`);
+// ---------------------------------------------------------------- 2. 5 前缀白名单
+console.log(`\n[2] .env.example 严格 5 前缀白名单（${ALLOWED_PREFIXES.join(' / ')}）`);
 const illegalKeys = [];
 for (const [name, entries] of declared) {
   if (!ALLOWED_PREFIXES.some((p) => name.startsWith(p))) {
@@ -144,9 +143,9 @@ for (const [name, entries] of declared) {
   }
 }
 if (illegalKeys.length) {
-  bad('.env.example 存在非 6 前缀变量', illegalKeys.join(', '));
+  bad('.env.example 存在非 5 前缀变量', illegalKeys.join(', '));
 } else {
-  ok(`全部 ${declared.size} 个变量均属于 6 个允许前缀`);
+  ok(`全部 ${declared.size} 个变量均属于 5 个允许前缀`);
 }
 
 // ---------------------------------------------------------------- 3. *_NO_AUTH=false 默认检查
@@ -184,8 +183,8 @@ if (missingByFile.size === 0) {
   }
 }
 
-// ---------------------------------------------------------------- 5. docker-compose.yml 单前缀隔离 + 零 env_file + nginx 零密钥
-console.log(`\n[5] docker-compose.yml 严格单前缀隔离、无 env_file、nginx 零密钥`);
+// ---------------------------------------------------------------- 5. docker-compose.yml 单前缀隔离 + 零 env_file
+console.log(`\n[5] docker-compose.yml 严格单前缀隔离、无 env_file`);
 const composeMainPath = path.join(ROOT, 'docker-compose.yml');
 const composeMain = fs.existsSync(composeMainPath) ? readText(composeMainPath) : '';
 
@@ -218,27 +217,11 @@ if (prefixViolations.length) {
   ok(`${services.size} 个服务均严格只引用本服务专属前缀`);
 }
 
-// nginx 零密钥检查
-const nginxBlock = services.get('nginx') || '';
-const SECRET_NAME_RE = /(?:SECRET|TOKEN|PASSWORD|API_KEY|ADMIN_KEY|SAVE_KEY|TRIGGER_KEY|EXEC_KEY)/i;
-const nginxSecretLeaks = [];
-for (const m of nginxBlock.matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*:/gm)) {
-  if (SECRET_NAME_RE.test(m[1])) nginxSecretLeaks.push(m[1]);
-}
-for (const m of nginxBlock.matchAll(/(?<!\$)\$\{([A-Z][A-Z0-9_]*)(?::[-+?]|\})/g)) {
-  if (SECRET_NAME_RE.test(m[1])) nginxSecretLeaks.push(m[1]);
-}
-if (nginxSecretLeaks.length) {
-  bad('nginx 容器不得注入任何密钥', [...new Set(nginxSecretLeaks)].join(', '));
-} else {
-  ok('nginx 容器零密钥校验通过');
-}
-
 // ---------------------------------------------------------------- 6. 跨容器配对字段一致性
 console.log(`\n[6] 跨容器配对字段在 .env.example 默认值是否一致`);
 const PAIRED_GROUPS = [
-  ['NGINX_GIT_OWNER', 'GITGW_OWNER'],
-  ['NGINX_S3_BUCKET', 'ATLAS_S3_BUCKET', 'S3_BUCKET'],
+  ['ATLAS_GIT_OWNER', 'GITGW_OWNER'],
+  ['ATLAS_S3_BUCKET', 'S3_BUCKET'],
   ['ATLAS_S3_REGION', 'S3_REGION'],
   ['ATLAS_S3_ACCESS_KEY', 'S3_ACCESS_KEY'],
   ['ATLAS_S3_SECRET_KEY', 'S3_SECRET_KEY'],
@@ -334,7 +317,7 @@ if (refDrift.length) {
 }
 
 // ---------------------------------------------------------------- 10. gate-manifest.json 对齐
-console.log(`\n[10] config/gate-manifest.json 与 .env.example / 6 前缀契约一致`);
+console.log(`\n[10] config/gate-manifest.json 与 .env.example / 5 前缀契约一致`);
 const manifestPath = path.join(ROOT, 'config', 'gate-manifest.json');
 if (!fs.existsSync(manifestPath)) {
   bad('缺少 config/gate-manifest.json');
@@ -347,7 +330,7 @@ if (!fs.existsSync(manifestPath)) {
     }
     for (const k of spec.subGateKeys || []) {
       if (!ALLOWED_PREFIXES.some((p) => k.env.startsWith(p))) {
-        manifestIssues.push(`${svcName}: subGateKey ${k.env} 不在 6 前缀白名单内`);
+        manifestIssues.push(`${svcName}: subGateKey ${k.env} 不在 5 前缀白名单内`);
       }
       if (!declared.has(k.env)) {
         manifestIssues.push(`${svcName}: subGateKey ${k.env} 未在 .env.example 声明`);

@@ -45,10 +45,16 @@ test('golden SSE & MCP fixture is internally well-formed', () => {
   }
 });
 
-test('atlas-workshop nginx.conf exposes /pi/ and /api/ proxy prefixes', () => {
-  const nginx = readText(WORKSHOP_ROOT, 'config/nginx.conf');
-  assert.match(nginx, /location\s+\^~\s+\/pi\//, 'nginx.conf must proxy /pi/');
-  assert.match(nginx, /location\s+\^~\s+\/api\//, 'nginx.conf must proxy /api/');
+test('atlas-hybrid-canvas upstreamProxy exposes /pi, /fn, /<owner>, and /<bucket> routes', (t) => {
+  if (!CANVAS_ROOT) {
+    t.skip('Sibling atlas-hybrid-canvas repo not present');
+    return;
+  }
+  const proxyTs = readText(CANVAS_ROOT, 'server/upstreamProxy.ts');
+  assert.match(proxyTs, /prefix:\s*'\/pi'/, 'upstreamProxy.ts must proxy /pi');
+  assert.match(proxyTs, /prefix:\s*'\/fn'/, 'upstreamProxy.ts must proxy /fn');
+  assert.match(proxyTs, /prefix:\s*`\/\$\{gitOwner\}`/, 'upstreamProxy.ts must proxy /<owner>');
+  assert.match(proxyTs, /prefix:\s*`\/\$\{s3Bucket\}`/, 'upstreamProxy.ts must proxy /<bucket>');
 });
 
 test('pi-runner producer conforms to golden SSE events, streamUrl, and MCP toggle contract', (t) => {
@@ -166,9 +172,12 @@ test('atlas-hybrid-canvas <-> s3proxy SigV4 & storage endpoint contract agrees',
   }
 });
 
-test('git-gateway <-> nginx patch submission & X-Patch-Key contract agrees', (t) => {
-  const nginx = readText(WORKSHOP_ROOT, 'config/nginx.conf');
-  assert.ok(nginx.includes('/patches/?$'), 'nginx.conf must route /patches endpoint');
+test('git-gateway <-> canvas upstreamProxy patch submission & X-Patch-Key contract agrees', (t) => {
+  if (CANVAS_ROOT) {
+    const proxyTs = readText(CANVAS_ROOT, 'server/upstreamProxy.ts');
+    assert.ok(proxyTs.includes('ATLAS_GITGW_UPSTREAM'), 'upstreamProxy.ts must wire ATLAS_GITGW_UPSTREAM');
+    assert.ok(proxyTs.includes('startsWith(`${route.prefix}/`)'), 'upstreamProxy.ts must forward owner subpaths including /patches');
+  }
   if (!GITGW_ROOT) {
     t.skip('Sibling git-gateway repo not present');
     return;

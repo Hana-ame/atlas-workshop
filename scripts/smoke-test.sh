@@ -11,17 +11,15 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//" || true
 }
 
-# 对外入口：唯一权威是 NGINX_BIND_ADDR（host:port）。历史 HOST_PORT 仍可显式覆盖，
-# 便于本地临时指到别的端口，但不再从 .env 里读 —— 该键已随 6 前缀重构删除。
-NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
-NGINX_BIND_VAL="${NGINX_BIND_VAL:-127.0.0.1:8080}"
-HOST_PORT_VAL="${HOST_PORT:-${NGINX_BIND_VAL##*:}}"
+# 对外入口：唯一权威是 ATLAS_BIND_ADDR（host:port，默认 127.0.0.1:8787）。
+ATLAS_BIND_VAL="${ATLAS_BIND_ADDR:-$(env_get ATLAS_BIND_ADDR)}"
+ATLAS_BIND_VAL="${ATLAS_BIND_VAL:-127.0.0.1:8787}"
+HOST_PORT_VAL="${HOST_PORT:-${ATLAS_BIND_VAL##*:}}"
 BASE_URL="${1:-${BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}}"
 BASE_URL="${BASE_URL%/}"
 
-# owner / bucket 必须与 nginx 侧一致（URL 走的是 nginx 路由），
-# 因此优先 NGINX_*，回落子服务的同名配置。
-GIT_OWNER_VAL="${NGINX_GIT_OWNER:-$(env_get NGINX_GIT_OWNER)}"
+# owner / bucket 优先 ATLAS_*，回落子服务同名配置。
+GIT_OWNER_VAL="${ATLAS_GIT_OWNER:-$(env_get ATLAS_GIT_OWNER)}"
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-${GITGW_OWNER:-$(env_get GITGW_OWNER)}}"
 if [ -z "${GIT_OWNER_VAL}" ] && [ -f "${WORKSHOP_DIR}/config/repos.txt" ]; then
   FIRST_RULE=$(grep -E '^[[:space:]]*[^#[:space:]]+/' "${WORKSHOP_DIR}/config/repos.txt" 2>/dev/null | head -n1 | sed 's/^[[:space:]]*//; s/^!//' || true)
@@ -31,10 +29,10 @@ if [ -z "${GIT_OWNER_VAL}" ] && [ -f "${WORKSHOP_DIR}/config/repos.txt" ]; then
 fi
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
 
-S3_BUCKET_VAL="${NGINX_S3_BUCKET:-$(env_get NGINX_S3_BUCKET)}"
+S3_BUCKET_VAL="${ATLAS_S3_BUCKET:-$(env_get ATLAS_S3_BUCKET)}"
 S3_BUCKET_VAL="${S3_BUCKET_VAL:-${S3_BUCKET:-$(env_get S3_BUCKET)}}"
 S3_BUCKET_VAL="${S3_BUCKET_VAL:-atlas}"
-ENABLE_S3_VAL="${NGINX_S3_ENABLED:-$(env_get NGINX_S3_ENABLED)}"
+ENABLE_S3_VAL="${ATLAS_S3_PROXY_ENABLED:-$(env_get ATLAS_S3_PROXY_ENABLED)}"
 ENABLE_S3_VAL="${ENABLE_S3_VAL:-${ATLAS_ENABLE_S3:-$(env_get ATLAS_ENABLE_S3)}}"
 ENABLE_S3_VAL="${ENABLE_S3_VAL:-true}"
 
@@ -124,10 +122,9 @@ WS_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 \
 echo "  atlas ws upgrade HTTP code: ${WS_CODE}"
 [ "${WS_CODE}" = "101" ]
 
-echo "[2/4] Checking pi-runner + embedded function engine (/fn/* + /pi/health + fn.* vhost)..."
+echo "[2/4] Checking pi-runner + embedded function engine (/fn/* + /pi/health)..."
 curl -fsS "${BASE_URL}/pi/health" >/dev/null
 curl -fsS "${BASE_URL}/fn/health" >/dev/null
-curl -fsS -H "Host: fn.localhost" "${BASE_URL}/" >/dev/null
 
 TMP_JS=$(mktemp /tmp/smoke-square-XXXXXX.js)
 TMP_TS=$(mktemp /tmp/smoke-greet-XXXXXX.ts)
@@ -189,8 +186,7 @@ assert_has "$(curl -fsS -H "Authorization: Bearer ${FN_ADMIN_KEY}" "${BASE_URL}/
 curl -fsS -X DELETE -H "Authorization: Bearer ${FN_ADMIN_KEY}" "${BASE_URL}/fn/manage/smoke/square" >/dev/null
 curl -fsS -X DELETE -H "Authorization: Bearer ${FN_ADMIN_KEY}" "${BASE_URL}/fn/manage/smoke/greet" >/dev/null
 
-echo "[3/4] Checking git-gateway (/${GIT_OWNER_VAL}/* + Host routing) & s3proxy (/${S3_BUCKET_VAL}/)..."
-assert_has "$(curl -fsS -H "Host: git.localhost" "${BASE_URL}/")" '"service":"git-gateway"' "git vhost"
+echo "[3/4] Checking git-gateway (/${GIT_OWNER_VAL}/*) & s3proxy (/${S3_BUCKET_VAL}/)..."
 assert_has "$(curl -fsS "${BASE_URL}/${GIT_OWNER_VAL}")" "git-gateway" "/${GIT_OWNER_VAL}"
 assert_has "$(curl -fsS "${BASE_URL}/${GIT_OWNER_VAL}/health")" '"ok":true' "/${GIT_OWNER_VAL}/health"
 assert_has "$(curl -fsS -H "Accept: text/html" "${BASE_URL}/${GIT_OWNER_VAL}/admin")" "git-gateway" "/${GIT_OWNER_VAL}/admin"

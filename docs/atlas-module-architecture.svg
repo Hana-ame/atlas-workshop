@@ -51,16 +51,16 @@
   <rect x="36" y="106" width="1328" height="118" rx="12" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#shadow)"/>
   <rect x="36" y="106" width="1328" height="32" rx="12" fill="#0F172A"/>
   <rect x="36" y="126" width="1328" height="12" fill="#0F172A"/>
-  <text x="54" y="127" class="t-h3" fill="#FFFFFF">atlas-workshop (v1.8.14) · 统一网关、Compose 编排与跨仓架构门禁</text>
+  <text x="54" y="127" class="t-h3" fill="#FFFFFF">atlas-workshop (v1.8.15) · Canvas 单入口编排与跨仓架构门禁</text>
   <text x="1175" y="127" class="t-mono" fill="#94A3B8">8 modules · w=1 · 0 cycles</text>
 
   <rect x="56" y="152" width="290" height="56" rx="8" fill="#EFF6FF" stroke="#BFDBFE"/>
-  <text x="70" y="173" class="t-h3" fill="#1D4ED8">Nginx 反向代理网关</text>
+  <text x="70" y="173" class="t-h3" fill="#1D4ED8">Canvas 内置零依赖反代</text>
   <text x="70" y="193" class="t-mono">/  /api/*  /ws/*  /pi/*  /fn/*  /&lt;OWNER&gt;/*  /&lt;BUCKET&gt;/*</text>
 
   <rect x="366" y="152" width="310" height="56" rx="8" fill="#F0FDF4" stroke="#BBF7D0"/>
   <text x="380" y="173" class="t-h3" fill="#15803D">Docker Compose 3 模式编排</text>
-  <text x="380" y="193" class="t-body">8 服务单前缀隔离 · 0 env_file · 显式 Bind-Mount</text>
+  <text x="380" y="193" class="t-body">7 服务单前缀隔离 · 0 env_file · 显式 Bind-Mount</text>
 
   <rect x="696" y="152" width="315" height="56" rx="8" fill="#FEF2F2" stroke="#FECACA"/>
   <text x="710" y="173" class="t-h3" fill="#B91C1C">CI 架构正交与配置契约门禁</text>
@@ -74,7 +74,7 @@
   <rect x="36" y="264" width="1328" height="270" rx="12" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.5" filter="url(#shadow)"/>
   <rect x="36" y="264" width="1328" height="34" rx="12" fill="#1D4ED8"/>
   <rect x="36" y="286" width="1328" height="12" fill="#1D4ED8"/>
-  <text x="54" y="286" class="t-h3" fill="#FFFFFF">atlas-hybrid-canvas (v0.132.0) · 协作画布前端 + Node/WS/MCP 后端</text>
+  <text x="54" y="286" class="t-h3" fill="#FFFFFF">atlas-hybrid-canvas (v0.143.0) · 协作画布前端 + Node/WS/反代/MCP</text>
   <text x="1115" y="286" class="t-mono" fill="#DBEAFE">126 modules · w=8 · App.tsx 1,141L</text>
 
   <!-- Frontend Sub-boxes -->
@@ -105,7 +105,7 @@
   <text x="707" y="358" class="t-body">• CRDT 字段级 LWW 合并 + LayeredStore</text>
   <text x="707" y="378" class="t-body">• apiCore (浏览器 IndexedDB 与后端同构)</text>
   <text x="707" y="398" class="t-body">• agentOps + DAG 拓扑校验 + 语义边流</text>
-  <text x="707" y="418" class="t-body">• Web Worker 脚本沙箱 + scriptAudit</text>
+  <text x="707" y="418" class="t-body">• 自定义 JS 全信任执行（无沙箱/审计弹窗）</text>
   <text x="707" y="438" class="t-body">• ChunkManager + 3-Ring 视口裁剪</text>
   <text x="707" y="458" class="t-body">• piMuxStream SSE + RoomClient + WebRTC</text>
   <text x="707" y="478" class="t-body">• proxySecurity / urlSafety / remoteBlueprint</text>
@@ -119,7 +119,7 @@
   <text x="1043" y="418" class="t-body">• agentRoutes (Agent Ops HTTP API)</text>
   <text x="1043" y="438" class="t-body">• fileStore (原子落盘 + 版本历史 + LRU)</text>
   <text x="1043" y="458" class="t-body">• s3StorageClient (SigV4 流式读写)</text>
-  <text x="1043" y="478" class="t-body">• Gate: sessionAuth / trustedProxy / CSP</text>
+  <text x="1043" y="478" class="t-body">• Gate: sessionAuth / trustedProxy / upstreamProxy</text>
   <text x="1043" y="500" class="t-muted">esbuild 产出 server.mjs &amp; mcp-server.mjs</text>
 
   <!-- Protocol arrows from workshop -> canvas & canvas -> bottom 3 services -->

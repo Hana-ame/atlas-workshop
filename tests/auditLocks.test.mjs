@@ -15,28 +15,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readNorm = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
 /**
- * 这三条是审计结论里最容易在重构中被"顺手简化"掉的配置契约。
+ * 这些是审计结论里最容易在重构中被"顺手简化"掉的配置契约。
  * 它们守的是配置文件文本，不是运行行为 —— 运行行为由 E2E 与 Playwright 覆盖。
  */
-
-test('AUDIT-LOCK-1: nginx location ^~ /api/ 保留全部 proxy_set_header', () => {
-  const conf = readNorm('config/nginx.conf');
-  const m = conf.match(/location\s+\^~\s+\/api\/\s*\{([\s\S]*?)\n\s*\}/);
-  assert.ok(m, 'config/nginx.conf 必须存在 location ^~ /api/ 块');
-  const block = m[1];
-  for (const required of [
-    'proxy_set_header Host $http_host;',
-    'proxy_set_header X-Real-IP $remote_addr;',
-    'proxy_set_header X-Forwarded-For $remote_addr;',
-    'proxy_set_header X-Forwarded-Proto $scheme;',
-    'proxy_set_header X-Forwarded-Host $http_host;',
-  ]) {
-    assert.ok(
-      block.includes(required),
-      `location ^~ /api/ 缺少 "${required}"（该块里一旦出现 proxy_set_header，nginx 就不再继承上层定义）`
-    );
-  }
-});
 
 test('AUDIT-LOCK-2: PI_FN_ADMIN_KEY 不回落 PI_ADMIN_KEY，三个沙箱容器都固定非 root user', () => {
   const compose = readNorm('docker-compose.yml');
@@ -142,14 +123,6 @@ test('AUDIT-LOCK-4: 冷启动脚本真的被 CI 执行，且「全停」停的�
   assert.ok(
     !lockLine.includes('/tmp/'),
     'flock 锁文件不能落在 /tmp：atlas-stack-compose 与 atlas-stack-health 都有 PrivateTmp=yes'
-  );
-});
-
-test('AUDIT-LOCK-5: git.* vhost rate-limits both /admin and /<GIT_OWNER>/admin', () => {
-  const conf = fs.readFileSync(path.join(ROOT, 'config/nginx.conf'), 'utf8');
-  assert.ok(
-    conf.includes('location ~* "^(?:/__GIT_OWNER__)?/admin(/|$)"'),
-    'git.* vhost must rate-limit owner-prefixed /admin path as well'
   );
 });
 

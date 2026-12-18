@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # scripts/ci-host-stack.sh — Pure host-native (no Docker) launcher for CI E2E testing.
 # Builds and runs all 4 services (s3proxy, atlas-hybrid-canvas, git-gateway,
-# pi-runner with embedded function engine) behind native nginx on port 8080 without starting any container.
+# pi-runner with embedded function engine) natively on 127.0.0.1 without Docker or Nginx.
+# Canvas (:8787) is the sole entry point and reverse-proxies /pi, /fn, /<owner>, and /<bucket>.
 #
 # Usage:
 #   ./scripts/ci-host-stack.sh start   # clone, build, seed, start all services & wait healthy
@@ -17,7 +18,6 @@ BIN_DIR="${NATIVE_ROOT}/bin"
 DATA_DIR="${NATIVE_ROOT}/data"
 LOG_DIR="${NATIVE_ROOT}/logs"
 PID_DIR="${NATIVE_ROOT}/pids"
-NGINX_CONF="${NATIVE_ROOT}/nginx.conf"
 
 clone_repo() {
   local name="$1" repo="$2" ref="$3"
@@ -143,6 +143,12 @@ load_env() {
   export ATLAS_S3_SECRET_KEY="${S3_SECRET_KEY}"
   export ATLAS_S3_ACCESS_KEY="${S3_ACCESS_KEY}"
   export ATLAS_S3_ENDPOINT="http://${S3_HOST}:${S3_PORT}"
+  export ATLAS_S3_BUCKET="${ATLAS_S3_BUCKET:-${S3_BUCKET}}"
+  export ATLAS_S3_PROXY_ENABLED="${ATLAS_S3_PROXY_ENABLED:-true}"
+  export ATLAS_PI_UPSTREAM="http://${PI_RUNNER_HOST}:${PI_RUNNER_PORT}"
+  export ATLAS_FN_UPSTREAM="${ATLAS_FN_UPSTREAM:-}"
+  export ATLAS_GITGW_UPSTREAM="http://${GITGW_HOST}:${GITGW_PORT}"
+  export ATLAS_GIT_OWNER="${ATLAS_GIT_OWNER:-${GITGW_OWNER}}"
 }
 
 build_all() {
@@ -189,12 +195,7 @@ seed_runtime() {
     "${DATA_DIR}/git-gateway/bare-cache" \
     "${DATA_DIR}/pi-runner/functions" \
     "${DATA_DIR}/s3/state" \
-    "${DATA_DIR}/s3/hot" \
-    /tmp/nginx_client_temp \
-    /tmp/nginx_proxy_temp \
-    /tmp/nginx_fastcgi_temp \
-    /tmp/nginx_uwsgi_temp \
-    /tmp/nginx_scgi_temp
+    "${DATA_DIR}/s3/hot"
 
   if [ ! -f "${DATA_DIR}/git-gateway/repos.txt" ] && [ -f "${WORKSHOP_DIR}/config/repos.txt" ]; then
     cp "${WORKSHOP_DIR}/config/repos.txt" "${DATA_DIR}/git-gateway/repos.txt"
@@ -220,22 +221,6 @@ seed_runtime() {
       fs.writeFileSync(process.env.S3_CFG_PATH, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
     '
   fi
-
-  # nginx 路由里的 owner / bucket 以 NGINX_* 为准（与容器模式同一口径），
-  # 未设置时回落到子服务的同名配置。
-  local nginx_owner="${NGINX_GIT_OWNER:-${GITGW_OWNER}}"
-  local nginx_bucket="${NGINX_S3_BUCKET:-${S3_BUCKET}}"
-  sed \
-    -e "s|__ATLAS_UPSTREAM__|${ATLAS_HOST}:${ATLAS_PORT}|g" \
-    -e "s|__GIT_GATEWAY_UPSTREAM__|${GITGW_HOST}:${GITGW_PORT}|g" \
-    -e "s|__PI_RUNNER_UPSTREAM__|${PI_RUNNER_HOST}:${PI_RUNNER_PORT}|g" \
-    -e "s|__S3_UPSTREAM__|127.0.0.1:9000|g" \
-    -e "s|__GIT_OWNER__|${nginx_owner}|g" \
-    -e "s|__S3_BUCKET__|${nginx_bucket}|g" \
-    "${WORKSHOP_DIR}/config/nginx.conf" > "${NGINX_CONF}"
-  if [ "${NGINX_DISABLE_RATE_LIMIT:-0}" = "1" ] || [ "${NGINX_DISABLE_RATE_LIMIT:-0}" = "true" ]; then
-    sed -i '/limit_req /d' "${NGINX_CONF}"
-  fi
 }
 
 start_bg() {
@@ -252,15 +237,16 @@ start_bg() {
 wait_healthy() {
   local max_sec="${1:-120}"
   local elapsed=0
+  local base="http://${ATLAS_HOST}:${ATLAS_PORT}"
 
-  echo "[native-stack] Waiting for all services on http://127.0.0.1:8080 and s3-proxy on :9000..."
+  echo "[native-stack] Waiting for all services via Canvas at ${base} and s3-proxy on :${S3_PORT}..."
   while [ "${elapsed}" -lt "${max_sec}" ]; do
-    if curl -fsS http://127.0.0.1:8080/api/health >/dev/null 2>&1 \
-      && curl -fsS "http://127.0.0.1:8080/${GITGW_OWNER}/health" >/dev/null 2>&1 \
-      && curl -fsS http://127.0.0.1:8080/fn/health >/dev/null 2>&1 \
-      && curl -fsS http://127.0.0.1:8080/pi/health >/dev/null 2>&1 \
-      && (exec 3<>/dev/tcp/127.0.0.1/9000) 2>/dev/null; then
-      echo "[native-stack] All 4 services + nginx are healthy (${elapsed}s)."
+    if curl -fsS "${base}/api/health" >/dev/null 2>&1 \
+      && curl -fsS "${base}/${ATLAS_GIT_OWNER}/health" >/dev/null 2>&1 \
+      && curl -fsS "${base}/fn/health" >/dev/null 2>&1 \
+      && curl -fsS "${base}/pi/health" >/dev/null 2>&1 \
+      && (exec 3<>"/dev/tcp/${S3_HOST}/${S3_PORT}") 2>/dev/null; then
+      echo "[native-stack] All 4 services are healthy via Canvas (${elapsed}s)."
       return 0
     fi
     sleep 2
@@ -277,11 +263,10 @@ cmd_start() {
   seed_runtime
 
   start_bg "s3-proxy"    "${DATA_DIR}/s3"                 "${BIN_DIR}/s3-proxy" -config "${DATA_DIR}/s3/config.json"
-  start_bg "atlas"       "${SRC_DIR}/atlas-hybrid-canvas" node "${SRC_DIR}/atlas-hybrid-canvas/dist-server/server.mjs"
   start_bg "git-gateway" "${SRC_DIR}/git-gateway"         node "${SRC_DIR}/git-gateway/index.js"
   start_bg "pi-runner"   "${SRC_DIR}/pi-runner"           node "${SRC_DIR}/pi-runner/index.js"
   sleep 1
-  start_bg "nginx"       "${NATIVE_ROOT}"                 /usr/sbin/nginx -c "${NGINX_CONF}" -g "daemon off;"
+  start_bg "atlas"       "${SRC_DIR}/atlas-hybrid-canvas" node "${SRC_DIR}/atlas-hybrid-canvas/dist-server/server.mjs"
 
   wait_healthy 120
 }

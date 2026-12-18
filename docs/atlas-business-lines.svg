@@ -168,7 +168,7 @@
 <line x1="605" y1="744" x2="605" y2="848" stroke="#E2E8F0" stroke-dasharray="3,3"/>
 <line x1="1105" y1="744" x2="1105" y2="848" stroke="#E2E8F0" stroke-dasharray="3,3"/>
 <rect x="362" y="740" width="226" height="28" rx="6" fill="#ECFEFF"/>
-<text x="372" y="758" class="t-body" fill="#1E293B">Nginx 统一反向代理入口</text>
+<text x="372" y="758" class="t-body" fill="#1E293B">Canvas 内置零依赖反代统一入口</text>
 <rect x="362" y="774" width="226" height="28" rx="6" fill="#ECFEFF"/>
 <text x="372" y="792" class="t-body" fill="#1E293B">S3 SigV4 流式上传/下载</text>
 <rect x="362" y="808" width="226" height="28" rx="6" fill="#ECFEFF"/>
@@ -178,7 +178,7 @@
 <circle cx="626" cy="781" r="3" fill="#0891B2"/>
 <text x="638" y="785" class="t-body">冷热分层存储 (Hot/Cold Tier) + Webhook SSRF 校验 + XML 限额</text>
 <circle cx="626" cy="808" r="3" fill="#0891B2"/>
-<text x="638" y="812" class="t-body">8 容器严格单前缀环境变量隔离 (0 env_file、Nginx 零密钥)</text>
+<text x="638" y="812" class="t-body">7 服务严格单前缀环境变量隔离 (0 env_file)</text>
 <circle cx="626" cy="835" r="3" fill="#0891B2"/>
 <text x="638" y="839" class="t-body">宿主机直连 / 全容器 / 混合 3 种部署模式 + 备份与冷启动脚本</text>
 <rect x="1122" y="752" width="228" height="88" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>

@@ -2,10 +2,10 @@
 // scripts/live-verify.mjs — Non-destructive black-box live security & seam smoke harness.
 //
 // Probes running Atlas Workshop endpoints to verify fail-closed gate invariants:
-//   - Atlas: /api/history?room= anonymous & invalid member cookie rejected, CSP enforced on /
+//   - Atlas: /api/history?room= anonymous & invalid member cookie rejected
 //   - pi-runner: PUT /pi/admin/backends binPath mutation & /fn/catalog anonymous rejected
-//   - git-gateway: anonymous /admin/status rejected
-//   - s3proxy: anonymous list-type=2&max-keys=0 & unsigned x-amz-copy-source rejected
+//   - git-gateway: anonymous /<owner>/admin/status (or /admin/status) rejected
+//   - s3proxy: anonymous /<bucket>?list-type=2&max-keys=0 & unsigned x-amz-copy-source rejected
 //
 // Zero external dependencies (Node >= 18 built-in http/https).
 
@@ -90,15 +90,6 @@ export async function runLiveVerify(targets = {}, options = {}) {
       if (!r.ok) record('atlas', 'revoked-member-cookie', false, `request failed: ${r.error}`);
       else record('atlas', 'revoked-member-cookie', r.status === 401 || r.status === 403, `HTTP ${r.status} (expect 401/403)`);
     }
-    {
-      const r = await probeRequest(`${base}/`, {}, timeoutMs);
-      if (!r.ok) record('atlas', 'default-csp-header', false, `request failed: ${r.error}`);
-      else {
-        const rawCsp = r.headers['content-security-policy'];
-        const csp = Array.isArray(rawCsp) ? rawCsp.join('; ') : String(rawCsp || '');
-        record('atlas', 'default-csp-header', csp.trim().length > 0, csp ? 'CSP header present' : 'missing Content-Security-Policy header');
-      }
-    }
   }
 
   // 2. pi-runner
@@ -110,7 +101,7 @@ export async function runLiveVerify(targets = {}, options = {}) {
         {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: 'audit-probe', binPath: '/bin/sh' }),
+          body: JSON.stringify({ backends: { pi: { binPath: '/bin/sh' } } }),
         },
         timeoutMs
       );
@@ -127,8 +118,9 @@ export async function runLiveVerify(targets = {}, options = {}) {
   // 3. git-gateway
   if (targets.gitgw) {
     const base = stripSlash(targets.gitgw);
+    const gitPrefix = targets.gitOwner ? `/${String(targets.gitOwner).replace(/^\/+|\/+$/g, '')}` : '';
     const gitHeaders = targets.gitgwHost ? { Host: targets.gitgwHost } : {};
-    const r = await probeRequest(`${base}/admin/status`, { headers: gitHeaders }, timeoutMs);
+    const r = await probeRequest(`${base}${gitPrefix}/admin/status`, { headers: gitHeaders }, timeoutMs);
     if (!r.ok) record('git-gateway', 'admin-fail-closed', false, `request failed: ${r.error}`);
     else record('git-gateway', 'admin-fail-closed', r.status === 401 || r.status === 403, `HTTP ${r.status} (expect 401/403)`);
   }
@@ -136,15 +128,16 @@ export async function runLiveVerify(targets = {}, options = {}) {
   // 4. s3proxy
   if (targets.s3) {
     const base = stripSlash(targets.s3);
+    const bucket = String(targets.s3Bucket || 'audit-probe-bucket').replace(/^\/+|\/+$/g, '');
     const s3Headers = targets.s3Host ? { Host: targets.s3Host } : {};
     {
-      const r = await probeRequest(`${base}/audit-probe-bucket?list-type=2&max-keys=0`, { headers: s3Headers }, timeoutMs);
+      const r = await probeRequest(`${base}/${bucket}?list-type=2&max-keys=0`, { headers: s3Headers }, timeoutMs);
       if (!r.ok) record('s3proxy', 'list-maxkeys0-anon-blocked', false, `request failed: ${r.error}`);
       else record('s3proxy', 'list-maxkeys0-anon-blocked', r.status === 401 || r.status === 403, `HTTP ${r.status} (expect 401/403)`);
     }
     {
       const r = await probeRequest(
-        `${base}/audit-probe-bucket/audit-probe-key`,
+        `${base}/${bucket}/audit-probe-key`,
         {
           method: 'PUT',
           headers: { ...s3Headers, 'x-amz-copy-source': '/other-bucket/secret.txt' },
@@ -175,9 +168,11 @@ function parseArgs(argv) {
       targets.pi = targets.pi || gw;
       targets.gitgw = targets.gitgw || gw;
       targets.s3 = targets.s3 || gw;
-      targets.gitgwHost = targets.gitgwHost || 'git.localhost';
-      targets.s3Host = targets.s3Host || 's3.localhost';
-    } else if (a === '--atlas' && argv[i + 1]) targets.atlas = argv[++i];
+      targets.gitOwner = targets.gitOwner || 'Hana-ame';
+      targets.s3Bucket = targets.s3Bucket || 'atlas';
+    } else if (a === '--git-owner' && argv[i + 1]) targets.gitOwner = argv[++i];
+    else if (a === '--s3-bucket' && argv[i + 1]) targets.s3Bucket = argv[++i];
+    else if (a === '--atlas' && argv[i + 1]) targets.atlas = argv[++i];
     else if (a === '--pi' && argv[i + 1]) targets.pi = argv[++i];
     else if (a === '--gitgw' && argv[i + 1]) targets.gitgw = argv[++i];
     else if (a === '--s3' && argv[i + 1]) targets.s3 = argv[++i];

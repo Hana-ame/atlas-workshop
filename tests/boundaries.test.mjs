@@ -1,4 +1,4 @@
-// tests/boundaries.test.mjs — Real live boundary, permission, and use-case suite against :8080
+// tests/boundaries.test.mjs — Real live boundary, permission, and use-case suite against Canvas single entry (:8787)
 //
 // Node 版本兼容性说明：
 //   这里刻意不用 import.meta.dirname —— 它要求 Node >= 20.11，在 Node 18 下为 undefined，
@@ -65,7 +65,7 @@ if (WS_SKIP_REASON) console.warn(`[boundaries.test] ${WS_SKIP_REASON}`);
 
 // 6 前缀重构后的权威名字（旧名 BLUEPRINT_SAVE_KEY / AGENT_API_KEY /
 // GIT_GATEWAY_ADMIN_TOKEN / GIT_OWNER 已不再从 .env 读取）。
-const BASE_URL = (process.env.BASE_URL || process.env.ATLAS_BASE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+const BASE_URL = (process.env.BASE_URL || process.env.ATLAS_BASE_URL || 'http://127.0.0.1:8787').replace(/\/+$/, '');
 const ATLAS_SAVE_KEY = process.env.ATLAS_SAVE_KEY || '';
 const ATLAS_AGENT_API_KEY = process.env.ATLAS_AGENT_API_KEY || '';
 const PI_FN_ADMIN_KEY_VAL = process.env.PI_FN_ADMIN_KEY || process.env.PI_ADMIN_KEY || '';
@@ -78,8 +78,8 @@ const PI_FN_ADMIN_KEY_VAL = process.env.PI_FN_ADMIN_KEY || process.env.PI_ADMIN_
 const PI_FN_EXEC_KEY_VAL = process.env.PI_FN_EXEC_KEY || '';
 const elyfnExecHeaders = { Authorization: `Bearer ${PI_FN_EXEC_KEY_VAL}` };
 const GITGW_ADMIN_TOKEN = process.env.GITGW_ADMIN_TOKEN || '';
-const GIT_OWNER = process.env.NGINX_GIT_OWNER || process.env.GITGW_OWNER || 'Hana-ame';
-const S3_BUCKET = process.env.NGINX_S3_BUCKET || process.env.S3_BUCKET || 'atlas';
+const GIT_OWNER = process.env.ATLAS_GIT_OWNER || process.env.GITGW_OWNER || 'Hana-ame';
+const S3_BUCKET = process.env.ATLAS_S3_BUCKET || process.env.S3_BUCKET || 'atlas';
 const TEST_REPO = `${GIT_OWNER}/pi-runner`;
 
 const TARGET_URL = new URL(BASE_URL);
@@ -241,17 +241,17 @@ function buildUploadForm(code, filename) {
   return form;
 }
 
-describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () => {
+describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8787)', () => {
   before(async () => {
     const health = await httpReq('/api/health');
-    assert.equal(health.status, 200, 'Atlas service must be healthy on :8080');
+    assert.equal(health.status, 200, 'Atlas service must be healthy on :8787');
     const gwHealth = await httpReq(`/${GIT_OWNER}/health`);
-    assert.equal(gwHealth.status, 200, `git-gateway service (/${GIT_OWNER}/health) must be healthy on :8080`);
+    assert.equal(gwHealth.status, 200, `git-gateway service (/${GIT_OWNER}/health) must be healthy on :8787`);
     const fnHealth = await httpReq('/fn/health');
-    assert.equal(fnHealth.status, 200, 'pi-runner function engine (/fn/health) must be healthy on :8080');
+    assert.equal(fnHealth.status, 200, 'pi-runner function engine (/fn/health) must be healthy on :8787');
     // /fn/health 是唯一仍然匿名的探活路由；catalog 属于执行面，必须带执行密钥。
     const catalog = await httpReq('/fn/catalog', { headers: elyfnExecHeaders });
-    assert.equal(catalog.status, 200, 'pi-runner function engine (/fn/catalog) must be healthy on :8080 with PI_FN_EXEC_KEY');
+    assert.equal(catalog.status, 200, 'pi-runner function engine (/fn/catalog) must be healthy on :8787 with PI_FN_EXEC_KEY');
     // 钉住 fail-closed 这一条不变量：匿名 catalog 必须 401，别哪天又悄悄放开成公开。
     // 顺序是「成功 → 匿名 → 成功」：执行面鉴权按 IP 计失败次数（3 次后锁 60s），
     // 成功一次即清零，所以不能把匿名探测留在计数器里污染后面的用例。
@@ -262,9 +262,9 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
   });
 
   // =========================================================================
-  // Group 1: Nginx 单端口零前缀混合路由网关
+  // Group 1: Canvas 单端口零前缀内置反代
   // =========================================================================
-  describe('Group 1 · Nginx 单端口零前缀路由边界', () => {
+  describe('Group 1 · Canvas 单端口零前缀路由边界', () => {
     it('UC-GW-01 单端口确定性零前缀单实例路由、/room 逃逸与 Host 虚拟主机分发', async () => {
       // 1. Root HTML SPA + security header check
       const rootHtml = await httpReq('/', { headers: { Accept: 'text/html' } });
@@ -309,60 +309,39 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.ok(s3BucketRes.status >= 200 && s3BucketRes.status < 500, `expected 2xx-4xx on /${S3_BUCKET}/, got ${s3BucketRes.status}`);
       assert.doesNotMatch(s3BucketRes.headers['content-type'] || '', /text\/html/i);
 
-      // 8. Virtual host routing: fn.* -> /fn/ on pi-runner, git.* -> git-gateway root
-      const fnVhostRoot = await httpReq('/', { hostHeader: 'fn.localhost:8080' });
-      assert.equal(fnVhostRoot.status, 200);
-      const fnVhost = await httpReq('/catalog', { hostHeader: 'fn.localhost:8080', headers: elyfnExecHeaders });
-      assert.equal(fnVhost.status, 200);
-      assert.equal(fnVhost.json?.success, true);
+      // 8. Canvas single-entry path routing: /fn/catalog -> pi-runner, /<GIT_OWNER> -> git-gateway
+      const fnRoot = await httpReq('/fn/health');
+      assert.equal(fnRoot.status, 200);
+      const fnCatalog = await httpReq('/fn/catalog', { headers: elyfnExecHeaders });
+      assert.equal(fnCatalog.status, 200);
+      assert.equal(fnCatalog.json?.success, true);
 
-      const gitVhost = await httpReq('/', { hostHeader: 'git.localhost:8080' });
-      assert.equal(gitVhost.status, 200);
-      assert.equal(gitVhost.json?.runtime, 'node');
-      assert.ok(gitVhost.json?.usage?.submit_patch);
+      const gitLanding = await httpReq(`/${GIT_OWNER}`, { headers: { Accept: 'application/json' } });
+      assert.equal(gitLanding.status, 200);
+      assert.equal(gitLanding.json?.runtime, 'node');
+      assert.ok(gitLanding.json?.usage?.submit_patch);
     });
 
-    it('UC-GW-02 静态资源不可变缓存/安全头、HTTPS 协议头透传与 SPA 未知路由兜底', async () => {
-      // 1. Dynamically discover built bundle path from SPA HTML and verify Nginx immutable + security headers
+    it('UC-GW-02 静态资源可访问、/pi/ 不带 X-Frame-Options、X-Forwarded-Proto 防伪造与 SPA 未知路由兜底', async () => {
+      // 1. Dynamically discover built bundle path from SPA HTML and verify asset responds 200
       const spaHtml = await httpReq('/', { headers: { Accept: 'text/html' } });
       const assetMatch = spaHtml.text.match(/\/assets\/[^"'\s>]+\.js/);
       assert.ok(assetMatch, 'SPA HTML must reference a hashed /assets/*.js bundle');
 
       const assetRes = await httpReq(assetMatch[0]);
       assert.equal(assetRes.status, 200);
-      assert.match(assetRes.headers['cache-control'] || '', /immutable/i);
-      // Both the app and nginx may emit X-Content-Type-Options; a duplicated
-      // comma-joined value is still valid, so assert the token rather than
-      // exact equality.
-      assert.match(assetRes.headers['x-content-type-options'] || '', /nosniff/);
-      assert.equal(assetRes.headers['x-frame-options'], 'SAMEORIGIN');
-      assert.equal(assetRes.headers['referrer-policy'], 'strict-origin-when-cross-origin');
 
-      // 1b. /pi/ 必须**不**带 X-Frame-Options —— 该路径的 frame 策略由
-      //     pi-runner 自己的 CSP `frame-ancestors`（PI_FRAME_ANCESTORS）决定。
-      //     nginx 的 add_header 只在 location 未声明任何 add_header 时才继承
-      //     http 级配置，所以 /pi/ 块内显式声明了 nosniff + Referrer-Policy
-      //     来切断继承。若有人把 /pi/ 块的 add_header 删掉，全局
-      //     `X-Frame-Options: SAMEORIGIN` 会重新接管并静默覆盖 pi-runner 的
-      //     可配置策略 —— 这条断言就是防那个回归的。
-      //
-      //     注意：这条只验证「nginx 没有硬塞 X-Frame-Options」，
-      //     不验证 pi-runner 的 CSP 内容（那由 pi-runner 自己的测试覆盖）。
+      // 1b. /pi/ 必须不带 X-Frame-Options —— 该路径的 frame 策略由 pi-runner 自己的 CSP `frame-ancestors` 决定。
       const piHealth = await httpReq('/pi/health');
       assert.equal(piHealth.status, 200, '/pi/health must be reachable');
       assert.equal(
         piHealth.headers['x-frame-options'],
         undefined,
-        '/pi/ must NOT carry X-Frame-Options; nginx must let pi-runner own its frame policy via CSP frame-ancestors'
+        '/pi/ must NOT carry X-Frame-Options; Canvas upstreamProxy must let pi-runner own its frame policy via CSP frame-ancestors'
       );
-      // 但仍应保留其他安全头（证明我们没有粗暴地把整个 location 的头都去掉）
-      assert.match(piHealth.headers['x-content-type-options'] || '', /nosniff/);
-      assert.equal(piHealth.headers['referrer-policy'], 'strict-origin-when-cross-origin');
 
-      // 2. A client-supplied X-Forwarded-Proto must NOT be trusted: nginx
-      // always overwrites it with the real $scheme (http here). Assert the
-      // outer Host still reaches git-gateway while the forged https scheme
-      // cannot flip generated links to https.
+      // 2. A client-supplied X-Forwarded-Proto must NOT be trusted: Canvas upstreamProxy
+      // always overwrites it from the real socket protocol (http here).
       const proxiedRepos = await httpReq(`/${GIT_OWNER}/repos`, {
         hostHeader: 'preview.example.com',
         headers: { 'X-Forwarded-Proto': 'https' },
@@ -521,7 +500,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(readB.json?.blueprint?.nodes?.['widget-alpha'], undefined);
     });
 
-    it('UC-ATLAS-02 Agent /api/ops 鉴权、乐观锁(409)、dryRun、50条上限、安全沙箱原子回滚与连线样式钳位', async () => {
+    it('UC-ATLAS-02 Agent /api/ops 鉴权、乐观锁(409)、dryRun、50条上限、自定义 JS 放行、坏 URL 原子回滚与连线样式钳位', async () => {
       // 1. Wrong or missing Agent API key -> 401
       const wrongAgentAuth = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
@@ -598,27 +577,26 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       });
       assert.equal(missingTarget.status, 400);
 
-      // 6. Atomic rollback on unsafe script (fetch / import()) and unsafe URL (javascript:)
-      const atomicBadScript = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
+      // 6. Custom JS is trusted (dryRun verifies acceptance without mutating revision); unsafe URLs still roll back atomically
+      const atomicTrustedScript = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Agent-Api-Key': ATLAS_AGENT_API_KEY },
         body: JSON.stringify({
+          dryRun: true,
           expectedRevision: rev0,
           ops: [
-            { op: 'create_widget', id: 'temp-before-poison', title: 'RollbackMe', x: 1, y: 1 },
             {
               op: 'create_widget',
-              id: 'poison-script',
-              title: 'PoisonScript',
+              id: 'trusted-script',
+              title: 'TrustedScript',
               x: 2,
               y: 2,
-              script: 'fetch("https://evil.test"); import("fs");',
+              script: 'fetch("https://example.test");',
             },
           ],
         }),
       });
-      assert.equal(atomicBadScript.status, 400);
-      assert.match(atomicBadScript.json?.error || '', /脚本|安全/);
+      assert.equal(atomicTrustedScript.status, 200);
 
       const atomicBadUrl = await httpReq(`/api/rooms/${ROOM_A}/ops`, {
         method: 'POST',
@@ -845,7 +823,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       const embeddedCreds = await httpReq('/api/proxy/binary?url=' + encodeURIComponent('http://user:pass@example.com/a.pdf'));
       assert.equal(embeddedCreds.status, 400);
 
-      const ssrfLocalhost = await httpReq('/api/proxy/binary?url=' + encodeURIComponent('http://localhost:8080/api/health'));
+      const ssrfLocalhost = await httpReq('/api/proxy/binary?url=' + encodeURIComponent('http://localhost:8787/api/health'));
       assert.equal(ssrfLocalhost.status, 403);
 
       const ssrfMetadata = await httpReq('/api/proxy/binary?url=' + encodeURIComponent('http://169.254.169.254/latest/meta-data/'));
@@ -1133,7 +1111,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
         assert.equal(tplCall.result?.isError, false);
         assert.ok(JSON.parse(tplCall.result.content[0].text).templates.length > 0);
 
-        // Live inspect & expectedRevision 409 check over :8080 (2 rate-limit tokens)
+        // Live inspect & expectedRevision 409 check over :8787 (2 rate-limit tokens)
         const inspectCall = await rpcCall({
           jsonrpc: '2.0',
           id: 4,
@@ -1303,10 +1281,9 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
     });
 
     it('UC-ELYFN-02 扩展名/标识符校验、testCases 失败原子回滚与 TypeScript 上传编译', async () => {
-      // 1. Disallowed extension (.py) rejected 400 (routed directly to elyfn via fn.* vhost)
-      const badExt = await httpReq(`/${ELYFN_TEST_FOLDER}/bad.py`, {
+      // 1. Disallowed extension (.py) rejected 400 (routed through Canvas /fn/* proxy)
+      const badExt = await httpReq(`/fn/${ELYFN_TEST_FOLDER}/bad.py`, {
         method: 'PUT',
-        hostHeader: 'fn.localhost:8080',
         headers: { ...elyfnAdminHeaders, 'Content-Type': 'application/json' },
         body: 'print(1)',
       });
@@ -1555,7 +1532,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
       assert.equal(optPreflight.status, 204);
       assert.match(optPreflight.headers['access-control-allow-methods'] || '', /PUT|POST/i);
 
-      const fnRoot = await httpReq('/', { hostHeader: 'fn.localhost:8080' });
+      const fnRoot = await httpReq('/fn/health');
       assert.equal(fnRoot.status, 200);
       assert.match(fnRoot.json?.message || fnRoot.text || '', /elyfn|pi-runner|ok/i);
 
@@ -1673,7 +1650,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8080)', () =>
     });
 
     it('UC-GIT-02 Patch 防 CI 投毒：保留昵称(400)、明文/八进制路径绕过(403)、符号链接二层拦截(403)与越权仓库(403)', async () => {
-      // Total POST /*/patches calls in this suite = 5 (within Nginx git_patch_zone burst=5)
+      // Total POST /*/patches calls in this suite = 5
       // 1. Disallowed repo patch submission -> 403
       const badRepoPatch = await httpReq(`/${GIT_OWNER}/unknown-repo/patches`, {
         method: 'POST',

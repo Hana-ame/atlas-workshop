@@ -181,8 +181,8 @@ test('Full-split 3-mode Compose defines outbound pi-cage, internal control-net, 
   assert.match(dockerfile, /FROM target-pi-sandbox-base AS target-pi-sandbox-py/);
   assert.match(dockerfile, /FROM target-pi-sandbox-base AS target-pi-sandbox-js/);
   assert.match(dockerfile, /FROM target-pi-sandbox-py AS target-pi-sandbox-polyglot/);
-  const nginxConf = fs.readFileSync(path.join(REPO_ROOT, 'config/nginx.conf'), 'utf8');
-  assert.match(nginxConf, /^worker_processes\s+2;/m);
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'config/nginx.conf')), false, 'config/nginx.conf must be removed');
+  assert.doesNotMatch(composeYml, /^\s*nginx:/m, 'nginx service must be removed from docker-compose.yml');
   // elyfn-functions/pi/* (trigger-session, watch-canvas-tasks, watch-ci-and-dispatch) retired to Canvas frontend
   assert.equal(fs.existsSync(path.join(process.cwd(), 'elyfn-functions', 'pi', 'trigger-session.js')), false);
 });

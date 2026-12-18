@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/start-host-pi-runner.mjs — Cross-platform host-deployed `pi-runner` launcher (Linux, macOS, Windows)
 // Runs `pi-runner` (with embedded function runtime) natively on the host so Admin sessions and functions
-// can use host-installed CLIs (`pi` / `gh` / `agy`) while Docker nginx (:8080 -> NGINX_UPSTREAM_PI) proxies cleanly.
+// can use host-installed CLIs (`pi` / `gh` / `agy`) while Docker Atlas (:8787 -> ATLAS_PI_UPSTREAM) proxies cleanly.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -85,8 +85,10 @@ export function resolveHostPiRunnerPlan({
   const fnBaseDir =
     hostFnBaseOverride || (isInsideDataDir(rawFnBaseDir) ? rawFnBaseDir : pathApi.join(dataDir, 'functions'));
 
-  const nginxBindParts = splitHostPort(String(getEnvCaseInsensitive(env, 'NGINX_BIND_ADDR') || '').trim());
-  const hostPort = nginxBindParts.port || String(getEnvCaseInsensitive(env, 'HOST_PORT') || '8080');
+  const atlasBindParts = splitHostPort(String(getEnvCaseInsensitive(env, 'ATLAS_BIND_ADDR') || '').trim());
+  const hostPort =
+    atlasBindParts.port ||
+    String(getEnvCaseInsensitive(env, 'ATLAS_PORT') || getEnvCaseInsensitive(env, 'HOST_PORT') || '8787');
   const atlasBaseUrl =
     String(getEnvCaseInsensitive(env, 'PI_ATLAS_BASE_URL') || '').trim() ||
     String(getEnvCaseInsensitive(env, 'ATLAS_BASE_URL') || '').trim() ||
@@ -103,7 +105,7 @@ export function resolveHostPiRunnerPlan({
     warnings.push('PI_ADMIN_KEY 未设置或仍为默认占位值（已与 ATLAS_AGENT_API_KEY 独立分离），管理员接口将返回 403/401！');
   }
 
-  const FOREIGN_SERVICE_PREFIXES = ['ATLAS_', 'GITGW_', 'S3_', 'NGINX_', 'SANDBOX_'];
+  const FOREIGN_SERVICE_PREFIXES = ['ATLAS_', 'GITGW_', 'S3_', 'SANDBOX_'];
   const filteredEnv = {};
   for (const [k, v] of Object.entries(env)) {
     const ku = k.toUpperCase();

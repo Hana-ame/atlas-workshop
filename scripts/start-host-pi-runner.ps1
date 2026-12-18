@@ -1,6 +1,6 @@
 # Native Windows PowerShell launcher for host pi-runner (pairs with docker-compose.host-pi-runner.yml)
 # Thin wrapper delegating to scripts/start-host-pi-runner.mjs so 6-prefix secret
-# isolation (stripping ATLAS_*, GITGW_*, S3_*, NGINX_*, SANDBOX_*) is preserved.
+# isolation (stripping ATLAS_*, GITGW_*, S3_*, SANDBOX_*) is preserved.
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 

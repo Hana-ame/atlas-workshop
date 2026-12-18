@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "description": "Single source of truth for Atlas Workshop 5-repo gate/ total gates (*_NO_AUTH), per-key sub-gates, feature endpoints, and paired environment invariants.",
-  "allowedPrefixes": ["NGINX_", "ATLAS_", "S3_", "GITGW_", "PI_", "SANDBOX_"],
+  "allowedPrefixes": ["ATLAS_", "S3_", "GITGW_", "PI_", "SANDBOX_"],
   "services": {
     "atlas": {
       "repo": "atlas-hybrid-canvas",
@@ -30,12 +30,12 @@
         {
           "file": "src/core/runtime/runtimeConfig.ts",
           "symbol": "parseCanvasJsMode",
-          "note": "VITE_ATLAS_CANVAS_JS_MODE=worker is an intentional opt-in non-sandboxed multithreaded channel; default remains sandbox."
+          "note": "Custom JS is fully trusted by design: unrestricted (main thread) is the default, and worker is an opt-in non-sandboxed multithreaded channel."
         },
         {
           "file": "src/core/runtime/scriptExecutors.ts",
           "symbol": "executeBootstrapInDirectWorker",
-          "note": "Worker mode intentionally retains native fetch/IndexedDB on same-origin blob: Worker."
+          "note": "Worker mode intentionally retains native fetch/IndexedDB on same-origin blob: Worker without API stripping."
         }
       ]
     },
@@ -134,13 +134,13 @@
       "isSecret": true
     },
     {
-      "label": "Nginx <-> git-gateway Owner",
-      "keys": ["NGINX_GIT_OWNER", "GITGW_OWNER"],
+      "label": "Atlas <-> git-gateway Owner",
+      "keys": ["ATLAS_GIT_OWNER", "GITGW_OWNER"],
       "isSecret": false
     },
     {
-      "label": "Nginx <-> s3proxy <-> Atlas Bucket",
-      "keys": ["NGINX_S3_BUCKET", "S3_BUCKET", "ATLAS_S3_BUCKET"],
+      "label": "s3proxy <-> Atlas Bucket",
+      "keys": ["S3_BUCKET", "ATLAS_S3_BUCKET"],
       "isSecret": false
     }
   ],

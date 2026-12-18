@@ -214,9 +214,9 @@ export function runGateDoctor(options = {}) {
       'Leave PI_RUNNER_HOST empty in .env; docker-compose.yml defaults containers to 0.0.0.0 while host mode binds docker0.'
     );
   }
-  const nginxBind = env.get('NGINX_BIND_ADDR') || '';
-  if (/^0\.0\.0\.0(?::\d+)?$/.test(nginxBind)) {
-    add('INFO', 'bind-exposure', `NGINX_BIND_ADDR=${nginxBind} listens on all interfaces`, 'Ensure upstream TLS/firewall is intentional.');
+  const atlasBind = env.get('ATLAS_BIND_ADDR') || '';
+  if (/^0\.0\.0\.0(?::\d+)?$/.test(atlasBind)) {
+    add('INFO', 'bind-exposure', `ATLAS_BIND_ADDR=${atlasBind} listens on all interfaces`, 'Ensure upstream TLS/firewall is intentional.');
   }
 
   const criticalCount = findings.filter((f) => f.severity === 'CRITICAL').length;

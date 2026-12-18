@@ -113,11 +113,6 @@ test('workshop keygen produces unique strong secrets with paired keys aligned an
 
 test('live-verify passes against fail-closed mock endpoints and fails when an endpoint leaks 200', async () => {
   const server = http.createServer((req, res) => {
-    if (req.url === '/') {
-      res.writeHead(200, { 'Content-Security-Policy': "default-src 'self'" });
-      res.end('ok');
-      return;
-    }
     res.writeHead(403, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'forbidden' }));
   });
@@ -132,40 +127,40 @@ test('live-verify passes against fail-closed mock endpoints and fails when an en
       pi: baseUrl,
       gitgw: baseUrl,
       s3: baseUrl,
-      gitgwHost: 'git.localhost',
-      s3Host: 's3.localhost',
+      gitOwner: 'Hana-ame',
+      s3Bucket: 'atlas',
     });
     assert.equal(passReport.summary.ok, true, `expected all probes to pass: ${JSON.stringify(passReport.results)}`);
-    assert.equal(passReport.summary.total, 8);
+    assert.equal(passReport.summary.total, 7);
     assert.equal(passReport.summary.failed, 0);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
 
-  // Verify --gateway Host header routing reaches git.* and s3.* vhosts on the wire
-  const seenHosts = {};
-  const vhostServer = http.createServer((req, res) => {
-    seenHosts[req.url] = req.headers.host;
+  // Verify owner/bucket path routing reaches Canvas single-entry proxy paths
+  const seenUrls = [];
+  const pathServer = http.createServer((req, res) => {
+    seenUrls.push(req.url);
     res.writeHead(403);
     res.end('denied');
   });
-  await new Promise((resolve) => vhostServer.listen(0, '127.0.0.1', resolve));
-  const vhostUrl = `http://127.0.0.1:${vhostServer.address().port}`;
+  await new Promise((resolve) => pathServer.listen(0, '127.0.0.1', resolve));
+  const pathUrl = `http://127.0.0.1:${pathServer.address().port}`;
   try {
-    const vhostReport = await runLiveVerify({
-      gitgw: vhostUrl,
-      s3: vhostUrl,
-      gitgwHost: 'git.localhost',
-      s3Host: 's3.localhost',
+    const pathReport = await runLiveVerify({
+      gitgw: pathUrl,
+      s3: pathUrl,
+      gitOwner: 'Hana-ame',
+      s3Bucket: 'atlas',
     });
-    assert.equal(vhostReport.summary.ok, true);
-    assert.equal(seenHosts['/admin/status'], 'git.localhost');
-    assert.equal(seenHosts['/audit-probe-bucket?list-type=2&max-keys=0'], 's3.localhost');
+    assert.equal(pathReport.summary.ok, true);
+    assert.ok(seenUrls.includes('/Hana-ame/admin/status'));
+    assert.ok(seenUrls.includes('/atlas?list-type=2&max-keys=0'));
   } finally {
-    await new Promise((resolve) => vhostServer.close(resolve));
+    await new Promise((resolve) => pathServer.close(resolve));
   }
 
-  // Now verify failure detection when a service responds 200 anonymously without CSP
+  // Now verify failure detection when a service responds 200 anonymously
   const leaky = http.createServer((req, res) => {
     res.writeHead(200);
     res.end('leaked');
@@ -177,7 +172,7 @@ test('live-verify passes against fail-closed mock endpoints and fails when an en
   try {
     const failReport = await runLiveVerify({ atlas: leakyUrl, pi: leakyUrl });
     assert.equal(failReport.summary.ok, false);
-    assert.equal(failReport.summary.failed, 5);
+    assert.equal(failReport.summary.failed, 4);
   } finally {
     await new Promise((resolve) => leaky.close(resolve));
   }

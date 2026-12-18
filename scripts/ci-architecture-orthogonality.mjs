@@ -77,7 +77,7 @@ export const REPO_PROFILES = {
     primitives: [
       'src/core/types', 'src/core/sync/roomPath', 'src/core/boundarySchemas',
       'src/core/runtime/runtimeConfig', 'src/core/theme', 'src/core/sync/crdt',
-      'src/core/graph/edgePath', 'src/core/runtime/scriptAudit', 'src/core/net/rpcBinaryFrame',
+      'src/core/graph/edgePath', 'src/core/net/rpcBinaryFrame',
       'src/core/runtime/canvasHost', 'src/core/media/mediaHelper', 'src/core/graph/placement',
       'src/core/graph/viewportCulling', 'src/core/graph/edgeGraph', 'src/core/graph/zonePermissions',
       'src/core/net/apiCore', 'src/core/net/apiClient', 'src/core/net/httpButton',

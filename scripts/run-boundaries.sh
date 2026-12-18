@@ -3,9 +3,9 @@
 # scripts/run-boundaries.sh — 跑全栈边界测试，自动从 .env 读取端口与密钥。
 #
 # 用法：
-#   ./scripts/run-boundaries.sh                 # 自动探测（优先 .env NGINX_BIND_ADDR / 8080）
-#   ./scripts/run-boundaries.sh 8080            # 指定端口
-#   BASE_URL=http://host:8080 ./scripts/run-boundaries.sh
+#   ./scripts/run-boundaries.sh                 # 自动探测（优先 .env ATLAS_BIND_ADDR / 8787）
+#   ./scripts/run-boundaries.sh 8787            # 指定端口
+#   BASE_URL=http://host:8787 ./scripts/run-boundaries.sh
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -17,23 +17,22 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
 }
 
-# 6 前缀重构后的权威名字。旧的 BLUEPRINT_SAVE_KEY / AGENT_API_KEY /
-# GIT_GATEWAY_ADMIN_TOKEN / ELYFN_* / HOST_PORT 一律不再从 .env 读取。
+# 5 前缀重构后的权威名字。
 ATLAS_SAVE_KEY="${ATLAS_SAVE_KEY:-$(env_get ATLAS_SAVE_KEY)}"
 ATLAS_AGENT_API_KEY="${ATLAS_AGENT_API_KEY:-$(env_get ATLAS_AGENT_API_KEY)}"
 PI_ADMIN_KEY="${PI_ADMIN_KEY:-$(env_get PI_ADMIN_KEY)}"
 PI_FN_ADMIN_KEY="${PI_FN_ADMIN_KEY:-$(env_get PI_FN_ADMIN_KEY)}"
 PI_FN_EXEC_KEY="${PI_FN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}"
 GITGW_ADMIN_TOKEN="${GITGW_ADMIN_TOKEN:-$(env_get GITGW_ADMIN_TOKEN)}"
-NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
-NGINX_BIND_VAL="${NGINX_BIND_VAL:-127.0.0.1:8080}"
-GIT_OWNER_VAL="${NGINX_GIT_OWNER:-$(env_get NGINX_GIT_OWNER)}"
+ATLAS_BIND_VAL="${ATLAS_BIND_ADDR:-$(env_get ATLAS_BIND_ADDR)}"
+ATLAS_BIND_VAL="${ATLAS_BIND_VAL:-127.0.0.1:8787}"
+GIT_OWNER_VAL="${ATLAS_GIT_OWNER:-$(env_get ATLAS_GIT_OWNER)}"
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-${GITGW_OWNER:-$(env_get GITGW_OWNER)}}"
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
-S3_BUCKET_VAL="${NGINX_S3_BUCKET:-$(env_get NGINX_S3_BUCKET)}"
+S3_BUCKET_VAL="${ATLAS_S3_BUCKET:-$(env_get ATLAS_S3_BUCKET)}"
 S3_BUCKET_VAL="${S3_BUCKET_VAL:-${S3_BUCKET:-$(env_get S3_BUCKET)}}"
 S3_BUCKET_VAL="${S3_BUCKET_VAL:-atlas}"
-HOST_PORT_ENV="${NGINX_BIND_VAL##*:}"
+HOST_PORT_ENV="${ATLAS_BIND_VAL##*:}"
 
 # ---------- 解析基础 URL ----------
 if [ -n "${BASE_URL:-${ATLAS_BASE_URL:-}}" ]; then
@@ -47,7 +46,7 @@ else
   BASE_URL=""
   probe_ports=()
   [ -n "${HOST_PORT_ENV}" ] && probe_ports+=("${HOST_PORT_ENV}")
-  probe_ports+=(8080 8787 4000 9000)
+  probe_ports+=(8787 4000 9000)
   for port in "${probe_ports[@]}"; do
     code=$(curl -s -o /dev/null -w '%{http_code}' -m 2 "http://127.0.0.1:$port/api/health" 2>/dev/null)
     if [ "$code" = "200" ]; then
@@ -119,8 +118,7 @@ else
 fi
 
 # ---------- 跑测试 ----------
-# 注意：这里传给测试套件的必须是 6 前缀重构后的权威名字，
-# 否则 tests/boundaries.test.mjs 读到的全是空串，用例会静默 skip 或 401。
+# 注意：这里传给测试套件的必须是 5 前缀重构后的权威名字。
 echo "[boundaries] 开始跑边界用例…"
 BASE_URL="$BASE_URL" \
 ATLAS_SAVE_KEY="$ATLAS_SAVE_KEY" \
@@ -129,6 +127,6 @@ PI_ADMIN_KEY="$PI_ADMIN_KEY" \
 PI_FN_ADMIN_KEY="$PI_FN_ADMIN_KEY" \
 PI_FN_EXEC_KEY="$PI_FN_EXEC_KEY" \
 GITGW_ADMIN_TOKEN="$GITGW_ADMIN_TOKEN" \
-NGINX_GIT_OWNER="$GIT_OWNER_VAL" \
-NGINX_S3_BUCKET="$S3_BUCKET_VAL" \
+ATLAS_GIT_OWNER="$GIT_OWNER_VAL" \
+ATLAS_S3_BUCKET="$S3_BUCKET_VAL" \
 node --test tests/boundaries.test.mjs

@@ -1,21 +1,20 @@
 # Atlas Workshop
 
-单端口（`:8080`）自托管工作台套件。**一个 Nginx 入口 + 四个核心容器**（`atlas` / `git-gateway` / `s3proxy` / `nginx`），每个进程独占一个只读容器；第五个服务 `pi-runner`（内含函数执行引擎 `/fn`）可以**跑在宿主机**（默认，直接调度本机 12 大 Coding Agent CLI 与 `gh`），也可以**跑成独立容器**（`--profile full-docker`）。
+单端口（`:8787`）自托管工作台套件。**已移除 Nginx**——由 `atlas-hybrid-canvas`（`:8787`）内置零依赖反向代理直接作为唯一入口，配合三个核心容器（`atlas` / `git-gateway` / `s3proxy`），每个进程独占一个只读容器；第四个服务 `pi-runner`（内含函数执行引擎 `/fn`）可以**跑在宿主机**（默认，直接调度本机 12 大 Coding Agent CLI 与 `gh`），也可以**跑成独立容器**（`--profile full-docker`）。
 
-所有服务在 `:8080` 上保持**原始零前缀路径**，不做 `rewrite`；同时支持同端口 `Host:` 子域名分流。
+所有服务在 `:8787` 上保持**原始零前缀路径**，不做 `rewrite`。
 
 ```text
-                       ┌──────────────────────────────┐
-   浏览器 / CLI / S3 ──▶│  atlas-nginx  :8080（唯一入口）│
-                       └───────┬──────────┬───────────┘
-              ┌────────────────┤          ├───────────────────┐
-              ▼                ▼          ▼                   ▼
-      atlas-canvas      atlas-git-gateway  atlas-s3proxy   pi-runner
-        :8787                :8000            :9000        :4000 + /fn
-     （画布/房间/API）    （只读 Git 代理）  （S3 兼容存储）  ├─ 宿主机（默认）
-              │                │          │                └─ atlas-pi-runner 容器
-              └────────────────┴──────────┘                      （full-docker）
-                          front-net                          front-net / control-net / pi-cage
+                       ┌───────────────────────────────────────────┐
+   浏览器 / CLI / S3 ──▶│  atlas-canvas  :8787（唯一入口 + 内置反代）│
+                       └───────────┬───────────────┬───────────────┘
+                 ┌─────────────────┤               ├─────────────────┐
+                 ▼                 ▼               ▼                 ▼
+         画布 / WS / API    atlas-git-gateway  atlas-s3proxy     pi-runner
+         （本进程直出）         :8000             :9000          :4000 + /fn
+                 │                 │               │            ├─ 宿主机（默认）
+                 └─────────────────┴───────────────┘            └─ atlas-pi-runner 容器
+                               front-net                            （full-docker）
 ```
 
 ## 目录
@@ -45,7 +44,7 @@
 - **AI Agent 编排与多后端会话网关**（`atlas-hybrid-canvas` + `pi-runner`）：画布侧 `PiAgentBlock` 与 MCP（`agentOps` 乐观锁/回滚）驱动，后端统一适配 12 种 AI CLI，支持多会话隔离、LRU 驱逐、联邦 `remote-runner`、SSE 断线续传与独立 Web 终端/编辑器/时间线控制台。
 - **无服务器函数（FaaS）与画布内脚本/插件**（`pi-runner /fn/*` + `atlas-hybrid-canvas`）：后端 `/fn/*` Worker 池、`bwrap` 沙箱与异步 Job，前端 Web Worker 沙箱、CSP 兜底与 Cordis 插件宿主。*（注：这是唯一明显的职责跨界点——`pi-runner` 同时承载了长连接 Agent 网关、无状态 FaaS 与多套独立 HTML 控制台。）*
 - **受控 Git 补丁提交与仓库托管网关**（`git-gateway`）：按贡献者/仓库细粒度鉴权的 `X-Patch-Key`、Bare 裸仓缓存与并发引用计数、防 CI 投毒禁改路径表、安全 `git clone/fetch` 代理与 Admin 原子锁持久化。
-- **冷热分层对象存储与统一安全交付底座**（`s3proxy` + `atlas-workshop`）：Go 实现的 S3 SigV4 / Chunked / Multipart 冷热分层存储与故障恢复，配合 `atlas-workshop` 的单入口 Nginx、8 服务单前缀零 `env_file` 隔离与 3 模式 Compose 编排。
+- **冷热分层对象存储与统一安全交付底座**（`s3proxy` + `atlas-workshop`）：Go 实现的 S3 SigV4 / Chunked / Multipart 冷热分层存储与故障恢复，配合 `atlas-workshop` 的 Canvas 单入口、7 服务单前缀零 `env_file` 隔离与 3 模式 Compose 编排。
 
 ### 2. 模块分层与协议拓扑
 
@@ -72,9 +71,9 @@
 
 | 模式 | 组成 | 适用场景 | 启动方式 |
 | --- | --- | --- | --- |
-| **Hybrid 混合（默认）** | Core 4 容器 + **宿主机** `pi-runner` | 生产推荐。Agent CLI、`gh`、`git` 直接用宿主机已登录的凭据与工具链 | 先起宿主机 runner，再 `docker compose up -d` |
-| **Full-Docker 全容器** | Core 4 + `atlas-pi-runner` 容器（可再加沙箱） | 无需宿主机装 Node/Agent；CI 端到端 | `docker compose --profile full-docker up -d` |
-| **Native 纯宿主机** | 5 个进程全部原生运行，无 Docker | 无 Docker 环境；CI 原生全栈验证 | `./scripts/ci-host-stack.sh` |
+| **Hybrid 混合（默认）** | Core 3 容器 + **宿主机** `pi-runner` | 生产推荐。Agent CLI、`gh`、`git` 直接用宿主机已登录的凭据与工具链 | 先起宿主机 runner，再 `docker compose up -d` |
+| **Full-Docker 全容器** | Core 3 + `atlas-pi-runner` 容器（可再加沙箱） | 无需宿主机装 Node/Agent；CI 端到端 | `ATLAS_PI_UPSTREAM=http://pi-runner:4000 docker compose --profile full-docker up -d` |
+| **Native 纯宿主机** | 4 个进程全部原生运行，无 Docker / 无 Nginx | 无 Docker 环境；CI 原生全栈验证 | `./scripts/ci-host-stack.sh` 或 `./scripts/start-native-mvp.sh` |
 
 > **默认不再是「单容器 All-in-One」。** v1.5 的 `workshop` 单容器（容器内由 `scripts/launcher.js` 守护 4 个进程，`scripts/entrypoint.sh` 做入口）已拆除，改为一个进程一个容器。这两个文件连同只服务它们的代码路径已删除；`tests/hostLauncher.test.mjs` 仍在，但它测的是宿主机启动器（`scripts/lib/host-launcher-utils.mjs` 与 `scripts/start-host-pi-runner.mjs`），与已删除的容器内启动器无关。
 
@@ -98,7 +97,7 @@ cp .env.example .env
 | `PI_ADMIN_KEY` | pi-runner `/pi/admin/*` 管理员密钥（与 `ATLAS_AGENT_API_KEY` 严格分离） |
 | `S3_SECRET_KEY` | s3proxy 的 S3 Secret（`s3-entrypoint.sh` 缺它直接 fail-closed 退出；`ATLAS_S3_SECRET_KEY` 必须与它一致） |
 
-> `.env.example` 只允许 `NGINX_` / `ATLAS_` / `GITGW_` / `S3_` / `PI_` / `SANDBOX_` 六个前缀，`node scripts/ci-env-contract.mjs` 会强制校验（含 compose 引用完整性、跨容器配对字段一致性、四个 `*_BUILD_REF` 三处一致）。
+> `.env.example` 只允许 `ATLAS_` / `GITGW_` / `S3_` / `PI_` / `SANDBOX_` 五个前缀，`node scripts/ci-env-contract.mjs` 会强制校验（含 compose 引用完整性、跨容器配对字段一致性、四个 `*_BUILD_REF` 三处一致）。
 
 ### 2A. Hybrid 模式（默认，推荐）
 
@@ -109,13 +108,13 @@ cp .env.example .env
 # Windows CMD:        scripts\start-host-pi-runner.cmd
 # 任意平台也可:       node scripts/start-host-pi-runner.mjs
 
-# ② 起 Core 4 容器
+# ② 起 Core 3 容器（Canvas :8787 为唯一入口）
 docker compose up -d
 ```
 
-> **顺序不能反。** `atlas-nginx` 的 healthcheck 会同时探 `/api/health`、`/<GIT_OWNER>/health`、`/pi/health`、`/fn/health` 与 `/<S3_BUCKET>/`。宿主机 `pi-runner` 没起来时 nginx 永远 `unhealthy`，`docker compose up -d --wait` 会直接超时失败。
+> **顺序不能反。** `atlas-canvas` 的 healthcheck 会同时探 `/api/health`、`/<ATLAS_GIT_OWNER>/health`、`/pi/health`、`/fn/health` 与 `/<ATLAS_S3_BUCKET>/`。宿主机 `pi-runner` 没起来时 `atlas` 会保持 `unhealthy`，`docker compose up -d --wait` 会超时失败。
 
-`docker-compose.host-pi-runner.yml` 是这一步的**显式声明式别名**（`extra_hosts: host.docker.internal:host-gateway` 已内置在主 compose 的 `nginx` 服务上），保留它是为了兼容旧脚本：
+`docker-compose.host-pi-runner.yml` 是这一步的**显式声明式别名**（`extra_hosts: host.docker.internal:host-gateway` 已内置在主 compose 的 `atlas` 服务上），保留它是为了兼容旧脚本：
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml up -d
@@ -124,8 +123,8 @@ docker compose -f docker-compose.yml -f docker-compose.host-pi-runner.yml up -d
 ### 2B. Full-Docker 模式（一条命令，无需宿主机 Node）
 
 ```bash
-# 切到容器内 pi-runner 时，需在 .env 中设置 NGINX_UPSTREAM_PI=pi-runner:4000（默认指向宿主机 host.docker.internal:4000）
-NGINX_UPSTREAM_PI=pi-runner:4000 docker compose --profile full-docker up -d
+# 切到容器内 pi-runner 时，需设置 ATLAS_PI_UPSTREAM=http://pi-runner:4000（默认指向宿主机 http://host.docker.internal:4000）
+ATLAS_PI_UPSTREAM=http://pi-runner:4000 docker compose --profile full-docker up -d
 ```
 
 需要沙箱隔离时再显式叠加 profile。`full-docker` **只**带 `atlas-pi-runner`；沙箱全部是 opt-in：
@@ -174,7 +173,7 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 ./scripts/run-boundaries.sh          # 20 项全栈边界测试
 ```
 
-两个脚本都会自动从 `.env` 取 `NGINX_BIND_ADDR` / `NGINX_GIT_OWNER` / `NGINX_S3_BUCKET` 与各密钥，**不需要**再手工 `source .env`。
+两个脚本都会自动从 `.env` 取 `ATLAS_BIND_ADDR` / `ATLAS_GIT_OWNER` / `ATLAS_S3_BUCKET` 与各密钥，**不需要**再手工 `source .env`。
 
 ### 构建前置条件
 
@@ -188,8 +187,7 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 
 | 容器 | 服务 | 监听 | 镜像 | profile | 网络 | 数据卷 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `atlas-nginx` | Nginx 反向代理 | `:8080`（唯一对外端口） | `atlas-workshop-nginx:latest` | 无（常驻） | `front-net` | —（`tmpfs` 渲染配置） |
-| `atlas-canvas` | [atlas-hybrid-canvas](https://github.com/Hana-ame/atlas-hybrid-canvas) | `:8787` | `atlas-workshop-atlas:latest` | 无（常驻） | `front-net` | `${ATLAS_HOST_DATA_DIR}` → `/data/atlas`（宿主机 bind-mount） |
+| `atlas-canvas` | [atlas-hybrid-canvas](https://github.com/Hana-ame/atlas-hybrid-canvas)（唯一入口 + 内置反代） | `:8787`（唯一对外端口） | `atlas-workshop-atlas:latest` | 无（常驻） | `front-net` | `${ATLAS_HOST_DATA_DIR}` → `/data/atlas`（宿主机 bind-mount） |
 | `atlas-git-gateway` | [git-gateway](https://github.com/Hana-ame/git-gateway) | `:8000` | `atlas-workshop-git-gateway:latest` | 无（常驻） | `front-net` | `${GITGW_HOST_DATA_DIR}` → `/data/git-gateway`（宿主机 bind-mount） |
 | `atlas-s3proxy` | [s3proxy](https://github.com/Hana-ame/s3proxy) | `:9000` | `atlas-workshop-s3proxy:latest` | 无（常驻） | `front-net` | `${S3_HOST_DATA_DIR}` → `/data/s3`（宿主机 bind-mount） |
 | `atlas-pi-runner` | [pi-runner](https://github.com/Hana-ame/pi-runner)（含 `/fn` 函数引擎） | `:4000` | `atlas-workshop-pi-runner:latest` | `full-docker` | `front-net` + `control-net` + `pi-cage` | `${PI_HOST_DATA_DIR}`、`${PI_HOST_WORKSPACES_DIR}`（宿主机 bind-mount） |
@@ -201,36 +199,27 @@ docker compose -f docker-compose.yml -f docker-compose.toolchains.yml \
 
 | 网络 | 驱动 | 成员 | 用途 |
 | --- | --- | --- | --- |
-| `front-net` | bridge | nginx / atlas / git-gateway / s3proxy / pi-runner | 对外服务互通 |
+| `front-net` | bridge | atlas / git-gateway / s3proxy / pi-runner | 对外服务互通 |
 | `control-net` | bridge, `internal: true` | pi-runner | 控制面，无外网出口 |
 | `pi-cage` | bridge | pi-runner / 全部沙箱 | 沙箱出网（`uv` / `pnpm` / `npm` / `git` 安装依赖与调 API），与 `front-net` 物理隔离 |
 
-> 所有面向外部的容器都是 `read_only: true` + `cap_drop: [ALL]` + `no-new-privileges`，只有 `/tmp`（`tmpfs`）和数据卷可写。这也是 `nginx` / `s3proxy` 两个容器必须用 entrypoint 生成配置到 `tmpfs` 而不是 `/etc/nginx` 的原因。
+> 所有面向外部的容器都是 `read_only: true` + `cap_drop: [ALL]` + `no-new-privileges`，只有 `/tmp`（`tmpfs`）和数据卷可写。
 
 ## 路由总览
 
-**硬约束**：Nginx 不新增、不剥离任何服务前缀，也不做 `rewrite`。每个服务在 `:8080` 的路径与它单独部署时一致。
+**硬约束**：`atlas-hybrid-canvas` 内置的零依赖反向代理（`server/upstreamProxy.ts`）不新增、不剥离任何服务前缀，也不做 `rewrite`。每个服务在 `:8787` 的路径与它单独部署时一致。
 
-配置是**模板**（[`config/nginx.conf`](config/nginx.conf)），由 [`scripts/nginx-entrypoint.sh`](scripts/nginx-entrypoint.sh) 在容器启动时把 `__ATLAS_UPSTREAM__` / `__GIT_GATEWAY_UPSTREAM__` / `__PI_RUNNER_UPSTREAM__` / `__S3_UPSTREAM__` / `__GIT_OWNER__` / `__S3_BUCKET__` 替换为环境变量值，渲染到 `/tmp/nginx.conf`。所以下表的 `<GIT_OWNER>` 与 `<S3_BUCKET>` 分别取自 `.env` 的 `NGINX_GIT_OWNER`（默认 `Hana-ame`）与 `NGINX_S3_BUCKET`（默认 `atlas`）。
+下表的 `<GIT_OWNER>` 与 `<S3_BUCKET>` 分别取自 `.env` 的 `ATLAS_GIT_OWNER`（默认 `Hana-ame`）与 `ATLAS_S3_BUCKET`（默认 `atlas`）。
 
-### 子域名虚拟主机（`Host:` 头，同端口 `:8080`）
-
-| `Host:` | 上游 | 路径映射 |
-| --- | --- | --- |
-| `fn.*`、`elyfn.*` | pi-runner | `location /` → `http://pi_runner_backend/fn/`（**加 `/fn` 前缀**：`GET /catalog` 变成 `/fn/catalog`） |
-| `git.*`、`git-gateway.*` | git-gateway | 零前缀全路径 |
-| `pi.*`、`pi-runner.*`、`editor.*` | pi-runner | 零前缀全路径（`/fn`、`/fn/*`、`/pi/*` 均可直达） |
-| `s3.*`、`s3proxy.*` | s3proxy | 零前缀全路径（SigV4、公共读桶） |
-
-### 单域名 `default_server`（`localhost:8080` 或单个反代域名）
+### 单入口路径路由（`http://127.0.0.1:8787`）
 
 | 匹配 | 上游 | 说明 |
 | --- | --- | --- |
 | `= /`、`^~ /assets/`、`^~ /api/`、`^~ /ws`、`^~ /room/`、`^~ /r/` | `atlas` | 画布、REST/Agent API、WebSocket、房间路由 |
-| `= /fn`、`^~ /fn/` | `pi-runner` | 内置函数引擎（原 `elyfn`）：catalog、jobs、manage、函数读写与执行 |
-| `^~ /pi/` | `pi-runner` | 会话、编辑器、管理台、终端、SSE |
-| `= /<GIT_OWNER>`、`^~ /<GIT_OWNER>/` | `git-gateway` | 单 owner 命名空间：`/<GIT_OWNER>/repos`、`/<GIT_OWNER>/health`、`/<GIT_OWNER>/admin/*`、`/<GIT_OWNER>/<repo>/...` |
-| `= /<S3_BUCKET>`、`^~ /<S3_BUCKET>/` | `s3proxy` | 单桶零前缀：`GET /<S3_BUCKET>/<key>`（默认 `/atlas/<key>`） |
+| `= /fn`、`^~ /fn/` | `ATLAS_FN_UPSTREAM`（默认复用 `ATLAS_PI_UPSTREAM`） | 内置函数引擎（原 `elyfn`）：catalog、jobs、manage、函数读写与执行 |
+| `= /pi`、`^~ /pi/` | `ATLAS_PI_UPSTREAM` | 会话、编辑器、管理台、终端、SSE（`x-accel-buffering: no` 实时刷新） |
+| `= /<GIT_OWNER>`、`^~ /<GIT_OWNER>/` | `ATLAS_GITGW_UPSTREAM` | 单 owner 命名空间：`/<GIT_OWNER>/repos`、`/<GIT_OWNER>/health`、`/<GIT_OWNER>/admin/*`、`/<GIT_OWNER>/<repo>/...` |
+| `= /<S3_BUCKET>`、`^~ /<S3_BUCKET>/` | `ATLAS_S3_ENDPOINT`（需 `ATLAS_S3_PROXY_ENABLED=true`） | 单桶零前缀：`GET /<S3_BUCKET>/<key>`（默认 `/atlas/<key>`，保留 `Host`） |
 | `/` 兜底 | `atlas` | Atlas SPA 房间 URL |
 
 > **单域名下没有裸的 `/catalog`、`/jobs`、`/manage`、`/health`、`/repos`、`/admin`。**
@@ -326,11 +315,11 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 | `GET` | `/pi/overview`（别名 `/pi/timeline`、`/pi/traces`） | 外壳公开 | 多会话总览与时间线 |
 | `GET` | `/pi/terminal/:room/:nodeId` | 外壳公开 | Web 终端透传页 |
 | `POST` | `/pi/public/:room/:nodeId/run` | 访客受限 | 校验 Atlas 权威白名单，工具集只读 |
-| `GET` | `/pi/runs/:runId/stream` | 按会话 | SSE 事件流（Nginx 关缓冲，超时 3600s） |
+| `GET` | `/pi/runs/:runId/stream` | 按会话 | SSE 事件流（Canvas 反代 `x-accel-buffering: no` 实时刷新） |
 | `GET` | `/pi/runs/:runId` | 按会话 | 运行状态快照 |
 | `*` | `/pi/admin/*` | `PI_ADMIN_KEY` | 后端探知/切换、会话控制、全局 SSE `/pi/admin/events/stream`、宿主机会话 |
 
-`PI_ADMIN_KEY` 与 `PI_ATLAS_AGENT_API_KEY`（即 `ATLAS_AGENT_API_KEY`）严格分离。CSP `frame-ancestors` 由 `PI_FRAME_ANCESTORS` 控制，Nginx 在 `/pi/` 上**故意不发** `X-Frame-Options`，避免覆盖 pi-runner 自己的嵌入策略。
+`PI_ADMIN_KEY` 与 `PI_ATLAS_AGENT_API_KEY`（即 `ATLAS_AGENT_API_KEY`）严格分离。CSP `frame-ancestors` 由 `PI_FRAME_ANCESTORS` 控制，Canvas `upstreamProxy` 原样透传上游响应头且不覆写 `X-Frame-Options`。
 
 ### 5. `s3proxy`（`:9000`）
 
@@ -351,22 +340,22 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 - **应用层（带登录态，推荐）**：`POST /api/storage/upload` 上传、`GET /api/storage/files/<key>` 下载、`POST /api/storage/fetch-url` 服务端拉外链转存（需开第三方代理）。
 - **单域名零前缀**：`GET|PUT http://<host>:8080/<S3_BUCKET>/<key>`（默认 `/atlas/<key>`），配 SigV4 或预签名 URL。
 - **vhost**：`Host: s3.<host>` 下路径与独立部署完全一致，适合 AWS CLI / rclone。
-- **不要把 `:9000` 映射到宿主机**：保持单一入口，由 Nginx 统一处理 TLS、体积限制、超时与缓冲。
+- **不要把 `:9000` 映射到宿主机**：保持单一入口，由 Canvas（`:8787`）统一转发。
 
 ## 关键配置
 
-完整模板见 [`.env.example`](.env.example)（168 个键，`node scripts/ci-env-contract.mjs` 会校验 compose / Dockerfile / workflow 引用的变量都在此声明且符合六前缀白名单）。
+完整模板见 [`.env.example`](.env.example)（160 个键，`node scripts/ci-env-contract.mjs` 会校验 compose / Dockerfile / workflow 引用的变量都在此声明且符合五前缀白名单）。
 
 ### 端口与上游
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `NGINX_BIND_ADDR` | `127.0.0.1:8080` | **唯一对外绑定**（`host:port` 一体）。脚本一律从这里推导对外端口，不再有 `HOST_PORT` |
-| `NGINX_UPSTREAM_ATLAS` | `atlas:8787` | 跨机部署时改这里 |
-| `NGINX_UPSTREAM_GITGW` | `git-gateway:8000` | 同上 |
-| `NGINX_UPSTREAM_S3` | `s3proxy:9000` | 同上 |
-| `NGINX_UPSTREAM_PI` | `host.docker.internal:4000` | Hybrid 默认；`--profile full-docker` 时置 `pi-runner:4000` |
-| `NGINX_GIT_OWNER` / `NGINX_S3_BUCKET` | `Hana-ame` / `atlas` | 单 owner 命名空间与单桶零前缀路由（须与 `GITGW_OWNER` / `S3_BUCKET` 一致，契约 `[6]` 会校验） |
+| `ATLAS_BIND_ADDR` | `127.0.0.1:8787` | **唯一对外绑定**（`host:port` 一体）。脚本一律从这里推导对外端口 |
+| `ATLAS_PI_UPSTREAM` | `http://host.docker.internal:4000` | Hybrid 默认；`--profile full-docker` 时置 `http://pi-runner:4000` |
+| `ATLAS_FN_UPSTREAM` | （空） | 可选独立 `/fn` 上游；留空复用 `ATLAS_PI_UPSTREAM` |
+| `ATLAS_GITGW_UPSTREAM` | `http://git-gateway:8000` | 跨机部署时改这里 |
+| `ATLAS_S3_PROXY_ENABLED` | `true` | 是否在 Canvas 上直接代理 `/<ATLAS_S3_BUCKET>/*` 到 `ATLAS_S3_ENDPOINT` |
+| `ATLAS_GIT_OWNER` / `ATLAS_S3_BUCKET` | `Hana-ame` / `atlas` | 单 owner 命名空间与单桶零前缀路由（须与 `GITGW_OWNER` / `S3_BUCKET` 一致，契约 `[6]` 会校验） |
 | `ATLAS_PORT` / `GITGW_PORT` / `PI_BIND_ADDR` / `S3_PORT` | `8787` / `8000` / `0.0.0.0:4000` / `9000` | 各容器内监听端口 |
 
 ### 安全与密钥
@@ -377,7 +366,7 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 | `ATLAS_SESSION_SECRET` | 留空则跳过 WS 会话校验。公网/多人环境**必须**配 32 位以上随机串 |
 | `PI_FN_EXEC_KEY` | 函数执行密钥（**fail-closed**）：未配置时拒绝 `/fn/*` 执行（仅 `PI_NO_AUTH=true` 可跳过）；且不接受 `PI_ADMIN_KEY` / `PI_FN_ADMIN_KEY` |
 | `PI_FN_ADMIN_KEY` | 函数管理密钥（**独立 fail-closed**，见 `AUDIT-LOCK-2`）：不再回退到 `PI_ADMIN_KEY`，未配置时 `/fn/manage/*` 拒绝访问 |
-| `PI_TRUST_PROXY_HOPS` / `PI_TRUSTED_PROXIES` | 默认 `1` / `172.16.0.0/12`：修复经 Nginx 后全站共享同一 IP 导致误锁 |
+| `PI_TRUST_PROXY_HOPS` / `PI_TRUSTED_PROXIES` | 默认 `1` / `172.16.0.0/12`：修复经反代后全站共享同一 IP 导致误锁 |
 | `PI_TRUST_X_REAL_IP` | 默认 `false`。仅当前置反代确实覆写 `X-Real-IP` 时才置 `true` |
 | `GITGW_TRUST_PROXY` / `GITGW_TRUST_X_REAL_IP` | 默认 `false`（v3.3.0 起由 `true` 收紧），前置反代场景需显式打开 |
 
@@ -389,7 +378,7 @@ Admin 端点有**渐进式 IP 封禁**：15 分钟窗口内第 4 次失败锁 60
 ATLAS_HTTPS_PROXY=http://<proxy>:<port>
 GITGW_HTTPS_PROXY=http://<proxy>:<port>
 GITGW_NODE_USE_ENV_PROXY=1     # 必需：Node 内置 fetch 默认不读 env 代理变量
-ATLAS_NO_PROXY=127.0.0.1,localhost,::1,172.16.0.0/12,host.docker.internal,atlas,git-gateway,pi-runner,s3proxy,nginx
+ATLAS_NO_PROXY=127.0.0.1,localhost,::1,172.16.0.0/12,host.docker.internal,atlas,git-gateway,pi-runner,s3proxy
 ```
 
 `NO_PROXY` 漏掉容器名会让容器间调用也走代理并超时。
@@ -425,10 +414,10 @@ docker exec -i atlas-canvas \
 
 ## 生产运维陷阱
 
-- **`--profile` 必须成对**：`pi-runner` 与沙箱是 profile-gated 的。`docker compose down -v` 若不带 `--profile full-docker`，只会清理 Core 4，`atlas-pi-runner` 会残留并占着卷。
-- **`atlas-nginx` healthcheck 依赖宿主机 runner**：Hybrid 模式下先起 `pi-runner` 再 `up`，否则 nginx 永远 `unhealthy`。
-- **`host.docker.internal` 已内置**：主 compose 的 `nginx` 服务自带 `extra_hosts: host-gateway`，不需要再叠加 override。
-- **只读根文件系统**：`atlas-nginx` 与 `atlas-s3proxy` 都是 `read_only: true`。配置文件必须生成到 `/tmp`（`tmpfs`）或数据卷（`/data/s3`），写 `/etc` 会失败。
+- **`--profile` 必须成对**：`pi-runner` 与沙箱是 profile-gated 的。`docker compose down -v` 若不带 `--profile full-docker`，只会清理 Core 3，`atlas-pi-runner` 会残留并占着卷。
+- **`atlas-canvas` healthcheck 依赖宿主机 runner**：Hybrid 模式下先起 `pi-runner` 再 `up`，否则 `atlas` 会保持 `unhealthy`。
+- **`host.docker.internal` 已内置**：主 compose 的 `atlas` 服务自带 `extra_hosts: host-gateway`，不需要再叠加 override。
+- **只读根文件系统**：`atlas-canvas` 与 `atlas-s3proxy` 都是 `read_only: true`。配置文件必须生成到 `/tmp`（`tmpfs`）或数据卷（`/data/s3`）。
 - **宿主机 `pi-runner` 必须绑 `0.0.0.0`**：只绑 `127.0.0.1:4000` 时容器经 `host.docker.internal` 不可达。用 `PI_RUNNER_HOST=0.0.0.0`（`*_ADDR` 优先级高于 `*_HOST`）。
 - **清理 `:4000` 孤儿进程**：从手工 `nohup` 切到 `systemd` 时，旧进程会占住端口，新进程抢不到而反复重启、`systemctl is-active` 仍显示 `active`，实际响应的是旧代码旧密钥。核对：`ss -ltnp | grep ':4000 '` vs `systemctl show atlas-host-pi-runner -p MainPID`。
 - **`smoke-test.sh` 会自读 `.env`**：不要再用 `set -a; source .env; set +a`，那会把你 shell 里的旧值覆盖到脚本里。
@@ -454,9 +443,9 @@ docker exec -i atlas-canvas \
 | `config-contract`（配置契约） | `npm run test:contract`（[`scripts/ci-env-contract.mjs`](scripts/ci-env-contract.mjs)） | `.env.example` 无重复键、compose 引用的变量均已声明、workflow 引用的文件存在、无真实密钥 |
 | `mutation`（安全变异） | `npm run test:mutation`（[`scripts/security-mutations.mjs`](scripts/security-mutations.mjs)） | 把安全防线逐项改回漏洞版本，验证守护测试必红（`survived=0`） |
 | `ui-playwright` | [`tests/ui/`](tests/ui/) | Chromium + Playwright 13 项：种子节点、拖拽/点选、平移缩放、主题切换、`Ctrl+K`、导出下载、导入选择、`/fn/manage`、health/schema、401、WS 握手 |
-| `e2e-two-containers` | `smoke-test.sh` + 20 项 boundaries | Full-Docker：Core 4 + `atlas-pi-runner`，断言跨容器可达且容器内无 `:9000` / `:4000` 回环；`ATLAS_ENABLE_PROXY` 两态各跑一遍 |
-| `e2e-hybrid` | `smoke-test.sh` + 20 项 boundaries | Hybrid：Core 4 容器 + 宿主机 `pi-runner`，断言无 `atlas-pi-runner` 容器、`/pi/health` 与 `/fn/health` 经 Nginx 可达 |
-| `e2e-native` | [`scripts/ci-host-stack.sh`](scripts/ci-host-stack.sh) + 20 项 boundaries | 无 Docker，原生构建并启动 5 个进程 + Nginx，含 stdio MCP 闭环 |
+| `e2e-two-containers` | `smoke-test.sh` + 20 项 boundaries | Full-Docker：Core 3 + `atlas-pi-runner`，断言跨容器可达且容器内无 `:9000` / `:4000` 回环；`ATLAS_ENABLE_PROXY` 两态各跑一遍 |
+| `e2e-hybrid` | `smoke-test.sh` + 20 项 boundaries | Hybrid：Core 3 容器 + 宿主机 `pi-runner`，断言无 `atlas-pi-runner` 容器、`/pi/health` 与 `/fn/health` 经 Canvas `:8787` 可达 |
+| `e2e-native` | [`scripts/ci-host-stack.sh`](scripts/ci-host-stack.sh) + 20 项 boundaries | 无 Docker、无 Nginx，原生构建并启动 4 个进程，含 stdio MCP 闭环 |
 
 ### 20 项 HTTP/WS 边界覆盖
 

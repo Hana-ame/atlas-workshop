@@ -45,7 +45,7 @@ test('README.md and docs/ contain zero dead links to removed v1.5 legacy docs', 
   }
 });
 
-test('architecture SVGs match package.json version, zero-prefix routing, and 22-mutant total', () => {
+test('architecture SVGs match package.json version, zero-prefix routing, and 15-mutant total', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const ver = `v${pkg.version}`;
 
@@ -57,13 +57,14 @@ test('architecture SVGs match package.json version, zero-prefix routing, and 22-
 
   const testSvg = fs.readFileSync(path.join(ROOT, 'docs/atlas-test-ci-matrix.svg'), 'utf8');
   assert.ok(testSvg.includes(ver), `atlas-test-ci-matrix.svg missing current version ${ver}`);
-  assert.ok(testSvg.includes('>22</text>'), 'atlas-test-ci-matrix.svg must reflect 22 total security mutants');
-  assert.ok(testSvg.includes('6 + 7 + 7 + 2'), 'atlas-test-ci-matrix.svg must show 6 + 7 + 7 + 2 mutant breakdown');
+  assert.ok(testSvg.includes('>15</text>'), 'atlas-test-ci-matrix.svg must reflect 15 total security mutants');
+  assert.ok(testSvg.includes('0 + 7 + 7 + 1'), 'atlas-test-ci-matrix.svg must show 0 + 7 + 7 + 1 mutant breakdown');
 });
 
-test('README.md full-docker command sets NGINX_UPSTREAM_PI and volume table matches compose env keys', () => {
+test('README.md full-docker command sets ATLAS_PI_UPSTREAM and volume table matches compose env keys', () => {
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-  assert.ok(readme.includes('NGINX_UPSTREAM_PI=pi-runner:4000'), 'full-docker example must specify NGINX_UPSTREAM_PI=pi-runner:4000');
+  assert.ok(readme.includes('ATLAS_PI_UPSTREAM=http://pi-runner:4000'), 'full-docker example must specify ATLAS_PI_UPSTREAM=http://pi-runner:4000');
+  assert.ok(!readme.includes('NGINX_UPSTREAM_PI'), 'README must not reference removed NGINX_UPSTREAM_PI');
   assert.ok(!readme.includes('PI_HOST_TOOL_CACHE_DIR'), 'README must not reference non-existent PI_HOST_TOOL_CACHE_DIR');
   assert.ok(!readme.includes('PI_HOST_AGENT_HOME_DIR'), 'README must not reference non-existent PI_HOST_AGENT_HOME_DIR');
   assert.ok(readme.includes('SANDBOX_HOST_AGENT_HOME_DIR'), 'README must list SANDBOX_HOST_AGENT_HOME_DIR on sandbox rows');

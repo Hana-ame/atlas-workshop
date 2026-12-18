@@ -14,13 +14,13 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
 }
 
-# 6 前缀重构：对外入口由 NGINX_BIND_ADDR 推导，owner 取 NGINX_GIT_OWNER。
-NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
-NGINX_BIND_VAL="${NGINX_BIND_VAL:-127.0.0.1:8080}"
-HOST_PORT_VAL="${HOST_PORT:-${NGINX_BIND_VAL##*:}}"
+# 5 前缀重构：对外入口由 ATLAS_BIND_ADDR 推导，owner 取 ATLAS_GIT_OWNER。
+ATLAS_BIND_VAL="${ATLAS_BIND_ADDR:-$(env_get ATLAS_BIND_ADDR)}"
+ATLAS_BIND_VAL="${ATLAS_BIND_VAL:-127.0.0.1:8787}"
+HOST_PORT_VAL="${HOST_PORT:-${ATLAS_BIND_VAL##*:}}"
 BASE="${BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE="${BASE%/}"
-GIT_OWNER_VAL="${NGINX_GIT_OWNER:-$(env_get NGINX_GIT_OWNER)}"
+GIT_OWNER_VAL="${ATLAS_GIT_OWNER:-$(env_get ATLAS_GIT_OWNER)}"
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-${GITGW_OWNER:-$(env_get GITGW_OWNER)}}"
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
 FN_EXEC_KEY_VAL="${PI_FN_EXEC_KEY:-$(env_get PI_FN_EXEC_KEY)}"
@@ -31,12 +31,9 @@ echo "=== 运行态新鲜度检查 (${BASE}) ==="
 echo
 
 # ---------- 1. 容器镜像 vs 仓库代码 ----------
-# v1.6 Full-Split 后是 Core 4 分容器（atlas-nginx / atlas-canvas / atlas-git-gateway /
-# atlas-s3proxy），每个容器只含自己那份构建输入。旧版的单一 `atlas-workshop` 容器已不存在，
-# v1.5 的容器内启动器（`launcher.js` / `entrypoint.sh`）也已从仓库删除，
-# 所以这里按容器逐个比对，而不是探一个总容器。
+# Core 3 分容器（atlas-canvas / atlas-git-gateway / atlas-s3proxy），Canvas (:8787) 为唯一入口。
 echo "[1] 容器镜像（构建输入 vs 镜像内文件）"
-if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
+if docker ps -q --filter name=^/atlas-canvas$ | grep -q .; then
   stale=0
   checked=0
   skipped=""
@@ -54,8 +51,6 @@ if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
       stale=1
     fi
   done <<'PAIRS'
-atlas-nginx|config/nginx.conf|/etc/nginx/nginx.conf.template
-atlas-nginx|scripts/nginx-entrypoint.sh|/usr/local/bin/nginx-entrypoint.sh
 atlas-s3proxy|scripts/s3-entrypoint.sh|/usr/local/bin/s3-entrypoint.sh
 atlas-pi-runner|scripts/seed-elyfn-defaults.sh|/usr/local/bin/seed-elyfn-defaults.sh
 PAIRS
@@ -67,7 +62,7 @@ PAIRS
     fail=1
   fi
 else
-  echo "    ! 未发现 Core 4 容器（atlas-nginx 未运行）——当前可能是 Native 模式，跳过"
+  echo "    ! 未发现 Core 3 容器（atlas-canvas 未运行）——当前可能是 Native 模式，跳过"
 fi
 echo
 
@@ -141,11 +136,10 @@ fi
 echo
 
 # ---------- 2c. healthcheck 覆盖度 ----------
-# v1.6 起对外的 healthcheck 挂在 atlas-nginx 上（Core 4 的其余容器各查自己的端口）。
-# 注意 healthcheck 里 owner 段是未展开的 `${NGINX_GIT_OWNER:-...}/health`，用 `}/health` 特征匹配。
-echo "[2c] healthcheck 覆盖度（atlas-nginx）"
-if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
-  test_cmd=$(docker inspect atlas-nginx --format '{{json .Config.Healthcheck.Test}}' 2>/dev/null)
+# 对外 healthcheck 挂在 atlas-canvas 上（内置反代统一覆盖 /api /<owner> /pi /fn）。
+echo "[2c] healthcheck 覆盖度（atlas-canvas）"
+if docker ps -q --filter name=^/atlas-canvas$ | grep -q .; then
+  test_cmd=$(docker inspect atlas-canvas --format '{{json .Config.Healthcheck.Test}}' 2>/dev/null)
   missing=""
   for ep in /api/health '}/health' /pi/health /fn/health; do
     case "$test_cmd" in
@@ -157,11 +151,11 @@ if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
     echo "    ✓ healthcheck 覆盖 /api/health + /${GIT_OWNER_VAL}/health + /pi/health + /fn/health"
   else
     echo "    ✗ healthcheck 未覆盖:$missing"
-    echo "      修复: 在 docker-compose.yml 的 nginx.healthcheck.test 里补上这些端点"
+    echo "      修复: 在 docker-compose.yml 的 atlas.healthcheck.test 里补上这些端点"
     fail=1
   fi
 
-  sp=$(docker inspect atlas-nginx --format '{{.Config.Healthcheck.StartPeriod}}' 2>/dev/null)
+  sp=$(docker inspect atlas-canvas --format '{{.Config.Healthcheck.StartPeriod}}' 2>/dev/null)
   secs=$(node -e '
     const raw = process.argv[1] || "";
     let total = 0;
@@ -181,7 +175,7 @@ if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
     }
     console.log(matched ? Math.round(total) : 0);
   ' "$sp" 2>/dev/null)
-  # nginx 自身启动很快，30s 的 start_period 足够；阈值从旧版的 60s 下调到 30s。
+  # start_period=30s 足够宿主 pi-runner 慢启动缓冲。
   if [ "${secs:-0}" -ge 30 ] 2>/dev/null; then
     echo "    ✓ start_period=${sp}（约 ${secs}s）"
   else
@@ -189,7 +183,7 @@ if docker ps -q --filter name=^/atlas-nginx$ | grep -q .; then
     fail=1
   fi
 else
-  echo "    ! atlas-nginx 未运行，跳过"
+  echo "    ! atlas-canvas 未运行，跳过"
 fi
 echo
 
@@ -223,7 +217,7 @@ for pair in "PI_BIND_ADDR:4000:pi-runner"; do
   if [ "$host" = "0.0.0.0" ] || [ "$host" = "::" ]; then
     echo "    ✓ $var=$val（容器可达）"
   else
-    echo "    ✗ $var=$val 只绑 $host，容器访问不到（nginx 会 502）"
+    echo "    ✗ $var=$val 只绑 $host，容器访问不到（Canvas 反代会 502）"
     echo "      修复: $var=0.0.0.0:$port"
     fail=1
   fi
@@ -253,7 +247,7 @@ hdr=$(curl -s -D - -o /dev/null -m 8 "$BASE/pi/health" 2>/dev/null | grep -ci '^
 if [ "$hdr" -eq 0 ]; then
   echo "    ✓ /pi/ 不带 X-Frame-Options（pi-runner 自己掌控 frame 策略）"
 else
-  echo "    ✗ /pi/ 仍带 X-Frame-Options：nginx 在覆盖 pi-runner 的 CSP"
+  echo "    ✗ /pi/ 仍带 X-Frame-Options：上游或前置代理在覆盖 pi-runner 的 CSP"
   fail=1
 fi
 

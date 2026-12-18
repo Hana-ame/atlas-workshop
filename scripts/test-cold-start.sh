@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# scripts/test-cold-start.sh — 冷启动全链路验证（可重复执行，覆盖 v1.6.0 Core 4 容器）。
+# scripts/test-cold-start.sh — 冷启动全链路验证（可重复执行，覆盖 Core 3 容器）。
 #
 # 用法：
 #   ./scripts/test-cold-start.sh          # 跑全部 4 个场景
@@ -17,18 +17,18 @@ env_get() {
     | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
 }
 
-NGINX_BIND_VAL="${NGINX_BIND_ADDR:-$(env_get NGINX_BIND_ADDR)}"
-NGINX_BIND_VAL="${NGINX_BIND_VAL:-127.0.0.1:8080}"
-# HOST_PORT 仅作本地临时覆盖；对外端口唯一权威是 NGINX_BIND_ADDR。
-HOST_PORT_VAL="${HOST_PORT:-${NGINX_BIND_VAL##*:}}"
-HOST_PORT_VAL="${HOST_PORT_VAL:-8080}"
+ATLAS_BIND_VAL="${ATLAS_BIND_ADDR:-$(env_get ATLAS_BIND_ADDR)}"
+ATLAS_BIND_VAL="${ATLAS_BIND_VAL:-127.0.0.1:8787}"
+# HOST_PORT 仅作本地临时覆盖；对外端口唯一权威是 ATLAS_BIND_ADDR。
+HOST_PORT_VAL="${HOST_PORT:-${ATLAS_BIND_VAL##*:}}"
+HOST_PORT_VAL="${HOST_PORT_VAL:-8787}"
 BASE="${BASE_URL:-http://127.0.0.1:${HOST_PORT_VAL}}"
 BASE="${BASE%/}"
-GIT_OWNER_VAL="${NGINX_GIT_OWNER:-$(env_get NGINX_GIT_OWNER)}"
+GIT_OWNER_VAL="${ATLAS_GIT_OWNER:-$(env_get ATLAS_GIT_OWNER)}"
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-${GITGW_OWNER:-$(env_get GITGW_OWNER)}}"
 GIT_OWNER_VAL="${GIT_OWNER_VAL:-Hana-ame}"
 
-CORE_CONTAINERS=(atlas-nginx atlas-canvas atlas-git-gateway atlas-s3proxy)
+CORE_CONTAINERS=(atlas-canvas atlas-git-gateway atlas-s3proxy)
 
 fail=0
 
@@ -114,9 +114,9 @@ else
 fi
 
 if wait_healthy 180; then
-  ok "Core 4 容器全部 healthy（耗时 $(( $(date +%s) - start_ts ))s）"
+  ok "Core 3 容器全部 healthy（耗时 $(( $(date +%s) - start_ts ))s）"
 else
-  bad "Core 4 容器未在 180s 内全部 healthy"
+  bad "Core 3 容器未在 180s 内全部 healthy"
 fi
 
 eps=$(check_endpoints)
@@ -125,7 +125,7 @@ echo
 
 # ========== 场景 B：容器删除 → 重建 ==========
 if [ "$QUICK" -eq 0 ]; then
-  log "场景 B：删除 Core 4 容器 → start target → compose 重建"
+  log "场景 B：删除 Core 3 容器 → start target → compose 重建"
   sudo systemctl stop atlas-stack-compose >/dev/null 2>&1 || true
   old_ids=""
   for c in "${CORE_CONTAINERS[@]}"; do
@@ -136,21 +136,21 @@ if [ "$QUICK" -eq 0 ]; then
   for c in "${CORE_CONTAINERS[@]}"; do
     new_ids="${new_ids}$(docker inspect "$c" --format '{{.Id}}' 2>/dev/null || true),"
   done
-  if [ "$old_ids" != ",,,," ] && [ "$old_ids" = "$new_ids" ]; then
-    bad "Core 4 容器删除失败（ID 未变）"
-  elif [ "$new_ids" = ",,,," ]; then
-    ok "Core 4 容器已全部删除（无重建）"
+  if [ "$old_ids" != ",,," ] && [ "$old_ids" = "$new_ids" ]; then
+    bad "Core 3 容器删除失败（ID 未变）"
+  elif [ "$new_ids" = ",,," ]; then
+    ok "Core 3 容器已全部删除（无重建）"
   else
-    ok "Core 4 容器已删除并被 restart 策略重建（ID 变化）"
+    ok "Core 3 容器已删除并被 restart 策略重建（ID 变化）"
   fi
 
   start_ts=$(date +%s)
   sudo systemctl start atlas-stack-compose >/dev/null 2>&1
   sudo systemctl start atlas-stack.target >/dev/null 2>&1
   if wait_healthy 240; then
-    ok "Core 4 容器被重建且全部 healthy（耗时 $(( $(date +%s) - start_ts ))s）"
+    ok "Core 3 容器被重建且全部 healthy（耗时 $(( $(date +%s) - start_ts ))s）"
   else
-    bad "Core 4 容器未在 240s 内重建并全部 healthy"
+    bad "Core 3 容器未在 240s 内重建并全部 healthy"
   fi
   echo
 
@@ -179,9 +179,9 @@ sleep 2
 
 sudo systemctl start atlas-stack.target >/dev/null 2>&1
 if wait_healthy 240; then
-  ok "手动 stop 过的 Core 4 容器被 ensure 脚本拉起并全部 healthy"
+  ok "手动 stop 过的 Core 3 容器被 ensure 脚本拉起并全部 healthy"
 else
-  bad "手动 stop 的 Core 4 容器未恢复（ensure 脚本第 2 步失效？）"
+  bad "手动 stop 的 Core 3 容器未恢复（ensure 脚本第 2 步失效？）"
   echo "[cold-start]     检查：systemctl status atlas-stack-compose"
   echo "[cold-start]           journalctl -u atlas-stack-compose -n 30"
 fi

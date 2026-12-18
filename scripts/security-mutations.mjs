@@ -49,77 +49,7 @@ process.on('exit', restoreAll);
 process.on('SIGINT', () => { restoreAll(); process.exit(130); });
 process.on('SIGTERM', () => { restoreAll(); process.exit(143); });
 
-/** 从 src 中删除 `location ^~ /pi/ { ... }` 块里的所有 add_header 行。 */
-function stripPiBlockHeaders(src) {
-  const i = src.indexOf('location ^~ /pi/');
-  if (i < 0) return null;
-  const j = src.indexOf('{', i);
-  let depth = 0;
-  let k = j;
-  while (k < src.length) {
-    if (src[k] === '{') depth += 1;
-    else if (src[k] === '}') {
-      depth -= 1;
-      if (depth === 0) break;
-    }
-    k += 1;
-  }
-  const block = src.slice(i, k + 1);
-  const stripped = block
-    .split('\n')
-    .filter((l) => !/^\s*add_header\s/.test(l))
-    .join('\n');
-  if (stripped === block) return null; // 本来就没有 add_header
-  return src.slice(0, i) + stripped + src.slice(k + 1);
-}
-
 const MUTANTS = [
-  {
-    id: 'nginx-pi-frame-policy',
-    security: 'nginx 全局 X-Frame-Options 覆盖 pi-runner 的 CSP frame-ancestors',
-    description:
-      '删掉 /pi/ 块内的 add_header，让 http 级的 X-Frame-Options: SAMEORIGIN 重新接管该路径',
-    kind: 'static',
-    file: 'config/nginx.conf',
-    mutate: stripPiBlockHeaders,
-    /**
-     * 静态判据：不需要容器，直接检查配置里是否出现「/pi/ 块声明了 add_header」
-     * 但「没有 X-Frame-Options」。这正是防回归的核心不变量。
-     */
-    verify: () => {
-      const files = ['config/nginx.conf'];
-      for (const f of files) {
-        const src = readFileSync(path.join(ROOT, f), 'utf-8');
-        const i = src.indexOf('location ^~ /pi/');
-        if (i < 0) return { ok: false, reason: `${f} 找不到 /pi/ 块` };
-        const j = src.indexOf('{', i);
-        let depth = 0;
-        let k = j;
-        while (k < src.length) {
-          if (src[k] === '{') depth += 1;
-          else if (src[k] === '}') {
-            depth -= 1;
-            if (depth === 0) break;
-          }
-          k += 1;
-        }
-        const block = src.slice(i, k + 1);
-        const directives = block
-          .split('\n')
-          .map((l) => l.trim())
-          .filter((l) => l && !l.startsWith('#'));
-        const hasHeader = directives.some((d) => d.startsWith('add_header'));
-        const hasFrame = directives.some((d) => /X-Frame-Options/i.test(d));
-        if (!hasHeader) {
-          return { ok: false, reason: `${f} 的 /pi/ 块没有 add_header，会继承全局 X-Frame-Options` };
-        }
-        if (hasFrame) {
-          return { ok: false, reason: `${f} 的 /pi/ 块显式下发了 X-Frame-Options` };
-        }
-      }
-      return { ok: true };
-    },
-  },
   {
     id: 'isolated-required-secrets',
     security: '隔离模板弱密钥默认回退（漏配 .env 时用公开口令启动）',
@@ -132,8 +62,7 @@ const MUTANTS = [
         .replace(/\$\{([A-Z_]+):\?[^}]*\}/g, '${$1:-change-me-weak-default}')
         // 上面会产生 ${VAR:-...} 形式；确保确实变了。当前 compose 的必填项是
         // ATLAS_SAVE_KEY / ATLAS_AGENT_API_KEY / ATLAS_S3_SECRET_KEY /
-        // GITGW_ADMIN_TOKEN / S3_SECRET_KEY / PI_ADMIN_KEY / PI_ATLAS_AGENT_API_KEY
-        // （BLUEPRINT_SAVE_KEY / AGENT_API_KEY 已随 6 前缀重构删除）。
+        // GITGW_ADMIN_TOKEN / S3_SECRET_KEY / PI_ADMIN_KEY / PI_ATLAS_AGENT_API_KEY.
         .replace(/\$\{ATLAS_SAVE_KEY:-change-me-weak-default\}/, '${ATLAS_SAVE_KEY:-change-me-save-key}'),
     verify: () => {
       const src = readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf-8');
@@ -145,7 +74,6 @@ const MUTANTS = [
         return { ok: false, reason: `只找到 ${required} 处必填校验，期望 7 处` };
       }
       // 同时验证：真的缺密钥时 docker compose 会拒绝解析。
-      // 这里必须清空 6 前缀重构后的真实必填项名，清旧名等于什么也没清。
       const res = spawnSync(
         'docker compose -f docker-compose.yml config >/dev/null 2>&1',
         {

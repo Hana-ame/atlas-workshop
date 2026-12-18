@@ -9,48 +9,26 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
-test('LOCK-1: docker-compose.yml enforces 0 env_file, 8 logging blocks, and pi-runner full-docker profile', () => {
+test('LOCK-1: docker-compose.yml enforces 0 env_file, 7 logging blocks, no nginx, and pi-runner full-docker profile', () => {
   const dc = fs.readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf8');
   assert.equal(dc.includes('env_file:'), false, 'docker-compose.yml must never use env_file');
+  assert.equal(/^\s*nginx:/m.test(dc), false, 'docker-compose.yml must not declare nginx service');
   const loggingCount = (dc.match(/logging:\s*\*default-logging/g) || []).length;
-  assert.equal(loggingCount, 8, `expected 8 services with *default-logging, got ${loggingCount}`);
+  assert.equal(loggingCount, 7, `expected 7 services with *default-logging, got ${loggingCount}`);
   assert.match(dc, /pi-runner:[\s\S]*?profiles:\s*\n\s*-\s*full-docker/);
 });
 
-test('LOCK-2: nginx.conf routes /admin through git-gateway with rate limiting and retires legacy /api/* with 410 Gone', () => {
-  const ng = fs.readFileSync(path.join(ROOT, 'config', 'nginx.conf'), 'utf8');
-  assert.match(ng, /zone=git_admin_zone:2m\s+rate=10r\/m/);
-  // git-gateway v3.3.0 起 /admin 是正式命名空间：根 /admin 与 owner 下的 /admin
-  // 都必须转给网关并吃限流；把它们写成 return 410 会把管理页整页打死。
-  const rootAdminAt = ng.indexOf('location ~* "^(?:/__GIT_OWNER__)?/admin(/|$)"');
-  assert.ok(rootAdminAt >= 0, 'root /admin must route to git-gateway');
-  const rootAdminBlock = ng.slice(rootAdminAt, rootAdminAt + 500);
-  assert.match(rootAdminBlock, /limit_req\s+zone=git_admin_zone/, 'root /admin must be rate limited');
-  assert.match(rootAdminBlock, /proxy_pass\s+http:\/\/__GIT_GATEWAY_UPSTREAM__/, 'root /admin must proxy to git-gateway');
-  const ownerAdminAt = ng.indexOf('location ~* "^/__GIT_OWNER__/admin(/|$)"');
-  assert.ok(ownerAdminAt >= 0, 'owner-scoped /admin route missing');
-  assert.match(
-    ng.slice(ownerAdminAt, ownerAdminAt + 400),
-    /proxy_pass\s+http:\/\/__GIT_GATEWAY_UPSTREAM__/,
-    'owner-scoped /admin must proxy to git-gateway'
-  );
-  // /api/pdf、/api/storage、/api/proxy 不能由 nginx 抢先 410：
-  //  - PDF 的 410 在应用层（server/server.ts 的 app.all('/api/pdf/*')），带 deprecated JSON；
-  //    nginx 抢答会把响应体换成 HTML，boundaries 的 JSON 断言必红。
-  //  - storage（媒体上传）与 proxy（SSRF 白名单代理）都是活接口，410 等于砍功能。
-  // 所以：文件里所有 return 410 都必须挂在 /admin 上。
-  const ret410 = [...ng.matchAll(/return\s+410;/g)];
-  assert.ok(ret410.length > 0, 'expected at least one 410 Gone block');
-  for (const hit of ret410) {
-    const head = ng.slice(Math.max(0, hit.index - 240), hit.index);
-    const loc = head.lastIndexOf('location');
-    const stmt = loc >= 0 ? head.slice(loc, loc + 80) : '';
-    assert.match(stmt, /\/admin/, `return 410 at offset ${hit.index} is not an /admin location: ${stmt.split('\n')[0]}`);
-  }
-  // 应用层退役的兜底必须真的有人接：/api/ 前缀仍反代给 atlas（410 由 app.all 负责）
-  assert.match(ng, /location \^~ \/api\/ \{\s*\n\s*proxy_pass http:\/\/__ATLAS_UPSTREAM__/, '/api/ must proxy to atlas so the app-owned 410 can answer');
-  const streamCount = (ng.match(/proxy_request_buffering\s+off;/g) || []).length;
-  assert.ok(streamCount >= 8, `expected >= 8 streaming locations in nginx.conf, got ${streamCount}`);
+test('LOCK-2: nginx artifacts are completely removed and atlas exposes :8787 directly', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'config', 'nginx.conf')), false, 'config/nginx.conf must be deleted');
+  assert.equal(fs.existsSync(path.join(ROOT, 'scripts', 'nginx-entrypoint.sh')), false, 'scripts/nginx-entrypoint.sh must be deleted');
+  const df = fs.readFileSync(path.join(ROOT, 'Dockerfile'), 'utf8');
+  assert.equal(df.includes('target-nginx'), false, 'Dockerfile must not define target-nginx');
+  const dc = fs.readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf8');
+  assert.ok(dc.includes('ATLAS_BIND_ADDR:-127.0.0.1:8787'), 'atlas service must expose ATLAS_BIND_ADDR on :8787');
+  assert.ok(dc.includes('ATLAS_PI_UPSTREAM'), 'atlas service must configure ATLAS_PI_UPSTREAM');
+  assert.ok(dc.includes('ATLAS_GITGW_UPSTREAM'), 'atlas service must configure ATLAS_GITGW_UPSTREAM');
+  assert.ok(dc.includes('ATLAS_GIT_OWNER'), 'atlas service must configure ATLAS_GIT_OWNER');
+  assert.ok(dc.includes('ATLAS_S3_PROXY_ENABLED'), 'atlas service must configure ATLAS_S3_PROXY_ENABLED');
 });
 
 test('LOCK-3: elyfn-functions/pi/* backend dispatch scripts are retired (orchestration lives in Canvas frontend)', () => {
@@ -126,36 +104,15 @@ test('LOCK-6: all persistent storage uses explicit *_HOST_*_DIR host bind-mounts
   }
 });
 
-test('LOCK-7: nginx-entrypoint.sh rejects invalid upstream, reserved owner/bucket, and owner==bucket collision', () => {
-  const script = path.join(ROOT, 'scripts', 'nginx-entrypoint.sh');
-  const badUpstream = spawnSync('sh', [script], {
-    env: { PATH: process.env.PATH, NGINX_UPSTREAM_ATLAS: 'bad host; rm -rf /' },
-    encoding: 'utf8',
-  });
-  assert.notEqual(badUpstream.status, 0, 'nginx-entrypoint.sh must reject malformed upstream');
-
-  const badOwner = spawnSync('sh', [script], {
-    env: { PATH: process.env.PATH, NGINX_GIT_OWNER: 'api' },
-    encoding: 'utf8',
-  });
-  assert.notEqual(badOwner.status, 0, 'nginx-entrypoint.sh must reject reserved owner prefix');
-
-  const badCollision = spawnSync('sh', [script], {
-    env: { PATH: process.env.PATH, NGINX_GIT_OWNER: 'same-ns', NGINX_S3_BUCKET: 'same-ns' },
-    encoding: 'utf8',
-  });
-  assert.notEqual(badCollision.status, 0, 'nginx-entrypoint.sh must reject owner==bucket collision');
-});
-
 test('LOCK-8: Dockerfile, ops scripts, ci.yml live SHA args, and changelog archive are all locked', () => {
   const df = fs.readFileSync(path.join(ROOT, 'Dockerfile'), 'utf8');
   assert.ok(df.includes('/opt/node/lib/node_modules'), 'Dockerfile must copy node_modules to /opt/node/lib/node_modules');
   assert.equal(df.includes('/opt/node/lib_node_modules'), false);
 
   const sysd = fs.readFileSync(path.join(ROOT, 'scripts', 'install-systemd-units.sh'), 'utf8');
-  assert.ok(sysd.includes('atlas-nginx') && sysd.includes('atlas-canvas'));
+  assert.ok(sysd.includes('atlas-canvas') && !sysd.includes('atlas-nginx'));
   const cold = fs.readFileSync(path.join(ROOT, 'scripts', 'test-cold-start.sh'), 'utf8');
-  assert.ok(cold.includes('atlas-nginx') && cold.includes('atlas-canvas'));
+  assert.ok(cold.includes('atlas-canvas') && !cold.includes('atlas-nginx'));
 
   const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   for (const refVar of ['ATLAS_BUILD_REF', 'GITGW_BUILD_REF', 'PI_BUILD_REF', 'S3_BUILD_REF']) {
