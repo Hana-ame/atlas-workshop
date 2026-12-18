@@ -179,11 +179,10 @@ jobs:
               printf '%s=%s\n' "${key}" "${val}" >> .env
             fi
           }
-          set_env NGINX_UPSTREAM_PI "pi-runner:4000"
-          set_env NGINX_GIT_OWNER "Hana-ame"
-          set_env NGINX_S3_BUCKET "atlas"
-          set_env NGINX_S3_ENABLED "true"
-          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_PI_UPSTREAM "http://pi-runner:4000"
+          set_env ATLAS_GIT_OWNER "Hana-ame"
+          set_env ATLAS_S3_BUCKET "atlas"
+          set_env ATLAS_S3_PROXY_ENABLED "true"
           set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
           set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
           set_env ATLAS_ENABLE_S3 "true"
@@ -204,7 +203,7 @@ jobs:
       - name: Build split service images
         run: docker compose --profile full-docker build
 
-      - name: Start full-docker stack (Core 4 + pi-runner container)
+      - name: Start full-docker stack (Core 3 + pi-runner container)
         run: |
           ./scripts/init-host-dirs.sh
           docker compose --profile full-docker up -d --wait --wait-timeout 180
@@ -216,7 +215,7 @@ jobs:
 
       - name: Run Playwright UI & HTTP/WS tests
         env:
-          BASE_URL: http://127.0.0.1:8080
+          BASE_URL: http://127.0.0.1:8787
         run: npx playwright test
 
       - name: Dump container logs on failure
@@ -229,9 +228,9 @@ jobs:
         if: always()
         run: docker compose --profile full-docker down -v
 
-  # ── 3A. 模式三（并行）：全容器模式（Core 4 容器 + 独立 pi-runner 容器，--profile full-docker）
+  # ── 3A. 模式三（并行）：全容器模式（Core 3 容器 + 独立 pi-runner 容器，--profile full-docker）
   e2e-two-containers:
-    name: E2E · Two Containers (Core 4 + pi-runner)
+    name: E2E · Two Containers (Core 3 + pi-runner)
     runs-on: ubuntu-latest
     needs: [test]
     timeout-minutes: 25
@@ -273,7 +272,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Prepare .env (two-container mode, Core 4 + pi-runner)
+      - name: Prepare .env (two-container mode, Core 3 + pi-runner)
         run: |
           cp .env.example .env
           set_env() {
@@ -284,11 +283,10 @@ jobs:
               printf '%s=%s\n' "${key}" "${val}" >> .env
             fi
           }
-          set_env NGINX_UPSTREAM_PI "pi-runner:4000"
-          set_env NGINX_GIT_OWNER "Hana-ame"
-          set_env NGINX_S3_BUCKET "atlas"
-          set_env NGINX_S3_ENABLED "true"
-          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_PI_UPSTREAM "http://pi-runner:4000"
+          set_env ATLAS_GIT_OWNER "Hana-ame"
+          set_env ATLAS_S3_BUCKET "atlas"
+          set_env ATLAS_S3_PROXY_ENABLED "true"
           set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
           set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
           set_env ATLAS_PROXY_RATE_LIMIT_PER_MIN "100000"
@@ -327,7 +325,7 @@ jobs:
 
       - name: Verify split-container topology (s3-proxy & git-gateway out of canvas, pi-runner in own container)
         run: |
-          for c in atlas-nginx atlas-canvas atlas-git-gateway atlas-s3proxy atlas-pi-runner; do
+          for c in atlas-canvas atlas-git-gateway atlas-s3proxy atlas-pi-runner; do
             test -n "$(docker ps -q --filter name=^/${c}$)" || { echo "container ${c} is not running" >&2; exit 1; }
           done
           docker exec atlas-s3proxy sh -c 'test -f /tmp/s3-config.json'
@@ -358,7 +356,7 @@ jobs:
           set -a
           source .env
           set +a
-          ./scripts/smoke-test.sh http://127.0.0.1:8080
+          ./scripts/smoke-test.sh http://127.0.0.1:8787
 
       - name: Extract stdio MCP bundle from the built image
         run: |
@@ -373,9 +371,9 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-mcp/dist-server/mcp-server.mjs
         run: |
-          if ! ./scripts/run-boundaries.sh 8080; then
+          if ! ./scripts/run-boundaries.sh 8787; then
             echo "::warning title=边界用例首次失败::重跑一次以排除上游抖动；若是真 bug 会再次失败"
-            ./scripts/run-boundaries.sh 8080
+            ./scripts/run-boundaries.sh 8787
           fi
 
       - name: Restart with third-party proxy ENABLED and re-run boundaries
@@ -389,7 +387,7 @@ jobs:
           set -a
           source .env
           set +a
-          ./scripts/run-boundaries.sh 8080
+          ./scripts/run-boundaries.sh 8787
 
       - name: Dump container logs on failure
         if: failure()
@@ -401,7 +399,7 @@ jobs:
         if: always()
         run: docker compose --profile full-docker down -v
 
-  # ── 3B. 模式二（并行）：混合模式（Core 4 容器：nginx/atlas/git-gateway/s3proxy，pi-runner 外置宿主机）
+  # ── 3B. 模式二（并行）：混合模式（Core 3 容器：atlas/git-gateway/s3proxy，pi-runner 外置宿主机）
   e2e-hybrid:
     name: E2E · Hybrid (Host pi-runner)
     runs-on: ubuntu-latest
@@ -456,11 +454,10 @@ jobs:
               printf '%s=%s\n' "${key}" "${val}" >> .env
             fi
           }
-          set_env NGINX_UPSTREAM_PI "host.docker.internal:4000"
-          set_env NGINX_GIT_OWNER "Hana-ame"
-          set_env NGINX_S3_BUCKET "atlas"
-          set_env NGINX_S3_ENABLED "true"
-          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_PI_UPSTREAM "http://host.docker.internal:4000"
+          set_env ATLAS_GIT_OWNER "Hana-ame"
+          set_env ATLAS_S3_BUCKET "atlas"
+          set_env ATLAS_S3_PROXY_ENABLED "true"
           set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
           set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
           set_env ATLAS_PROXY_RATE_LIMIT_PER_MIN "100000"
@@ -522,7 +519,7 @@ jobs:
           cat /tmp/host-pi-runner.log || true
           exit 1
 
-      - name: Start hybrid stack (Core 4 containers, no pi-runner) and wait healthy
+      - name: Start hybrid stack (Core 3 containers, no pi-runner) and wait healthy
         run: |
           # pi-runner 上一版刚在宿主机上启动，data/pi-runner 已是当前用户（CI 上 uid 1001）所有；
           # 若在这里把它 chown 给容器 UID 1000，宿主机 runner 就写不进 functions/，
@@ -551,15 +548,15 @@ jobs:
               console.log("Hybrid topology verified: s3-proxy in its own container, pi-runner external.");
             })().catch((e) => { console.error(e.message); process.exit(1); });
           '
-          curl -fsS http://127.0.0.1:8080/pi/health >/dev/null
-          curl -fsS http://127.0.0.1:8080/fn/health >/dev/null
+          curl -fsS http://127.0.0.1:8787/pi/health >/dev/null
+          curl -fsS http://127.0.0.1:8787/fn/health >/dev/null
 
       - name: Run smoke test
         run: |
           set -a
           source .env
           set +a
-          ./scripts/smoke-test.sh http://127.0.0.1:8080
+          ./scripts/smoke-test.sh http://127.0.0.1:8787
 
       - name: Extract stdio MCP bundle from the built image
         run: |
@@ -574,9 +571,9 @@ jobs:
         env:
           MCP_SERVER_PATH: /tmp/atlas-mcp/dist-server/mcp-server.mjs
         run: |
-          if ! ./scripts/run-boundaries.sh 8080; then
+          if ! ./scripts/run-boundaries.sh 8787; then
             echo "::warning title=边界用例首次失败::重跑一次以排除上游抖动；若是真 bug 会再次失败"
-            ./scripts/run-boundaries.sh 8080
+            ./scripts/run-boundaries.sh 8787
           fi
 
       - name: Dump host & container logs on failure
@@ -615,12 +612,6 @@ jobs:
         with:
           go-version: '1.26'
 
-      - name: Install native OS dependencies (nginx)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nginx
-          sudo systemctl stop nginx || true
-
       - name: Install test dependencies
         run: npm ci --no-audit --no-fund
 
@@ -635,9 +626,11 @@ jobs:
               printf '%s=%s\n' "${key}" "${val}" >> .env
             fi
           }
-          set_env NGINX_GIT_OWNER "Hana-ame"
-          set_env NGINX_S3_BUCKET "atlas"
-          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_PI_UPSTREAM "http://127.0.0.1:4000"
+          set_env ATLAS_GITGW_UPSTREAM "http://127.0.0.1:8000"
+          set_env ATLAS_GIT_OWNER "Hana-ame"
+          set_env ATLAS_S3_BUCKET "atlas"
+          set_env ATLAS_S3_PROXY_ENABLED "true"
           set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
           set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
           set_env ATLAS_PROXY_RATE_LIMIT_PER_MIN "100000"
@@ -659,7 +652,6 @@ jobs:
         run: |
           chmod +x scripts/ci-host-stack.sh
           export ATLAS_PROXY_RATE_LIMIT_PER_MIN=100000
-          export NGINX_DISABLE_RATE_LIMIT=1
           ./scripts/ci-host-stack.sh start
           ./scripts/ci-host-stack.sh status
 
@@ -668,15 +660,15 @@ jobs:
           set -a
           source .env
           set +a
-          ./scripts/smoke-test.sh http://127.0.0.1:8080
+          ./scripts/smoke-test.sh http://127.0.0.1:8787
 
       - name: Run full boundary tests (including stdio MCP)
         env:
           MCP_SERVER_PATH: /tmp/atlas-native/src/atlas-hybrid-canvas/dist-server/mcp-server.mjs
         run: |
-          if ! ./scripts/run-boundaries.sh 8080; then
+          if ! ./scripts/run-boundaries.sh 8787; then
             echo "::warning title=边界用例首次失败::重跑一次以排除上游抖动；若是真 bug 会再次失败"
-            ./scripts/run-boundaries.sh 8080
+            ./scripts/run-boundaries.sh 8787
           fi
 
       - name: Dump native service logs on failure
@@ -692,7 +684,7 @@ jobs:
   # install-systemd-units.sh → 开机自启 → 崩溃重启，而 test-cold-start.sh 此前从未被任何
   # 环境执行过（本地无 systemd，CI 也没引用）。这里按真实顺序完整跑一遍。
   cold-start:
-    name: Cold start · systemd target (Core 4 + host pi-runner)
+    name: Cold start · systemd target (Core 3 + host pi-runner)
     runs-on: ubuntu-latest
     needs: [test]
     timeout-minutes: 35
@@ -733,7 +725,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: "Prepare .env (hybrid: Core 4 容器 + 宿主 pi-runner)"
+      - name: "Prepare .env (hybrid: Core 3 容器 + 宿主 pi-runner)"
         run: |
           cp .env.example .env
           set_env() {
@@ -744,11 +736,10 @@ jobs:
               printf '%s=%s\n' "${key}" "${val}" >> .env
             fi
           }
-          set_env NGINX_UPSTREAM_PI "host.docker.internal:4000"
-          set_env NGINX_GIT_OWNER "Hana-ame"
-          set_env NGINX_S3_BUCKET "atlas"
-          set_env NGINX_S3_ENABLED "true"
-          set_env NGINX_DISABLE_RATE_LIMIT "1"
+          set_env ATLAS_PI_UPSTREAM "http://host.docker.internal:4000"
+          set_env ATLAS_GIT_OWNER "Hana-ame"
+          set_env ATLAS_S3_BUCKET "atlas"
+          set_env ATLAS_S3_PROXY_ENABLED "true"
           set_env ATLAS_SAVE_KEY "ci-blueprint-save-key-9f2a7c4e8b1d6f30"
           set_env ATLAS_AGENT_API_KEY "ci-agent-api-key-5d8e2a7b4c9f1e60"
           set_env ATLAS_PROXY_RATE_LIMIT_PER_MIN "100000"
