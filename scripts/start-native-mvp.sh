@@ -5,7 +5,7 @@
 #   /<owner>, /<owner>/*   -> git-gateway (127.0.0.1:8000)
 #   /<bucket>, /<bucket>/* -> s3proxy (127.0.0.1:9000)
 #
-# WARNING: Enables *_NO_AUTH=true and disables Atlas CSP for LOCAL 127.0.0.1 debugging ONLY.
+# WARNING: Enables *_NO_AUTH=true for LOCAL 127.0.0.1 debugging ONLY.
 # Never expose to a public network without an external auth/TLS gateway (Tailscale / Access / Caddy).
 #
 # Usage:
@@ -46,8 +46,8 @@ PI_PORT="${PI_RUNNER_PORT:-4000}"
 GITGW_PORT="${GITGW_PORT:-8000}"
 S3_PORT="${S3_PORT:-9000}"
 
-GIT_OWNER="${ATLAS_GIT_OWNER:-${NGINX_GIT_OWNER:-Hana-ame}}"
-S3_BUCKET="${ATLAS_S3_BUCKET:-${NGINX_S3_BUCKET:-atlas}}"
+GIT_OWNER="${ATLAS_GIT_OWNER:-Hana-ame}"
+S3_BUCKET="${ATLAS_S3_BUCKET:-atlas}"
 S3_AK="${ATLAS_S3_ACCESS_KEY:-atlas-local}"
 # Ephemeral local-only secret file under NATIVE_ROOT (never stored in git)
 S3_SK_FILE="${DATA_DIR}/s3/.local-sk"

@@ -77,7 +77,7 @@ Commands:
   doctor [opts]    Static pre-flight gate & topology audit (scripts/gate-doctor.mjs)
   verify [opts]    Non-destructive live security seam probes (scripts/live-verify.mjs)
   keygen           Generate strong independent per-channel secrets (.env format)
-  contract         Run 6-prefix env & compose contract guard (scripts/ci-env-contract.mjs)
+  contract         Run 5-prefix env & compose contract guard (scripts/ci-env-contract.mjs)
   init [args]      Initialize host bind-mount directories (scripts/init-host-dirs.sh)
   start-pi [args]  Launch host pi-runner with isolated PI_* env (scripts/start-host-pi-runner.mjs)
   backup [args]    Run atomic data/SQLite backup (scripts/backup.sh)
