@@ -53,9 +53,11 @@
     "jsonrpc": "2.0",
     "protocolVersion": "2024-11-05",
     "tools": [
+      "atlas_list_rooms",
       "atlas_list_templates",
       "atlas_inspect_room",
       "atlas_apply_ops",
+      "atlas_get_history",
       "atlas_rollback_room"
     ],
     "envVars": [

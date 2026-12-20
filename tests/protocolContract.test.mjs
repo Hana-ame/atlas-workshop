@@ -35,7 +35,7 @@ test('golden SSE & MCP fixture is internally well-formed', () => {
   assert.deepEqual(GOLDEN.sse.eventNames, ['pi_event', 'done', 'session_exit']);
   assert.equal(GOLDEN.mcp.jsonrpc, '2.0');
   assert.equal(GOLDEN.mcp.protocolVersion, '2024-11-05');
-  assert.equal(GOLDEN.mcp.tools.length, 4);
+  assert.equal(GOLDEN.mcp.tools.length, 6);
 
   for (const frame of GOLDEN.sse.piEventPayloads) {
     assert.equal(typeof frame.type, 'string');
