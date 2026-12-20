@@ -9,14 +9,16 @@
 # Never expose to a public network without an external auth/TLS gateway (Tailscale / Access / Caddy).
 #
 # Usage:
-#   ./scripts/start-native-mvp.sh start [--build]   # start all 4 services (auto-builds missing artifacts)
-#   ./scripts/start-native-mvp.sh stop              # stop all 4 services cleanly
-#   ./scripts/start-native-mvp.sh restart [--build] # restart all 4 services
-#   ./scripts/start-native-mvp.sh status            # show running PIDs
-#   ./scripts/start-native-mvp.sh logs              # tail logs for all 4 services
+#   ./scripts/start-native-mvp.sh start [--build] [--seed-rooms]   # start all 4 services
+#   ./scripts/start-native-mvp.sh stop                             # stop all 4 services cleanly
+#   ./scripts/start-native-mvp.sh restart [--build] [--seed-rooms] # restart all 4 services
+#   ./scripts/start-native-mvp.sh seed-rooms [--force]             # optionally publish demo rooms (`architecture`, `rooms`)
+#   ./scripts/start-native-mvp.sh status                           # show running PIDs
+#   ./scripts/start-native-mvp.sh logs                             # tail logs for all 4 services
 #
 # Optional overrides:
 #   ATLAS_DEV=1                   Run atlas-hybrid-canvas via `npx tsx server/server.ts` (Vite HMR)
+#   ATLAS_SEED_DEMO_ROOMS=1       Publish optional demo rooms (`architecture`, `rooms`) after healthy start
 #   ATLAS_NATIVE_ROOT=/path       Runtime dir for bin/data/logs/pids (default: /tmp/atlas-native-local)
 #   ATLAS_CANVAS_DIR=/path        Override sibling atlas-hybrid-canvas path
 #   PI_RUNNER_DIR=/path           Override sibling pi-runner path
@@ -206,11 +208,29 @@ wait_healthy() {
   return 1
 }
 
+cmd_seed_rooms() {
+  local force_flag=""
+  for arg in "$@"; do
+    if [ "${arg}" = "--force" ]; then
+      force_flag="--force"
+    fi
+  done
+  if [ -n "${force_flag}" ]; then
+    "${SCRIPT_DIR}/seed-demo-rooms.sh" "http://${HOST_IP}:${ATLAS_PORT}" "${force_flag}"
+  else
+    "${SCRIPT_DIR}/seed-demo-rooms.sh" "http://${HOST_IP}:${ATLAS_PORT}"
+  fi
+}
+
 cmd_start() {
   local force_build=0
-  if [ "${1:-}" = "--build" ]; then
-    force_build=1
-  fi
+  local seed_rooms="${ATLAS_SEED_DEMO_ROOMS:-0}"
+  for arg in "$@"; do
+    case "${arg}" in
+      --build)      force_build=1 ;;
+      --seed-rooms) seed_rooms=1 ;;
+    esac
+  done
 
   require_repos
   build_artifacts "${force_build}"
@@ -304,6 +324,11 @@ cmd_start() {
 
   # Ensure default bucket exists for immediate uploads
   curl -fsS -X PUT "http://${HOST_IP}:${S3_PORT}/${S3_BUCKET}" >/dev/null 2>&1 || true
+
+  # Optional: seed demo rooms (`architecture`, `rooms`) when explicitly requested
+  if [ "${seed_rooms}" = "1" ]; then
+    cmd_seed_rooms
+  fi
 }
 
 cmd_status() {
@@ -346,10 +371,11 @@ cmd_stop() {
 }
 
 case "${1:-}" in
-  start)   cmd_start "${2:-}" ;;
-  stop)    cmd_stop ;;
-  restart) cmd_stop; cmd_start "${2:-}" ;;
-  status)  cmd_status ;;
-  logs)    cmd_logs ;;
-  *) echo "Usage: $0 {start|stop|restart|status|logs} [--build]" >&2; exit 2 ;;
+  start)      shift; cmd_start "$@" ;;
+  stop)       cmd_stop ;;
+  restart)    shift; cmd_stop; cmd_start "$@" ;;
+  seed-rooms) shift; cmd_seed_rooms "$@" ;;
+  status)     cmd_status ;;
+  logs)       cmd_logs ;;
+  *) echo "Usage: $0 {start|stop|restart|seed-rooms|status|logs} [--build] [--seed-rooms] [--force]" >&2; exit 2 ;;
 esac
