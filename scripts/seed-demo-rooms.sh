@@ -55,18 +55,18 @@ function renderList() {
   const rooms = Array.isArray(vars.rooms) && vars.rooms.length ? vars.rooms : ['atlas-main'];
   const items = [
     [
-      { type: 'text', text: '共 ' + rooms.length + ' 房 · 在线 ' + (vars.activeRooms || 0) + ' 房 / ' + (vars.activeMembers || 0) + ' 人' + (vars.updatedAt ? (' · ' + vars.updatedAt) : ''), fontSize: 11.5, mono: true },
+      { type: 'text', text: '共 ' + rooms.length + ' 房 · 在线 ' + (vars.activeRooms || 0) + ' 房 / ' + (vars.activeMembers || 0) + ' 人' + (vars.updatedAt ? (' · ' + vars.updatedAt) : ''), fontSize: 11.5, color: '#94A3B8', mono: true },
       { type: 'button', id: 'refresh', label: '刷新', width: 58, variant: 'secondary' }
     ]
   ];
   if (vars.err) {
-    items.push({ type: 'text', text: '拉取失败：' + vars.err, fontSize: 11, color: '#EF4444', mono: true });
+    items.push({ type: 'text', text: '拉取失败：' + vars.err, fontSize: 11, color: '#F87171', mono: true });
   }
   rooms.forEach((r, idx) => {
     const btnId = 'open_' + idx;
     const isDefault = r === 'atlas-main';
     items.push([
-      { type: 'text', text: isDefault ? (r + ' (默认)') : r, fontSize: 12, mono: true, box: true },
+      { type: 'text', text: isDefault ? (r + ' (默认)') : r, fontSize: 12, color: '#E2E8F0', mono: true, box: true },
       { type: 'button', id: btnId, label: '打开', width: 60, variant: isDefault ? 'primary' : 'secondary' }
     ]);
     on(btnId, () => {
@@ -89,8 +89,8 @@ on('refresh', async () => {
 });`;
 
 const cardScript = (room, desc) => `vars.contents = [
-  { type: 'text', text: ${JSON.stringify(desc)}, fontSize: 12 },
-  { type: 'text', text: ${JSON.stringify(room === 'atlas-main' ? '/' : '/room/' + room)}, fontSize: 11, color: '#0284C7', mono: true, box: true },
+  { type: 'text', text: ${JSON.stringify(desc)}, fontSize: 12, color: '#CBD5E1' },
+  { type: 'text', text: ${JSON.stringify(room === 'atlas-main' ? '/' : '/room/' + room)}, fontSize: 11, color: '#38BDF8', mono: true, box: true },
   [{ type: 'button', id: 'go', label: '进入此房间', variant: 'primary' }]
 ];
 on('go', () => {
@@ -367,8 +367,10 @@ const roomsBlueprint = {
         err: '',
       },
       script: roomsListScript,
-      inputPorts: [],
-      outputPorts: [],
+      outputPorts: [
+        { id: 'out-1', label: '默认' },
+        { id: 'out-2', label: '架构' },
+      ],
       rev: 1,
       cid: 'seed-demo-rooms',
     },
@@ -385,8 +387,7 @@ const roomsBlueprint = {
       locked: false,
       defaultVars: {},
       script: cardScript('atlas-main', '根路径 / 默认进入的种子工作台'),
-      inputPorts: [],
-      outputPorts: [],
+      inputPorts: [{ id: 'in-1', label: '目录' }],
       rev: 1,
       cid: 'seed-demo-rooms',
     },
@@ -403,13 +404,15 @@ const roomsBlueprint = {
       locked: false,
       defaultVars: {},
       script: cardScript('architecture', '本项目四进程零 Nginx 架构图'),
-      inputPorts: [],
-      outputPorts: [],
+      inputPorts: [{ id: 'in-1', label: '目录' }],
       rev: 1,
       cid: 'seed-demo-rooms',
     },
   },
-  edges: {},
+  edges: {
+    'e-dir-def': { id: 'e-dir-def', source: 'rooms-directory-live', target: 'room-card-default', sourceHandle: 'out-1', targetHandle: 'in-1', label: '默认', color: '#2563EB', rev: 1, cid: 'seed-demo-rooms' },
+    'e-dir-arch': { id: 'e-dir-arch', source: 'rooms-directory-live', target: 'room-card-arch', sourceHandle: 'out-2', targetHandle: 'in-1', label: '架构', color: '#7C3AED', rev: 1, cid: 'seed-demo-rooms' },
+  },
 };
 
 const targets = [

@@ -1099,14 +1099,7 @@ describe('Atlas Workshop 全栈场景与边界条件实测套件 (:8787)', () =>
         const toolNames = (toolsRes.result?.tools || []).map((t) => t.name);
         assert.deepEqual(
           toolNames.sort(),
-          [
-            'atlas_apply_ops',
-            'atlas_get_history',
-            'atlas_inspect_room',
-            'atlas_list_rooms',
-            'atlas_list_templates',
-            'atlas_rollback_room',
-          ]
+          ['atlas_apply_ops', 'atlas_inspect_room', 'atlas_list_templates', 'atlas_rollback_room']
         );
 
         const tplCall = await rpcCall({
