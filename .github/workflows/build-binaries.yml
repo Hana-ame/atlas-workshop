@@ -1,0 +1,214 @@
+name: Build Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      atlas_ref:
+        description: 'Git ref for atlas-hybrid-canvas'
+        type: string
+        default: 'main'
+      pi_ref:
+        description: 'Git ref for pi-runner'
+        type: string
+        default: 'main'
+      gitgw_ref:
+        description: 'Git ref for git-gateway'
+        type: string
+        default: 'main'
+      s3_ref:
+        description: 'Git ref for s3proxy'
+        type: string
+        default: 'main'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-binaries:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            os: windows-latest
+            ext: '.exe'
+            archive: zip
+          - target: linux-x64
+            os: ubuntu-latest
+            ext: ''
+            archive: tar.gz
+          - target: macos-arm64
+            os: macos-latest
+            ext: ''
+            archive: tar.gz
+
+    steps:
+      - name: Checkout atlas-workshop
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22 (for native node:sqlite & SEA)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+
+      - name: Setup Go 1.24 (for s3proxy)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Clone upstream repositories
+        shell: bash
+        env:
+          ATLAS_REF: ${{ inputs.atlas_ref || 'main' }}
+          PI_REF: ${{ inputs.pi_ref || 'main' }}
+          GITGW_REF: ${{ inputs.gitgw_ref || 'main' }}
+          S3_REF: ${{ inputs.s3_ref || 'main' }}
+        run: |
+          set -euo pipefail
+          mkdir -p .build-src
+          git clone --depth 1 --branch "$ATLAS_REF" https://github.com/Hana-ame/atlas-hybrid-canvas.git .build-src/atlas-hybrid-canvas
+          git clone --depth 1 --branch "$PI_REF" https://github.com/Hana-ame/pi-runner.git .build-src/pi-runner
+          git clone --depth 1 --branch "$GITGW_REF" https://github.com/Hana-ame/git-gateway.git .build-src/git-gateway
+          git clone --depth 1 --branch "$S3_REF" https://github.com/Hana-ame/s3proxy.git .build-src/s3proxy
+
+      - name: Build s3-proxy & s3-admin (Go static binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT_DIR="$(pwd)/.release/atlas-workshop-${{ matrix.target }}"
+          mkdir -p "$OUT_DIR/bin"
+          cd .build-src/s3proxy
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$OUT_DIR/bin/s3-proxy${{ matrix.ext }}" ./cmd/s3-proxy
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$OUT_DIR/bin/s3-admin${{ matrix.ext }}" ./cmd/s3-admin
+
+      - name: Build atlas-hybrid-canvas frontend & SEA binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT_DIR="$(pwd)"
+          OUT_DIR="$ROOT_DIR/.release/atlas-workshop-${{ matrix.target }}"
+          mkdir -p "$OUT_DIR/bin" "$OUT_DIR/atlas-dist"
+          cd "$ROOT_DIR/.build-src/atlas-hybrid-canvas"
+          npm ci --no-audit --no-fund
+          VITE_BACKEND_WS_URL=/ws npm run build
+          npm run build:server
+          npm run build:mcp
+          cp -r dist/* "$OUT_DIR/atlas-dist/"
+          node "$ROOT_DIR/scripts/build-node-sea.mjs" \
+            --entry "$ROOT_DIR/.build-src/atlas-hybrid-canvas/dist-server/server.mjs" \
+            --out "$OUT_DIR/bin/atlas-canvas${{ matrix.ext }}" \
+            --external better-sqlite3
+          node "$ROOT_DIR/scripts/build-node-sea.mjs" \
+            --entry "$ROOT_DIR/.build-src/atlas-hybrid-canvas/dist-server/mcp-server.mjs" \
+            --out "$OUT_DIR/bin/atlas-mcp${{ matrix.ext }}" \
+            --external better-sqlite3
+
+      - name: Build pi-runner & git-gateway SEA binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT_DIR="$(pwd)"
+          OUT_DIR="$ROOT_DIR/.release/atlas-workshop-${{ matrix.target }}"
+          cd "$ROOT_DIR/.build-src/pi-runner"
+          npm install --omit=dev --no-audit --no-fund || true
+          node "$ROOT_DIR/scripts/build-node-sea.mjs" \
+            --entry "$ROOT_DIR/.build-src/pi-runner/index.js" \
+            --out "$OUT_DIR/bin/pi-runner${{ matrix.ext }}"
+          if [ -d "$ROOT_DIR/.build-src/pi-runner/public" ]; then
+            mkdir -p "$OUT_DIR/pi-runner-public"
+            cp -r "$ROOT_DIR/.build-src/pi-runner/public/"* "$OUT_DIR/pi-runner-public/"
+          fi
+
+          GITGW_ENTRY="$ROOT_DIR/.build-src/git-gateway/index.js"
+          if [ ! -f "$GITGW_ENTRY" ] && [ -f "$ROOT_DIR/.build-src/git-gateway/server.js" ]; then
+            GITGW_ENTRY="$ROOT_DIR/.build-src/git-gateway/server.js"
+          fi
+          node "$ROOT_DIR/scripts/build-node-sea.mjs" \
+            --entry "$GITGW_ENTRY" \
+            --out "$OUT_DIR/bin/git-gateway${{ matrix.ext }}"
+
+      - name: Stage workshop /fn components, config templates & installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT_DIR="$(pwd)/.release/atlas-workshop-${{ matrix.target }}"
+          mkdir -p "$OUT_DIR/elyfn-functions" "$OUT_DIR/scripts" "$OUT_DIR/config"
+          cp -r elyfn-functions/* "$OUT_DIR/elyfn-functions/"
+          cp scripts/install-fn-components.mjs scripts/workshop.mjs "$OUT_DIR/scripts/"
+          cp config/repos.txt config/gate-manifest.json "$OUT_DIR/config/"
+          cp .env.example README.md USAGE.md "$OUT_DIR/"
+          node scripts/install-fn-components.mjs --check
+
+      - name: Verify binaries & generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT_DIR="$(pwd)/.release/atlas-workshop-${{ matrix.target }}"
+          for bin in s3-proxy s3-admin atlas-canvas atlas-mcp pi-runner git-gateway; do
+            f="$OUT_DIR/bin/${bin}${{ matrix.ext }}"
+            test -s "$f"
+            echo "✓ binary ready: $f ($(wc -c < "$f") bytes)"
+          done
+          cd "$OUT_DIR/bin"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum * > ../SHA256SUMS.txt
+          else
+            shasum -a 256 * > ../SHA256SUMS.txt
+          fi
+          cat ../SHA256SUMS.txt
+
+      - name: Package portable archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd .release
+          NAME="atlas-workshop-${{ matrix.target }}"
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            python3 -c "import shutil; shutil.make_archive('${NAME}', 'zip', '.', '${NAME}')"
+          else
+            tar -czf "${NAME}.tar.gz" "${NAME}"
+          fi
+          ls -lh "${NAME}.${{ matrix.archive }}"
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-workshop-${{ matrix.target }}
+          path: .release/atlas-workshop-${{ matrix.target }}.${{ matrix.archive }}
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-binaries]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform archives
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate combined SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum atlas-workshop-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
