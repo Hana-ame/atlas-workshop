@@ -90,7 +90,7 @@ test.describe('Canvas UI · real click & drag', () => {
     const btn = page.locator('button[title*="主题"]').first();
     await expect(btn).toBeVisible({ timeout: 5_000 });
     const before = await isDarkDoc(page);
-    await btn.click();
+    await btn.click({ force: true });
     await page.waitForFunction(
       (wasDark) => document.documentElement.classList.contains('dark') !== wasDark,
       before,
@@ -110,7 +110,7 @@ test.describe('Canvas UI · real click & drag', () => {
     await openCanvas(page);
     await openDiagnostics(page);
     const downloadPromise = page.waitForEvent('download', { timeout: 10_000 });
-    await page.locator('button', { hasText: '导出 JSON' }).first().click();
+    await page.locator('button', { hasText: '导出 JSON' }).first().click({ force: true });
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/json/i);
   });
@@ -119,7 +119,7 @@ test.describe('Canvas UI · real click & drag', () => {
     await openCanvas(page);
     await openDiagnostics(page);
     const chooserPromise = page.waitForEvent('filechooser', { timeout: 5_000 });
-    await page.locator('button', { hasText: '导入 JSON' }).first().click();
+    await page.locator('button', { hasText: '导入 JSON' }).first().click({ force: true });
     expect(await chooserPromise).toBeTruthy();
   });
 

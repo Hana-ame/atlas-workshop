@@ -85,6 +85,7 @@ export const REPO_PROFILES = {
       'server/gate', 'server/gate/authSession', 'server/envUtils',
       'server/storage/s3StorageClient', 'server/storage/mailboxStore', 'server/security/proxySecurity',
       'src/components/CanvasWorkspaceContext',
+      'src/core/runtime/canvasNodeActions', 'src/core/runtime/controlContractRegistry',
     ],
     // Backend router peer edges (v152 fileStore, v161 workflow executors -> pinnedOutbound)
     allowedPeerEdges: [
@@ -95,13 +96,11 @@ export const REPO_PROFILES = {
     // (only-decrease caps; upstream atlas-hybrid-canvas architecture locks enforce zero cycles/hubs)
     legacyRatchet: {
       'server/gate/index': 5,
-      'src/canvas/WidgetNode': 4,
       'src/components/CanvasModalsOverlay': 5,
-      'src/core/runtime/agentOps': 4,
       'src/hooks/room/useRoomLifecycle': 9,
       'src/plugins/controls/interactiveControls': 4,
-      'src/plugins/cordisBootstrap': 5,
-      'src/plugins/cordisControls': 5,
+      'src/plugins/cordisBootstrap': 4,
+      'src/plugins/cordisControls': 4,
     },
     forbidReverseLayers: [
       { fromPrefix: 'src/hooks/', toPrefixes: ['src/components/', 'src/canvas/', 'src/plugins/'],
